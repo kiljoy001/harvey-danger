@@ -215,6 +215,14 @@ arm32pagefault(Ureg *u, int exec)
 		fsr = arm32dfsr();
 		ftype = (fsr & (1U<<11)) ? FT_WRITE : FT_READ;
 	}
+	{
+		u32 sp;
+		Proc *p = externup();
+		__asm__ volatile("mov %0, sp" : "=r"(sp));
+		diag("pagefault: up %p pc %p far %p kstack %p top %p sp %p\n",
+			p, (u32)u->pc, far,
+			p ? p->kstack : 0, p ? p->kstack + KSTACK : 0, sp);
+	}
 	if(fault(far, u->pc, ftype) < 0){
 		print("arm32: %s fault addr %p pc %p\n",
 			exec ? "exec" : (ftype == FT_WRITE ? "write" : "read"),

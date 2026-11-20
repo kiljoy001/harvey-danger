@@ -59,7 +59,8 @@ arm32syscall(Ureg *u)
 	}
 	splhi();
 	if(number == 7)
-		diag("exec returned %p pc %p sp %p\n", ar0.v, u->pc, u->sp);
+		diag("exec returned %p pc %p sp %p machup %p up %p\n",
+			ar0.v, u->pc, u->sp, machp()->externup, up);
 	u->r0 = ar0.p;
 	up->insyscall = 0;
 	up->psstate = nil;
