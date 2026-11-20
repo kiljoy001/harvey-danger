@@ -705,6 +705,8 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("test8.dis", (u8 *)arm64test8dis, sizeof(arm64test8dis));
 	addbootfile("test9.dis", (u8 *)arm64test9dis, sizeof(arm64test9dis));
 	addbootfile("test10.dis", (u8 *)arm64test10dis, sizeof(arm64test10dis));
+	addbootfile("test11.dis", (u8 *)arm64test11dis, sizeof(arm64test11dis));
+	addbootfile("test12.dis", (u8 *)arm64test12dis, sizeof(arm64test12dis));
 	addbootfile("usbpower", (u8 *)arm64usbpowerelf, sizeof(arm64usbpowerelf));
 	addbootfile("rc", (u8 *)arm64rcelf, sizeof(arm64rcelf));
 	addbootfile("echo", (u8 *)arm64echoelf, sizeof(arm64echoelf));

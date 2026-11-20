@@ -25,6 +25,10 @@ canonical-refs.patch, applied to purgatorio:
   - emu/port/dis.c, exception.c: schedmod/newstack take the template
     frame explicitly (a C-stack address is not a 32-bit reference), and
     release()/acquire() return at once on a single-threaded host.
+  - emu/port/alloc.c: a chain leader is quanta+1 bytes and its end
+    holds a Btail; a Bhdr is 56 bytes with 64-bit pointers, so the old
+    31-byte quantum wrote the tail over the leader's csize.  QUANTA is
+    63 on a 64-bit host and 31 on a 32-bit one.
 
 Result on QEMU virt / ARM64:
 
@@ -78,28 +82,21 @@ tokenize needed cons() to keep host-pointer semantics (Sys_tokenize
 threads &nl->tail) with a vcons() wrapper for the VM ops; the tokens
 then print and the list tears down cleanly (test5, test6).
 
-The remaining corruption is narrowed to the interaction of a dirread of
-many Dir entries with a call that returns a Dir or a string, plus a later
-array operation:
+The last panic was not reference ownership.  The pool allocator sizes a
+chain leader as quanta+1 bytes and puts a block's Btail at its end; with
+64-bit pointers a Bhdr is 56 bytes, so the tail was written over the
+leader's csize and every chain claimed a huge size.  The audit then
+walked out of its pool into the neighbour and reported frees of blocks
+"past the chunk" (MAGIC_E where a header should be) and object pointers
+that looked eight bytes off.  The quantum is now 63 on this 64-bit host,
+so the leader holds the Bhdr and its Btail again.
 
-  test9  dirread + stat + fstat + byte2char + char2byte
-         prints "t9 done", then panics at teardown freeing a main-pool
-         block whose magic is 0 (a double free or a merge)
-  test10 dirread + fversion/fd2path/iounit/dup/pread + byte2char
-         panics after byte2char, freeing a heap block whose header is
-         stale
-  test6  dirread + tokenize + byte2char            passes
-  test7  dirread                                   passes
-  test3  byte2char + char2byte                     passes
+With that, all thirteen programs run clean through teardown with rc
+back at its prompt: hello, test, test2 (the long combined one) and
+test3..test12.  The bisection programs stay in the tree: test5 and test6
+cover tokenize, test7 dirread alone, test9 dirread+stat+fstat, test10
+dirread+pread, test11 pread+byte2char (the shortest reproducer of the
+pool fault), test12 dirread+pread.
 
-A repeat detector in destroy() shows the mechanism: the same heap
-object is destroyed twice (DESTROY TWICE <addr>), and the second free
-lands on a block already merged (magic 0 or MAGIC_E).  The double
-destroy starts around the pread/byte2char frame traffic, which points at
-reference ownership when an argument is passed (the callee frame's
-freeptrs destroying a ref it only borrowed), rather than at a width
-conversion.  Next: trace the refcount of one argument through
-frame/movp/ret and find who decrements without owning.
-
-Still to do: the Dir/String ownership above, stream/listen, an arena
-base in R2P/P2R, and a real VM thread.
+Still to do: stream/listen (they need a live pair), an arena base in
+R2P/P2R, and a real VM thread.

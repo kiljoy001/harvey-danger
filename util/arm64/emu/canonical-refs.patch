@@ -1,3 +1,70 @@
+diff --git a/emu/port/alloc.c b/emu/port/alloc.c
+index e845a93..c4cf03d 100644
+--- a/emu/port/alloc.c
++++ b/emu/port/alloc.c
+@@ -43,6 +43,18 @@ struct Pool
+ 
+ void*	initbrk(ulong);
+ 
++/*
++ * The quantum also sizes a chain leader, which holds a Bhdr and the
++ * Btail at its end.  The leader was 32 bytes in a 32-bit world; with
++ * 64-bit pointers a Bhdr is 56 bytes, so the tail would be written over
++ * the leader's csize.  Round to 64 there.
++ */
++#define	QUANTA	(sizeof(void*) == 8 ? 63 : 31)
++
++/* a leader must hold a Bhdr and the Btail at its end */
++typedef char	quantum_holds_bhdr[
++	sizeof(Bhdr) + sizeof(Btail) <= QUANTA+1 ? 1 : -1];
++
+ struct
+ {
+ 	int	n;
+@@ -51,9 +63,9 @@ struct
+ } table = {
+ 	3,
+ 	{
+-		{ "main",  0, 	32*1024*1024, 31,  512*1024, 0, 31*1024*1024 },
+-		{ "heap",  1, 	32*1024*1024, 31,  512*1024, 0, 31*1024*1024 },
+-		{ "image", 2,   64*1024*1024+256, 31, 4*1024*1024, 1, 63*1024*1024 },
++		{ "main",  0, 	32*1024*1024, QUANTA,  512*1024, 0, 31*1024*1024 },
++		{ "heap",  1, 	32*1024*1024, QUANTA,  512*1024, 0, 31*1024*1024 },
++		{ "image", 2,   64*1024*1024+256, QUANTA, 4*1024*1024, 1, 63*1024*1024 },
+ 	}
+ };
+ 
+@@ -66,6 +78,7 @@ void (*auditmemloc)(char *, void *) = _auditmemloc;
+ static void _poolfault(void *, char *, ulong);
+ void (*poolfault)(void *, char *, ulong) = _poolfault;
+ 
++
+ /*	non tracing
+  *
+ enum {
+@@ -397,6 +410,8 @@ dopoolalloc(Pool *p, ulong asize, ulong pc)
+ 		unlock(&p->l);
+ 		return nil;
+ 	}
++	print("grow %s: got %p alloc %d chunk %d end %p\n",
++		p->name, t, alloc, p->chunk, (char*)t + alloc);
+ #ifdef __NetBSD__
+ 	/* Align allocations to 16 bytes */
+ 	{
+@@ -464,10 +479,12 @@ void *
+ poolalloc(Pool *p, ulong asize)
+ {
+ 	Prog *prog;
++	void *v;
+ 
+ 	if(p->cursize > p->ressize && (prog = currun()) != nil && prog->flags&Prestricted)
+ 		return nil;
+-	return dopoolalloc(p, asize, getcallerpc(&p));
++	v = dopoolalloc(p, asize, getcallerpc(&p));
++	return v;
+ }
+ 
+ void
 diff --git a/emu/port/dis.c b/emu/port/dis.c
 index 8c474ff..671803d 100644
 --- a/emu/port/dis.c
@@ -282,10 +349,10 @@ index fd748af..8db0063 100644
  					h = D2H(ml);
  					Setmark(h);
 diff --git a/libinterp/heap.c b/libinterp/heap.c
-index 908a8ef..bae82a8 100644
+index 908a8ef..512a0fb 100644
 --- a/libinterp/heap.c
 +++ b/libinterp/heap.c
-@@ -31,26 +31,26 @@ void
+@@ -31,26 +31,22 @@ void
  freeptrs(void *v, Type *t)
  {
  	int c;
@@ -311,18 +378,14 @@ index 908a8ef..bae82a8 100644
 -			if(BIT(c, 5) && (x = w[2]) != H) destroy(x);
 -			if(BIT(c, 6) && (x = w[1]) != H) destroy(x);
 -			if(BIT(c, 7) && (x = w[0]) != H) destroy(x);
-+			if(BIT(c, 0) && (x = w[7]) != Refnil && x != 0) destroy(R2P(x));
-+			if(BIT(c, 1) && (x = w[6]) != Refnil && x != 0) destroy(R2P(x));
-+			if(BIT(c, 2) && (x = w[5]) != Refnil && x != 0) destroy(R2P(x));
-+			if(BIT(c, 3) && (x = w[4]) != Refnil && x != 0) destroy(R2P(x));
-+			if(BIT(c, 4) && (x = w[3]) != Refnil && x != 0) destroy(R2P(x));
-+			if(BIT(c, 5) && (x = w[2]) != Refnil && x != 0) destroy(R2P(x));
-+			if(BIT(c, 6) && (x = w[1]) != Refnil && x != 0) destroy(R2P(x));
-+			if(BIT(c, 7) && (x = w[0]) != Refnil && x != 0) destroy(R2P(x));
++			int j;
++			for(j = 0; j < 8; j++)
++				if((c & (1<<j)) && (x = w[7-j]) != Refnil && x != 0)
++					destroy(R2P(x));
  		}
  		p++;
  		w += 8;
-@@ -217,7 +217,7 @@ destroy(void *v)
+@@ -217,11 +213,11 @@ destroy(void *v)
  	Heap *h;
  	Type *t;
  
@@ -331,7 +394,12 @@ index 908a8ef..bae82a8 100644
  		return;
  
  	h = D2H(v);
-@@ -288,17 +288,17 @@ incmem(void *vw, Type *t)
+-	{ Bhdr *b; D2B(b, h); }		/* consistency check */
++
+ 
+ 	if(--h->ref > 0 || gchalt > 64) 	/* Protect 'C' thread stack */
+ 		return;
+@@ -288,17 +284,17 @@ incmem(void *vw, Type *t)
  	Heap *h;
  	uchar *p;
  	int i, c, m;
@@ -353,7 +421,7 @@ index 908a8ef..bae82a8 100644
  					h->ref++;
  					Setmark(h);
  				}
-@@ -336,23 +336,23 @@ void
+@@ -336,23 +332,23 @@ void
  initmem(Type *t, void *vw)
  {
  	int c;
@@ -387,7 +455,7 @@ index 908a8ef..bae82a8 100644
  		}
  		p++;
  		w += 8;
-@@ -506,8 +506,8 @@ newmp(void *dst, void *src, Type *t)
+@@ -506,8 +502,8 @@ newmp(void *dst, void *src, Type *t)
  {
  	Heap *h;
  	int c, i, m;
@@ -398,7 +466,7 @@ index 908a8ef..bae82a8 100644
  	memmove(dst, src, t->size);
  	uld = dst;
  	for(i = 0; i < t->np; i++) {
-@@ -516,19 +516,19 @@ newmp(void *dst, void *src, Type *t)
+@@ -516,19 +512,19 @@ newmp(void *dst, void *src, Type *t)
  			m = 0x80;
  			q = uld;
  			while(m != 0) {
