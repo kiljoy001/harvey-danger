@@ -1,14 +1,29 @@
 #!/usr/bin/env python3
-"""Regenerate libinterp/sysmod.h with this host's frame sizes and maps.
+"""Re-derive the builtin table for this host from the canonic one.
 
-limbo writes that table (`limbo -t Sys module/runt.m`) using the sizes of
-the host it runs on; the checked-in copy came from a 32-bit limbo, so on
-a 64-bit build every frame is too small and newmp walks past it.
+`sysmod.h` describes the argument frame of a `$Sys` builtin.  Limbo
+writes that table (`limbo -t Sys module/runt.m`) using the sizes of the
+host limbo runs on: `F_Sys_read` holds `WORD` arguments *and* host
+pointers (`WORD *ret`, `Array *buf`), so it is 48 bytes with 4-byte
+pointers and 72 with 8-byte ones, and the pointer slots move with them.
+The committed copy under `util/arm64/emu/gen` came from a 32-bit limbo
+and is the canonic description of what a 32-bit module passes.
 
-The F_* structs in runt.h are compiled by our own compiler, so their
-sizes and pointer members can be read back from the debug info.  The
-table format is Inferno's: byte size, and one map byte per eight
-pointer-sized slots, high bit first.
+purgatorio's interpreter copies `t->size` bytes of the caller's frame in
+newmp(), so on a 64-bit host the 32-bit table makes it read and write
+past every frame.  This script keeps the entry list (names, signatures,
+functions, order) from the canonic table and replaces each size and map
+with what the F_* struct really is when compiled for this target, read
+back from the debug info of a probe object.
+
+It does not change the module ABI: Dis frames stay 32-bit words.  It
+describes the *destination* of the call, which is a C struct on the
+host.  Running a module built by a 32-bit limbo still needs the frame
+translation at the builtin boundary; this table is the target side of
+it.
+
+SYSMOD_SRC selects the canonic table (default: the committed one),
+SYSMOD_OUT where to write the result (default: the build directory).
 """
 from __future__ import annotations
 
@@ -20,7 +35,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 PURG = Path(os.environ.get("PURGATORIO", ROOT.parent / "purgatorio"))
 OBJ = ROOT / "build/arm64-emu/sysmod_probe.o"
-OUT = PURG / "libinterp/sysmod.h"
+SRC = Path(os.environ.get("SYSMOD_SRC",
+                          ROOT / "util/arm64/emu/gen/sysmod.h"))
+OUT = Path(os.environ.get("SYSMOD_OUT",
+                          ROOT / "build/arm64-emu/gen/sysmod.h"))
 
 TAG = re.compile(r"^0x([0-9a-f]+):(\s+)DW_TAG_(\w+)\s*$")
 ATTR = re.compile(r"^\s{2,}DW_AT_(\w+)\s+(.*)$")
@@ -108,6 +126,7 @@ def build_probe(entries) -> None:
     for i, (_n, _s, c) in enumerate(entries):
         # a variable of the type forces the full definition into DWARF
         lines.append(f"F_{c} probe_{i};")
+    probe.parent.mkdir(parents=True, exist_ok=True)
     probe.write_text("\n".join(lines) + "\n")
     obj = ROOT / "build/arm64-emu/sysmod_probe.o"
     subprocess.run([build_emu.CC, *build_emu.cflags(), "-c", str(probe),
@@ -115,7 +134,7 @@ def build_probe(entries) -> None:
 
 
 def main() -> None:
-    src = OUT.read_text()
+    src = SRC.read_text()
     entries = [(m.group(1), m.group(2), m.group(3))
                for m in re.finditer(
                    r'\t"([^"]+)",(0x[0-9a-f]+),(\w+),\d+,\d+,\{[^}]*\},', src)]
@@ -124,8 +143,9 @@ def main() -> None:
     build_probe(entries)
     structs: dict[str, dict] = {}
     parse(structs)
+    OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(emit(structs, entries))
-    print(f"{OUT}: {len(entries)} entries")
+    print(f"{OUT}: {len(entries)} entries from {SRC}")
 
 
 if __name__ == "__main__":

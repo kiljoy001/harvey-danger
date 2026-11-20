@@ -59,8 +59,12 @@ def cflags() -> list[str]:
         "-mstrict-align", "-fsigned-char", "-fcommon", "-O1", "-g",
         "-DEMU", "-DROOT=\"/dis\"", "-DUSE_FPdbleword",
         "-I", str(ROOT / "util/arm64/emu"),
-        # limbo's headers, generated from purgatorio (gen/mkgen.sh), ahead
-        # of any a local purgatorio build left in its libinterp
+        # The canonic table (gen/mkgen.sh) describes what a 32-bit module
+        # passes; gen_sysmod.py derives this target's table from it.  The
+        # includes here do not redirect libinterp/runt.c's quoted
+        # #include "sysmod.h" (see local_source), but other sources and
+        # the JIT headers live in these directories.
+        "-I", str(OUT / "gen"),
         "-I", str(ROOT / "util/arm64/emu/gen"),
         "-I", str(ROOT / "aarch64/include"),
         "-I", str(ROOT / "sys/include"),
@@ -85,12 +89,37 @@ def sources() -> list[Path]:
     return files
 
 
+def gen_sysmod_table() -> None:
+    """Write OUT/gen/sysmod.h for this target before anything includes it."""
+    sys.path.insert(0, str(ROOT / "util/arm64"))
+    import gen_sysmod
+    gen_sysmod.main()
+
+
+def local_source(src: Path) -> Path:
+    """Return the path to compile for src.
+
+    libinterp/runt.c does `#include "sysmod.h"`, and a quoted include is
+    searched for beside the including file before any -I directory.  It
+    would therefore always take purgatorio's checked-in 32-bit table,
+    whatever the include order.  Compile a copy that sits beside the
+    table gen_sysmod.py wrote for this target.
+    """
+    if src == PURG / "libinterp" / "runt.c":
+        dst = OUT / "gen" / "runt.c"
+        dst.write_text(src.read_text())
+        return dst
+    return src
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
+    gen_sysmod_table()
     objs = []
     failed = []
     for src in sources():
         obj = OUT / (src.stem + ".o")
+        src = local_source(src)
         r = subprocess.run([CC, *cflags(), "-c", str(src), "-o", str(obj)],
                            capture_output=True, text=True)
         if r.returncode != 0:
