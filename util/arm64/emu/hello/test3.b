@@ -61,7 +61,14 @@ init(nil: ref Draw->Context, nil: list of string)
 		sys->print("chdir EX %s\n", e);
 	}
 
-	sys->print("pipe skipped (panics)\n");
+	{
+		fds = array[2] of ref Sys->FD;
+		n = sys->pipe(fds);
+		sys->print("pipe %d %d %d\n", n, fds[0] != nil, fds[1] != nil);
+	} exception e {
+	"*" =>
+		sys->print("pipe EX %s\n", e);
+	}
 
 	{
 		sys->print("pctl %d\n", sys->pctl(0, nil));

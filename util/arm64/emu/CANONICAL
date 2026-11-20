@@ -60,22 +60,29 @@ prompt:
   test.dis  (Limbo-compiled: open, read, print, seek, fstat with Dir
              unpacking, and write through Sys->write)
 
-Tested (three Limbo programs, 32-bit limbo; each op in test3/test4
-also in an exception block where it can fail):
+Tested (five Limbo programs, 32-bit limbo; risky calls in exception
+blocks):
 
   works:      print, open, read, write, seek, stat, fstat, dirread,
-              iounit, dup, pread, readn, tokenize (prints the tokens),
-              byte2char, char2byte, utfbytes, millisec, sleep, werrstr,
-              chdir, pctl, fildes
-  returns an error, no crash (devroot is read-only, no network):
-              fversion, fd2path, create, remove, wstat, fwstat, mount,
-              unmount, fauth, announce, dial, export, file2chan
-  crashes:    pipe (pool D2B panic)
-              tokenize's list teardown corrupts the pool: the tokens
-              print, but a later allocation/free panics (test3 runs the
-              ops after it individually and they all pass, so the
-              corruption is in freelist/Tptr or vcons)
-  untested:   stream, listen (need a live pair/connection)
+              iounit, dup, pread, readn, tokenize, byte2char, char2byte,
+              utfbytes, millisec, sleep, werrstr, chdir, pctl, pipe,
+              fildes
+  error, no crash: fversion, fd2path, create, remove, wstat, fwstat,
+              mount, unmount, fauth, announce, dial, export, file2chan
+  untested:   stream, listen
 
-Still to do: the tokenize teardown, pipe, the two untested, an arena
-base in R2P/P2R, and a real VM thread.
+pipe was writing host Sys_FD* pointers into an array whose canonic
+elements are Ref32; it now branches on the array's element size.
+
+tokenize needed cons() to keep host-pointer semantics (Sys_tokenize
+threads &nl->tail) with a vcons() wrapper for the VM ops; the tokens
+then print and the list tears down cleanly (test5, test6).
+
+test2 (the long combined program) still panics late, after byte2char;
+test6 (dirread + tokenize + byte2char) passes, so the individual
+builtins are not at fault.  The fault is a poolfree of a block past the
+current arena chunk, which points at pool growth (morecore/sbrk) or an
+accumulated corruption rather than at a frame path.
+
+Still to do: that test2 panic, stream/listen, an arena base in R2P/P2R,
+and a real VM thread.

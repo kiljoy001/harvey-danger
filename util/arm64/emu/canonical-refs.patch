@@ -141,6 +141,52 @@ index 8808ed5..5a90d65 100644
  	}
  	if(m->compiled)
  		R.PC = (Inst*)((ulong)m->prog+newpc);
+diff --git a/emu/port/inferno.c b/emu/port/inferno.c
+index eddacd2..8becf9e 100644
+--- a/emu/port/inferno.c
++++ b/emu/port/inferno.c
+@@ -148,8 +148,8 @@ void
+ Sys_pipe(void *fp)
+ {
+ 	Array *a;
+-	int fd[2];
+-	Sys_FD **sfd;
++	int fd[2], i, esz;
++	uchar *d;
+ 	F_Sys_pipe *f;
+ 
+ 	f = fp;
+@@ -161,13 +161,23 @@ Sys_pipe(void *fp)
+ 	if(kpipe(fd) < 0)
+ 		return;
+ 
+-	sfd = (Sys_FD**)a->data;
+-	destroy(sfd[0]);
+-	destroy(sfd[1]);
+-	sfd[0] = H;
+-	sfd[1] = H;
+-	sfd[0] = mkfd(fd[0]);
+-	sfd[1] = mkfd(fd[1]);
++	/*
++	 * The array's element size says how a reference is stored there:
++	 * pointer-sized in a host build, Ref32 in a canonic one.
++	 */
++	d = a->data;
++	esz = a->t->size;
++	for(i = 0; i < 2; i++){
++		if(esz == sizeof(void*)){
++			Sys_FD **sfd = (Sys_FD**)(d + i*esz);
++			destroy(*sfd);
++			*sfd = mkfd(fd[i]);
++		}else{
++			Ref32 *r = (Ref32*)(d + i*esz);
++			destroy(REFP(*r));
++			*r = P2R(mkfd(fd[i]));
++		}
++	}
+ 	*f->ret = 0;
+ }
+ 
 diff --git a/include/interp.h b/include/interp.h
 index 5bfd4e7..bf81a99 100644
 --- a/include/interp.h
