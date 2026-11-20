@@ -424,7 +424,7 @@ index 908a8ef..bae82a8 100644
  	}
  }
 diff --git a/libinterp/load.c b/libinterp/load.c
-index 259c119..db9bb0b 100644
+index 259c119..746078f 100644
 --- a/libinterp/load.c
 +++ b/libinterp/load.c
 @@ -304,7 +304,7 @@ parsemod(char *path, uchar *code, ulong length, Dir *dir)
@@ -449,7 +449,22 @@ index 259c119..db9bb0b 100644
  			if(ary == H || D2H(ary)->t != &Tarray) {
  				kwerrstr("ind not array");
  				goto bad;
-@@ -555,10 +555,12 @@ lookmod(char *s)
+@@ -529,10 +529,12 @@ newmod(char *s)
+ 	if(m == nil)
+ 		error(exNomem);
+ 	m->ref = 1;
+-	m->path = s;
++	m->path = strdup(s);
+ 	m->origmp = H;
+ 	m->name = strdup(s);
+-	if(m->name == nil) {
++	if(m->path == nil || m->name == nil) {
++		free(m->path);
++		free(m->name);
+ 		free(m);
+ 		error(exNomem);
+ 	}
+@@ -555,10 +557,12 @@ lookmod(char *s)
  	return nil;
  }
  

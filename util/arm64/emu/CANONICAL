@@ -78,15 +78,25 @@ tokenize needed cons() to keep host-pointer semantics (Sys_tokenize
 threads &nl->tail) with a vcons() wrapper for the VM ops; the tokens
 then print and the list tears down cleanly (test5, test6).
 
-test2/test8 (the long combined programs) still panic late, after
-byte2char and before the next array allocation.  test6 (dirread +
-tokenize + byte2char) and test7 (dirread) pass, and test3 runs
-byte2char + char2byte with few allocations, so no single builtin is at
-fault.  The free is of cec24c8 while the current pool chunk ends at
-cebc378 with MAGIC_E: a block about 25 KiB past the chunk, i.e. pool
-chunk bookkeeping or a stale block pointer under load, not a frame
-path.  The grow path in emu/port/alloc.c was not even reached for the
-chunk that is in use, so start there (or in the array teardown) next.
+The remaining corruption is narrowed to the interaction of a dirread of
+many Dir entries with a call that returns a Dir or a string, plus a later
+array operation:
 
-Still to do: that test2 panic, stream/listen, an arena base in R2P/P2R,
-and a real VM thread.
+  test9  dirread + stat + fstat + byte2char + char2byte
+         prints "t9 done", then panics at teardown freeing a main-pool
+         block whose magic is 0 (a double free or a merge)
+  test10 dirread + fversion/fd2path/iounit/dup/pread + byte2char
+         panics after byte2char, freeing a heap block whose header is
+         stale
+  test6  dirread + tokenize + byte2char            passes
+  test7  dirread                                   passes
+  test3  byte2char + char2byte                     passes
+
+So no single builtin; the Dir/String return path (unpackdir, retstr,
+cvt_dirback) leaves a reference that is freed twice or frees a merged
+block.  Next: check ownership of the Strings unpackdir creates (the host
+temp still holds the same pointers after cvt_dirback) and whether the
+frame and the tuple both destroy them.
+
+Still to do: the Dir/String ownership above, stream/listen, an arena
+base in R2P/P2R, and a real VM thread.
