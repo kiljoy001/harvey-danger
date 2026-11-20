@@ -34,14 +34,14 @@ Result on QEMU virt / ARM64:
 The loader, newmp() over canonic MP data, the $Sys link, mcall, the
 canonic builtin frame, jumps and the return path all work.
 
-Remaining: at exit freemod() frees m->name whose pool block is already
-free/invalid, and the pool faults (alloc:D2B).  The name string itself
-is intact ("Hello") and the block is in the pool, so this is a module
-lifetime or pool-overflow bug, not the word size.  The VM's frees in the
-same run are otherwise clean, and rc survives the panic.  Next: track
-who else frees the name block (poolcheck in freemod, or a breakpoint on
-that block) and whether the MP heap block's size and the loader's writes
-still disagree somewhere.
+Remaining: at exit freemod() frees m->name and the pool faults
+(alloc:D2B).  The name string is intact ("Hello") but the word at the
+block's magic is a pointer (0xce40d80), not MAGIC_A, so the header was
+overwritten or the block was freed and its header reused.  It is not a
+word-size problem: the VM's other frees in the same run are clean and rc
+survives the panic.  Next: find the writer (poolcheck(mainmem,...) in
+freemod, a watchpoint on the header, or audit the loader's writes into
+MP data for one that still uses host width).
 
 Known limits of the experiment: references are truncated host pointers,
 so every module-visible object must be below 4 GiB (the heap is; the C
