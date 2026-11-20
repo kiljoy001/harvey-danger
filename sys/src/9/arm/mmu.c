@@ -185,7 +185,44 @@ mmuput(usize va, Page *page, u32 attr)
 
 	l2[(va >> 12) & (L2Entries-1)] = (page->pa & ~(size-1)) | flags;
 	coherence();
+#if ARM32DIAG
+	if((va & ~(PGSZ-1)) == 0x3f7ff000 || (va & ~(PGSZ-1)) == 0x20000)
+		diag("mmuput: up %p l1pa %p va %p pa %p l1e %p l2[%d] %p tlb %p\n",
+			p, p->MMU.mmul1pa, va, (u32)page->pa, *e,
+			(int)((va >> 12) & (L2Entries-1)),
+			l2[(va >> 12) & (L2Entries-1)], arm32ttbr0());
+#endif
 }
+
+#if ARM32DIAG
+u32
+arm32ttbr0(void)
+{
+	u32 v;
+
+	__asm__ volatile("mrc p15, 0, %0, c2, c0, 0" : "=r"(v));
+	return v;
+}
+
+void
+arm32walk(char *tag, u32 va)
+{
+	Proc *up = externup();
+	u32 l1pa, *l1, e, *l2, e2;
+
+	l1pa = arm32ttbr0();
+	l1 = KADDR(l1pa);
+	e = l1[va >> 20];
+	diag("%s: va %p ttbr0 %p l1[%d] %p", tag, va, l1pa,
+		(int)(va >> 20), e);
+	if((e & 3) == 1){
+		l2 = KADDR(e & ~0x3ff);
+		e2 = l2[(va >> 12) & (L2Entries-1)];
+		diag(" l2[%d] %p", (int)((va >> 12) & (L2Entries-1)), e2);
+	}
+	diag(" upl1 %p\n", up != nil ? up->MMU.mmul1pa : 0);
+}
+#endif
 
 void
 arm32mmuswitch(u32 l1pa)

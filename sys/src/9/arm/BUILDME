@@ -13,13 +13,28 @@ ports/goyave for the board work.  What boots today:
   - the kernel libc (libc/klibc.json) with the ARM EABI helpers
   - the shared port layer: quicksmart allocator, physical page
     allocator, page cache, process table, console, clock and the
-    scheduler, with a kernel process running on it
-  - user mode: 4 KiB page tables per process, SVC entry that builds a
-    Ureg, systab dispatch and a return path to user space.
-  - an ELF32 (ARM) loader: validates the header, maps each PT_LOAD
-    segment with mmuput(), gives the process a stack page and enters
-    user mode at the entry point.  The boot self-test loads an embedded
-    ELF linked at 0x10000; it calls an invalid syscall and exits(0).
+    scheduler, with kernel processes running on it
+  - per-process 4 KiB page tables, SVC entry that builds a Ureg,
+    systab dispatch and a return path to user space
+  - an ELF32 (ARM) loader: it describes PT_LOAD segments to execac(),
+    which builds real segments; pages arrive on demand through the
+    fault handler
+  - exec: sysexecstack()/sysexecregs() install the new image in the
+    trap frame, and the SVC return loads it.  The root namespace
+    (devroot) carries the embedded ELF at /boot/init.
+  - demand paging from kernel mode.  Kernel code touches user memory
+    with the process table loaded, so aborts are taken in SVC mode;
+    those entries save only the caller-saved registers and must not
+    use the user-bank (^) LDM/STM forms.
 
-Not yet: blocking in the kernel (a sleeping process is not woken yet),
-devices beyond the console, and the SC8830 board drivers.
+On boot, pid 1 runs a small embedded bootstrap which execs /boot/init
+from the root namespace and enters it in user mode.  The image is
+silent unless built with ARM32DIAG=1:
+
+    ARM32DIAG=1 python3 util/arm/build_kernel.py
+
+which enables the self-tests, the namespace read-back, the fault trace
+and a spinner process used to prove clock-driven preemption.
+
+Not yet: devices beyond the console, the SC8830 board drivers, and the
+Dis virtual machine.

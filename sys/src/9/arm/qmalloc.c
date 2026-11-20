@@ -269,7 +269,7 @@ qmalloc(usize nbytes)
 {
 	Qlist *qlist;
 	Header *p, *q;
-	u32 nunits, n;
+	u32 nunits;
 
 	///* FIXME: (ignore for now)
 	if(nbytes == 0)

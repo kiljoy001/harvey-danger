@@ -46,6 +46,7 @@ mmuprobe(void)
 	u = (u8*)0x10000000;
 	ok = u[0] == 0x5a && u[PGSZ/2] == 0x5a && u[PGSZ-1] == 0x5a;
 	arm32mmuswitch(0);
+	USED(ok);
 
 	diag("mmu user map %s\n", ok? "ok": "FAILED");
 }
@@ -67,8 +68,11 @@ userprobe(void *arg)
 	USED(arg);
 	up = externup();
 
-#if ARM32DIAG
-	/* A user process needs the resource groups exec expects. */
+	/*
+	 * Root namespace.  The resource groups are created with the
+	 * process; namec("#/") itself needs up->pgrp, so they cannot be
+	 * set up here.
+	 */
 	if(up->slash == nil){
 		up->slash = namec("#/", Atodir, 0, 0);
 		pathclose(up->slash->path);
@@ -76,29 +80,12 @@ userprobe(void *arg)
 	}
 	if(up->dot == nil)
 		up->dot = cclone(up->slash);
-	if(up->fgrp == nil)
-		up->fgrp = dupfgrp(nil);
-	if(up->pgrp == nil)
-		up->pgrp = newpgrp();
-	if(up->rgrp == nil)
-		up->rgrp = newrgrp();
-	if(up->egrp == nil){
-		up->egrp = smalloc(sizeof(Egrp));
-		up->egrp->r.ref = 1;
-	}
-#endif
 	/*
-	 * Default: run the plain ELF (it exits when done).  With
-	 * diagnostics on, run the bootstrap instead, which execs
-	 * /boot/init through the real exec path.
+	 * Run the bootstrap: it execs /boot/init from the root namespace,
+	 * so the whole exec path is exercised on every boot.
 	 */
-#if ARM32DIAG
 	n = arm32bootelf_end - arm32bootelf_start;
 	entry = arm32elfload(arm32bootelf_start, n, &sp);
-#else
-	n = arm32initelf_end - arm32initelf_start;
-	entry = arm32elfload(arm32initelf_start, n, &sp);
-#endif
 	if(entry == 0){
 		diag("elf: load FAILED\n");
 		return;
@@ -217,6 +204,16 @@ arm32kernelinit(void)
 	p = newproc();
 	p->kp = 1;
 	p->noswap = 1;
+	/*
+	 * This process will exec /boot/init, so it needs the resource
+	 * groups execac() and namec() expect.  kproc() sets a pgrp for
+	 * kernel processes; newproc() does not.
+	 */
+	p->pgrp = newpgrp();
+	p->fgrp = dupfgrp(nil);
+	p->rgrp = newrgrp();
+	p->egrp = smalloc(sizeof(Egrp));
+	p->egrp->r.ref = 1;
 	kprocchild(p, ktest, nil);
 	ready(p);
 

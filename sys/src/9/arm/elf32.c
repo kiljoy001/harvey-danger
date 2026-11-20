@@ -148,11 +148,11 @@ arm32elfload(u8 *image, usize n, u32 *newsp)
 {
 	Proc *up = externup();
 	Load ld[Maxload];
-	u32 entry, phoff, phnum, phentsize, i, si;
+	u32 entry, phoff, phnum, phentsize, si;
 	u32 vaddr, offset, filesz, memsz, flags, base, off, npages, v, va0, va1, fend;
 	Segment *s;
 	Page *pg;
-	u8 *ph, *dst;
+	u8 *dst;
 	int j, nl;
 
 	if(!elf32ok(image, n))
@@ -233,7 +233,7 @@ elf32ldseg(Chan *c, usize *entryp, Ldseg **rp, char *mach, u32 minpgsz)
 	Load ld[Maxload];
 	u8 ehdr[Ehdr32], *phbuf;
 	Ldseg *ldseg;
-	u32 entry, phoff, phnum, phentsize, si, i;
+	u32 entry, phoff, phnum, phentsize, si;
 	int n, nl, j;
 
 	USED(mach);			/* EM_ARM is checked instead */

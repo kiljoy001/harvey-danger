@@ -201,10 +201,29 @@ arm32unexpected(u32 pc)
  * Demand paging: hand the fault to the port's fault(), which finds the
  * segment, allocates a page and calls back into mmuput().
  */
+static void
+dofault(u32 far, u32 pc, int ftype, int user)
+{
+	if(fault(far, pc, ftype) < 0){
+		print("arm32: %s %s fault addr %p pc %p\n",
+			user ? "user" : "kernel",
+			ftype == FT_EXEC ? "exec" :
+				ftype == FT_WRITE ? "write" : "read",
+			far, pc);
+		if(!user)
+			panic("kernel fault");
+		pexit("fault", 1);
+	}
+#if ARM32DIAG
+	arm32walk("pf", far);
+#endif
+}
+
+/* A fault taken in user mode: u is the interrupted register set. */
 void
 arm32pagefault(Ureg *u, int exec)
 {
-	u32 far, fsr;
+	u32 far;
 	int ftype;
 
 	if(exec){
@@ -212,23 +231,26 @@ arm32pagefault(Ureg *u, int exec)
 		ftype = FT_EXEC;
 	}else{
 		far = arm32dfar();
-		fsr = arm32dfsr();
-		ftype = (fsr & (1U<<11)) ? FT_WRITE : FT_READ;
+		ftype = (arm32dfsr() & (1U<<11)) ? FT_WRITE : FT_READ;
 	}
-	{
-		u32 sp;
-		Proc *p = externup();
-		__asm__ volatile("mov %0, sp" : "=r"(sp));
-		diag("pagefault: up %p pc %p far %p kstack %p top %p sp %p\n",
-			p, (u32)u->pc, far,
-			p ? p->kstack : 0, p ? p->kstack + KSTACK : 0, sp);
+	dofault(far, u->pc, ftype, 1);
+}
+
+/* A fault taken in kernel mode: only the pc and the kind are available. */
+void
+arm32kernfault(u32 pc, int exec)
+{
+	u32 far;
+	int ftype;
+
+	if(exec){
+		far = pc;
+		ftype = FT_EXEC;
+	}else{
+		far = arm32dfar();
+		ftype = (arm32dfsr() & (1U<<11)) ? FT_WRITE : FT_READ;
 	}
-	if(fault(far, u->pc, ftype) < 0){
-		print("arm32: %s fault addr %p pc %p\n",
-			exec ? "exec" : (ftype == FT_WRITE ? "write" : "read"),
-			far, u->pc);
-		pexit("fault", 1);
-	}
+	dofault(far, pc, ftype, 0);
 }
 
 static void

@@ -181,40 +181,61 @@ arm32enteruser:
 	add	sp, sp, #8
 	movs	pc, r4
 
+/*
+ * Aborts.
+ *
+ * r1 carries the fault kind (1 = instruction fetch, 0 = data) across the
+ * common entry because the frame is built before the C call.
+ *
+ * A fault from user mode builds a full Ureg and returns through RFEIA.
+ * A fault from kernel mode is the kernel touching a demand-paged user
+ * page, which is ordinary here: the process's table is loaded while
+ * kernel code runs.  Those must NOT use the S-bit STM/LDM: the ^ forms
+ * address the *user* bank, so restoring them would overwrite the live
+ * kernel registers with whatever the user bank last held.  Save just
+ * the caller-saved registers (plus r4, which carries the fault kind)
+ * and return to the interrupted instruction with the untouched frame.
+ */
 	.balign 4
 arm32pabort:
 	sub	lr, lr, #4		/* faulting instruction */
-	srsdb	sp!, #0x13		/* pc, user psr on the SVC stack */
-	cpsid	if, #0x13
-	sub	sp, sp, #(18*4)		/* 15 regs + pc + psr + pad */
-	stmia	sp, {r0-r14}^		/* user r0-r12, sp, lr */
-	add	r1, sp, #(18*4)
-	ldr	r2, [r1]
-	ldr	r3, [r1, #4]
-	str	r2, [sp, #(15*4)]	/* Ureg.pc */
-	str	r3, [sp, #(16*4)]	/* Ureg.psr */
-	mov	r0, sp
-	mov	r1, #1			/* exec fault */
-	bl	arm32pagefault
-	b	arm32abortret
+	mov	r1, #1
+	b	arm32abort
 
 	.balign 4
 arm32dabort:
 	sub	lr, lr, #8		/* faulting instruction */
-	srsdb	sp!, #0x13
-	cpsid	if, #0x13
-	sub	sp, sp, #(18*4)
-	stmia	sp, {r0-r14}^
-	add	r1, sp, #(18*4)
-	ldr	r2, [r1]
-	ldr	r3, [r1, #4]
-	str	r2, [sp, #(15*4)]
-	str	r3, [sp, #(16*4)]
-	mov	r0, sp
-	mov	r1, #0			/* data fault */
-	bl	arm32pagefault
+	mov	r1, #0
+	b	arm32abort
 
-arm32abortret:
+	.balign 4
+arm32abort:
+	srsdb	sp!, #0x13		/* pc, interrupted psr */
+	cpsid	if, #0x13
+	ldr	r2, [sp, #4]
+	and	r2, r2, #0x1f		/* interrupted mode */
+	cmp	r2, #0x10		/* user? */
+	beq	arm32userabort
+
+	/* Kernel-mode fault. */
+	sub	sp, sp, #(8*4)
+	stmia	sp, {r0-r4, r12, lr}
+	ldr	r0, [sp, #(8*4)]	/* interrupted pc */
+	bl	arm32kernfault
+	ldmia	sp, {r0-r4, r12, lr}
+	add	sp, sp, #(8*4)
+	rfeia	sp!
+
+arm32userabort:
+	sub	sp, sp, #(18*4)		/* 15 regs + pc + psr + pad */
+	stmia	sp, {r0-r14}^		/* user r0-r12, sp, lr */
+	add	r2, sp, #(18*4)
+	ldr	r3, [r2]
+	ldr	r4, [r2, #4]
+	str	r3, [sp, #(15*4)]	/* Ureg.pc */
+	str	r4, [sp, #(16*4)]	/* Ureg.psr */
+	mov	r0, sp
+	bl	arm32pagefault
 	ldmia	sp, {r0-r14}^
 	add	sp, sp, #(18*4)
 	rfeia	sp!
