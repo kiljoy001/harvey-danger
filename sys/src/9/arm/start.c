@@ -50,8 +50,6 @@ mmuprobe(void)
 	diag("mmu user map %s\n", ok? "ok": "FAILED");
 }
 
-extern char arm32userprog_start[], arm32userprog_end[];
-
 extern u8 arm32initelf_start[], arm32initelf_end[];
 
 /*
