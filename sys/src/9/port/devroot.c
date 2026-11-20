@@ -19,7 +19,12 @@ enum {
 	Qboot = 0x1000,
 
 	Nrootfiles = 32,
-	Nbootfiles = 64,
+	/*
+	 * A boot archive may add files to /boot as well as replace the
+	 * embedded ones; keep this in step with the count check in
+	 * sys/src/9/aarch64/boot.c.
+	 */
+	Nbootfiles = 128,
 };
 
 typedef struct Dirlist Dirlist;

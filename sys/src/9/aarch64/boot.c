@@ -430,7 +430,8 @@ bootarchive(void)
 		return 0;
 	count = le32(base+12);
 	total = le32(base+16);
-	if(count > 64 || total > arm64bootarchsize || 24 + count*48 > total)
+	/* the table in devroot.c holds Nbootfiles-1 files (128) */
+	if(count > 127 || total > arm64bootarchsize || 24 + count*48 > total)
 		return 0;
 	n = 0;
 	for(i = 0; i < count; i++){
@@ -711,6 +712,13 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("test14.dis", (u8 *)arm64test14dis, sizeof(arm64test14dis));
 	addbootfile("test15.dis", (u8 *)arm64test15dis, sizeof(arm64test15dis));
 	addbootfile("test16.dis", (u8 *)arm64test16dis, sizeof(arm64test16dis));
+	addbootfile("test17.dis", (u8 *)arm64test17dis, sizeof(arm64test17dis));
+	/* 32-bit Limbo commands, for test17's `load` */
+	addbootfile("echo.dis", (u8 *)arm64cmdechodis, sizeof(arm64cmdechodis));
+	addbootfile("ls.dis", (u8 *)arm64cmdlsdis, sizeof(arm64cmdlsdis));
+	addbootfile("cat.dis", (u8 *)arm64cmdcatdis, sizeof(arm64cmdcatdis));
+	addbootfile("wc.dis", (u8 *)arm64cmdwcdis, sizeof(arm64cmdwcdis));
+	addbootfile("date.dis", (u8 *)arm64cmddatedis, sizeof(arm64cmddatedis));
 	addbootfile("usbpower", (u8 *)arm64usbpowerelf, sizeof(arm64usbpowerelf));
 	addbootfile("rc", (u8 *)arm64rcelf, sizeof(arm64rcelf));
 	addbootfile("echo", (u8 *)arm64echoelf, sizeof(arm64echoelf));

@@ -1,5 +1,5 @@
 diff --git a/emu/port/alloc.c b/emu/port/alloc.c
-index e845a93..c4cf03d 100644
+index e845a93..0652421 100644
 --- a/emu/port/alloc.c
 +++ b/emu/port/alloc.c
 @@ -43,6 +43,18 @@ struct Pool
@@ -42,16 +42,7 @@ index e845a93..c4cf03d 100644
  /*	non tracing
   *
  enum {
-@@ -397,6 +410,8 @@ dopoolalloc(Pool *p, ulong asize, ulong pc)
- 		unlock(&p->l);
- 		return nil;
- 	}
-+	print("grow %s: got %p alloc %d chunk %d end %p\n",
-+		p->name, t, alloc, p->chunk, (char*)t + alloc);
- #ifdef __NetBSD__
- 	/* Align allocations to 16 bytes */
- 	{
-@@ -464,10 +479,12 @@ void *
+@@ -464,10 +477,12 @@ void *
  poolalloc(Pool *p, ulong asize)
  {
  	Prog *prog;

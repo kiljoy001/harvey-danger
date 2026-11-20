@@ -840,7 +840,13 @@ def userland_signature() -> str:
                   "util/arm64/emu/hello/test13.dis",
                   "util/arm64/emu/hello/test14.dis",
                   "util/arm64/emu/hello/test15.dis",
-                  "util/arm64/emu/hello/test16.dis"):
+                  "util/arm64/emu/hello/test16.dis",
+                  "util/arm64/emu/hello/test17.dis",
+                  "util/arm64/emu/cmd/echo.dis",
+                  "util/arm64/emu/cmd/ls.dis",
+                  "util/arm64/emu/cmd/cat.dis",
+                  "util/arm64/emu/cmd/wc.dis",
+                  "util/arm64/emu/cmd/date.dis"):
         p = ROOT / extra
         if p.is_file():
             files.append(p)
@@ -2701,6 +2707,14 @@ main(int argc, char **argv)
     test16dis = _optional(ROOT / "util/arm64/emu/hello/test16.dis")
     if test16dis is not None:
         emit_array(lines, "arm64test16dis", test16dis)
+    test17dis = _optional(ROOT / "util/arm64/emu/hello/test17.dis")
+    if test17dis is not None:
+        emit_array(lines, "arm64test17dis", test17dis)
+    # 32-bit Limbo commands the driver module loads with `load`.
+    for name in ("echo", "ls", "cat", "wc", "date"):
+        blob = _optional(ROOT / ("util/arm64/emu/cmd/%s.dis" % name))
+        if blob is not None:
+            emit_array(lines, "arm64cmd%sdis" % name, blob)
     emit_array(lines, "arm64emmclogelf", emmclog)
     emit_array(lines, "arm64emmcfsimage", emmcfs)
     emit_array(lines, "arm64gmacfsimage", gmacfs)
@@ -2771,6 +2785,11 @@ main(int argc, char **argv)
         "netexport": netexport,
         "disvm": _optional(ROOT / "build/arm64-emu/disvm"),
         "hello.dis": _optional(ROOT / "util/arm64/emu/hello/hello.dis"),
+        "echo.dis": _optional(ROOT / "util/arm64/emu/cmd/echo.dis"),
+        "ls.dis": _optional(ROOT / "util/arm64/emu/cmd/ls.dis"),
+        "cat.dis": _optional(ROOT / "util/arm64/emu/cmd/cat.dis"),
+        "wc.dis": _optional(ROOT / "util/arm64/emu/cmd/wc.dis"),
+        "date.dis": _optional(ROOT / "util/arm64/emu/cmd/date.dis"),
 
         "emmcfs": emmcfs,
         "ext2srv": ext2srv,

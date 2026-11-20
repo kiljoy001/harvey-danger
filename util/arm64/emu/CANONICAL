@@ -122,6 +122,24 @@ gc.c walked slots as host pointers (test14's spawns and collections
 exposed it); and self and newc in xec.c did too -- self only appears in
 a module that refers to itself, newc in any program with a channel.
 
-Still to do: stream/listen (they need a live pair), an arena base in
-R2P/P2R, and a real VM thread (today a prog that blocks with every
-other prog blocked is reported as a deadlock).
+Real commands run.  test17 loads echo.dis, cat.dis and wc.dis through a
+module type (`load Cmd path`) and calls their init with an argv list;
+that is the whole 32-bit command convention, and it exercises iload,
+linkmod, the module-type signature check and a module's own I/O.  cat
+and wc read /boot/rcmain and print it, and wc counts 35 107 638.
+
+What is still missing for the rest of the corpus is the /dis
+namespace, not the interpreter: ls loads /dis/lib/bufio.dis,
+readdir.dis, string.dis and arg.dis by the absolute paths baked into
+the modules, and there is no /dis yet (a load of a missing module comes
+back as "fail:bad module").  Until a 9P server provides /dis, the
+options are a ramfs on #@ bound at /dis and filled from /boot, or a
+devroot directory.  Also, a command that ends with exit (wc does) ends
+the prog it runs in, so a shell-like driver needs a child process per
+command (pctl/rfork) or a way to wait for a prog death; test17 simply
+runs such a command last.
+
+Still to do: the /dis namespace above, stream/listen (they need a live
+pair), an arena base in R2P/P2R, and a real VM thread (today a prog
+that blocks with every other prog blocked is reported as a deadlock,
+and Sys->sleep does not let other progs run).
