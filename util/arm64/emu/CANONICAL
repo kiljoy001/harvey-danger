@@ -92,11 +92,14 @@ array operation:
   test7  dirread                                   passes
   test3  byte2char + char2byte                     passes
 
-So no single builtin; the Dir/String return path (unpackdir, retstr,
-cvt_dirback) leaves a reference that is freed twice or frees a merged
-block.  Next: check ownership of the Strings unpackdir creates (the host
-temp still holds the same pointers after cvt_dirback) and whether the
-frame and the tuple both destroy them.
+A repeat detector in destroy() shows the mechanism: the same heap
+object is destroyed twice (DESTROY TWICE <addr>), and the second free
+lands on a block already merged (magic 0 or MAGIC_E).  The double
+destroy starts around the pread/byte2char frame traffic, which points at
+reference ownership when an argument is passed (the callee frame's
+freeptrs destroying a ref it only borrowed), rather than at a width
+conversion.  Next: trace the refcount of one argument through
+frame/movp/ret and find who decrements without owning.
 
 Still to do: the Dir/String ownership above, stream/listen, an arena
 base in R2P/P2R, and a real VM thread.

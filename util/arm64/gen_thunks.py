@@ -450,8 +450,16 @@ def main(argv: list[str]) -> None:
                 tn = tuple_name(name, n)
                 th.append(f"\t{{ {tn} *cr = ({tn}*)R2P(c->{n});")
                 for im in mem["inner"]:
-                    th.extend(conv_in(f"tmp_{n}.{im['name']}",
-                                      f"cr->{im['name']}", im))
+                    if im["array"]:
+                        th.extend(conv_in(f"tmp_{n}.{im['name']}",
+                                          f"cr->{im['name']}", im))
+                    elif im["stars"] or im["type"] in ("Sys_Dir",
+                                                       "Sys_Connection"):
+                        th.append(f"\tmemset(&tmp_{n}.{im['name']}, 0, "
+                                  f"sizeof tmp_{n}.{im['name']});")
+                    else:
+                        th.extend(conv_in(f"tmp_{n}.{im['name']}",
+                                          f"cr->{im['name']}", im))
                 th.append("\t}")
                 th.append(f"\tf.{n} = &tmp_{n};")
                 continue
