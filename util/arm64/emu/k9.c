@@ -155,6 +155,7 @@ kfstat(int fd, uchar *buf, int n)
 	return r;
 }
 
+
 Dir *
 kdirstat(char *s)
 {

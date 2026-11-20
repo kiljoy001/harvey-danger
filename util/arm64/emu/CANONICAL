@@ -41,7 +41,26 @@ pool).  Every module name the loader strdup'd was freed into the wrong
 allocator.  emu_strdup in the shim (lib9.h, k9.c) fixes it, and the same
 fix applies to the host-table build.
 
-Still to do: the other ~34 builtins (xprint's varargs and Dir are the
-interesting ones), an arena base in R2P/P2R instead of truncation so
-objects need not live below 4 GiB, and a real VM thread for
-release()/acquire().
+All 43 builtins are covered: gen_thunks.py reads the host runt.h,
+emits a canonic copy (Ref32 slots, C_F_Sys_*) plus one thunk per entry
+that builds a host frame, calls the real Sys_* and converts the results
+back (including T** returns and the struct{...}* tuples of stat,
+dirread, tokenize, dial, ...).  The canonic table keeps its sizes and
+maps and its function pointers become the thunks.
+
+Exercising it found the remaining width sites in the interpreter:
+dec.c's DIND (indirect operands), cons()/List in xec.c, newa/newaz,
+cvtac/cvtca/cvtwc/cvtlc/cvtfc in string.c, and the S/A/P/C/T operand
+macros in string.c as well as xec.c.
+
+Verified in QEMU, both clean through teardown with rc back at its
+prompt:
+
+  hello.dis (unchanged, prints)
+  test.dis  (Limbo-compiled: open, read, print, seek, fstat with Dir
+             unpacking, and write through Sys->write)
+
+Still to do: the builtins not reached by the test (stat, dirread, the
+channels, mount/export, ...) share the same generated paths but are
+untested; an arena base in R2P/P2R instead of truncation; and a real VM
+thread for release()/acquire().

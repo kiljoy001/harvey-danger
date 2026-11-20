@@ -141,26 +141,8 @@ index 8808ed5..5a90d65 100644
  	}
  	if(m->compiled)
  		R.PC = (Inst*)((ulong)m->prog+newpc);
-diff --git a/emu/port/inferno.c b/emu/port/inferno.c
-index eddacd2..122d35e 100644
---- a/emu/port/inferno.c
-+++ b/emu/port/inferno.c
-@@ -554,10 +554,10 @@ Sys_print(void *fp)
- 	p = currun();
- 
- 	release();
--	n = xprint(p, f, &f->vargs, f->s, buf, sizeof(buf));
-+	n = xprint(p, f, &f->vargs, R2P(f->s), buf, sizeof(buf));
- 	if (n >= sizeof(buf)-UTFmax-2)
--		n = bigxprint(p, f, &f->vargs, f->s, &b, sizeof(buf));
--	*f->ret = kwrite(1, b, n);
-+		n = bigxprint(p, f, &f->vargs, R2P(f->s), &b, sizeof(buf));
-+	*(WORD*)R2P(f->ret) = kwrite(1, b, n);
- 	if (b != buf)
- 		free(b);
- 	acquire();
 diff --git a/include/interp.h b/include/interp.h
-index 5bfd4e7..55918c5 100644
+index 5bfd4e7..ab6e9e2 100644
 --- a/include/interp.h
 +++ b/include/interp.h
 @@ -7,6 +7,17 @@ typedef double		REAL;		/* 64 double IEEE754 */
@@ -219,6 +201,28 @@ index 5bfd4e7..55918c5 100644
  extern	Heap*		nheap(int);
  extern	void		noptrs(Type*, void*);
  extern	int		nprog(void);
+@@ -527,7 +545,7 @@ extern	String*		newstring(int);
+ extern	int		runeslen(Rune*, int);
+ extern	String*		c2string(char*, int);
+ extern	char*		string2c(String*);
+-extern	List*		cons(ulong, List**);
++extern	List*		cons(ulong, void*);
+ extern	String*		slicer(ulong, ulong, String*);
+ extern	String*		addstring(String*, String*, int);
+ extern	int		brpatch(Inst*, Module*);
+diff --git a/libinterp/dec.c b/libinterp/dec.c
+index d816994..3267169 100644
+--- a/libinterp/dec.c
++++ b/libinterp/dec.c
+@@ -4,7 +4,7 @@
+ #include "isa.h"
+ #include "interp.h"
+ 
+-#define DIND(reg, xxx) (uchar*)((*(ulong*)(R.reg+R.PC->xxx.i.f))+R.PC->xxx.i.s)
++#define DIND(reg, xxx) (uchar*)((uchar*)R2P(*(Ref32*)(R.reg+R.PC->xxx.i.f))+R.PC->xxx.i.s)
+ static void
+ D00(void)
+ {
 diff --git a/libinterp/gc.c b/libinterp/gc.c
 index fd748af..8db0063 100644
 --- a/libinterp/gc.c
@@ -410,6 +414,37 @@ index 259c119..db9bb0b 100644
  	Handler *h;
  	Except *e;
  	Import *i1, **i2;
+diff --git a/libinterp/runt.c b/libinterp/runt.c
+index ff39183..2374f23 100644
+--- a/libinterp/runt.c
++++ b/libinterp/runt.c
+@@ -86,7 +86,7 @@ xprint(Prog *xp, void *vfp, void *vva, String *s1, char *buf, int n)
+ 				break;
+ 			case 'q':
+ 			case 's':
+-				ss = *(String**)va;
++				ss = R2P(*(Ref32*)va);
+ 				va += IBY2WD;
+ 				if(ss == H)
+ 					p = "";
+@@ -144,7 +144,7 @@ xprint(Prog *xp, void *vfp, void *vva, String *s1, char *buf, int n)
+ 				break;
+ /* Debugging formats - may disappear */
+ 			case 'H':
+-				ptr = *(ulong**)va;
++				ptr = R2P(*(Ref32*)va);
+ 				c = -1;
+ 				t = nil;
+ 				if(ptr != H) {
+@@ -292,7 +292,7 @@ Sys_tokenize(void *fp)
+ 		nl->tail = H;
+ 		nl->t = &Tptr;
+ 		Tptr.ref++;
+-		*(String**)nl->data = slicer(first, last, s);
++		*(Ref32*)nl->data = P2R(slicer(first, last, s));
+ 		h = &nl->tail;
+ 
+ 		first = last;
 diff --git a/libinterp/stack.c b/libinterp/stack.c
 index 037d1b4..96d70a3 100644
 --- a/libinterp/stack.c
@@ -483,6 +518,108 @@ index 037d1b4..96d70a3 100644
  		sx = SEXTYPE(f);
  		R.TS = sx->reg.TS;
  		R.EX = sx->reg.EX;
+diff --git a/libinterp/string.c b/libinterp/string.c
+index 32320d5..990fc22 100644
+--- a/libinterp/string.c
++++ b/libinterp/string.c
+@@ -9,12 +9,12 @@
+ #define W(r)	*((WORD*)(R.r))
+ #define F(r)	*((REAL*)(R.r))
+ #define V(r)	*((LONG*)(R.r))
+-#define	S(r)	*((String**)(R.r))
+-#define	A(r)	*((Array**)(R.r))
+-#define	L(r)	*((List**)(R.r))
+-#define P(r)	*((WORD**)(R.r))
+-#define C(r)	*((Channel**)(R.r))
+-#define T(r)	*((void**)(R.r))
++#define	S(r)	((String*)R2P(*(Ref32*)(R.r)))
++#define	A(r)	((Array*)R2P(*(Ref32*)(R.r)))
++#define	L(r)	((List*)R2P(*(Ref32*)(R.r)))
++#define P(r)	((WORD*)R2P(*(Ref32*)(R.r)))
++#define C(r)	((Channel*)R2P(*(Ref32*)(R.r)))
++#define T(r)	((void*)R2P(*(Ref32*)(R.r)))
+ 
+ OP(indc)
+ {
+@@ -273,24 +273,26 @@ OP(cvtca)
+ 	}
+ 	a = mem2array(ss->Sascii, ss->len);
+ 
+-r:	ap = R.d;
+-	destroy(*ap);
+-	*ap = a;
++r:	{
++		Array *at = (Array*)R2P(*(Ref32*)R.d);
++		*(Ref32*)R.d = P2R(a);
++		destroy(at);
++	}
+ }
+ 
+ OP(cvtac)
+ {
+ 	Array *a;
+-	String *ds, **dp;
++	String *ds, *dp;
+ 
+ 	ds = H;
+ 	a = A(s);
+ 	if(a != H)
+ 		ds = c2string((char*)a->data, a->len);
+ 
+-	dp = R.d;
+-	destroy(*dp);
+-	*dp = ds;
++	dp = (String*)R2P(*(Ref32*)R.d);
++	*(Ref32*)R.d = P2R(ds);
++	destroy(dp);
+ }
+ 
+ OP(lenc)
+@@ -347,9 +349,11 @@ OP(cvtwc)
+ 	ds = newstring(16);
+ 	ds->len = sprint(ds->Sascii, "%d", W(s));
+ 
+-	dp = R.d;
+-	destroy(*dp);
+-	*dp = ds;
++	{
++		String *dt = (String*)R2P(*(Ref32*)R.d);
++		*(Ref32*)R.d = P2R(ds);
++		destroy(dt);
++	}
+ }
+ 
+ OP(cvtlc)
+@@ -359,9 +363,11 @@ OP(cvtlc)
+ 	ds = newstring(16);
+ 	ds->len = sprint(ds->Sascii, "%lld", V(s));
+ 	
+-	dp = R.d;
+-	destroy(*dp);
+-	*dp = ds;
++	{
++		String *dt = (String*)R2P(*(Ref32*)R.d);
++		*(Ref32*)R.d = P2R(ds);
++		destroy(dt);
++	}
+ }
+ 
+ OP(cvtfc)
+@@ -370,9 +376,11 @@ OP(cvtfc)
+ 
+ 	ds = newstring(32);
+ 	ds->len = sprint(ds->Sascii, "%g", F(s));	
+-	dp = R.d;
+-	destroy(*dp);
+-	*dp = ds;
++	{
++		String *dt = (String*)R2P(*(Ref32*)R.d);
++		*(Ref32*)R.d = P2R(ds);
++		destroy(dt);
++	}
+ }
+ 
+ char*
 diff --git a/libinterp/validstk.c b/libinterp/validstk.c
 index 6956a64..6726d47 100644
 --- a/libinterp/validstk.c
@@ -502,7 +639,7 @@ index 6956a64..6726d47 100644
  	}
  }
 diff --git a/libinterp/xec.c b/libinterp/xec.c
-index 29778c0..0a62624 100644
+index 29778c0..d3e3c8e 100644
 --- a/libinterp/xec.c
 +++ b/libinterp/xec.c
 @@ -17,20 +17,20 @@ String	snil;			/* String known to be zero length */
@@ -510,13 +647,17 @@ index 29778c0..0a62624 100644
  #define V(r)	*((LONG*)(R.r))	
  #define UV(r)	*((ULONG*)(R.r))	
 -#define	S(r)	*((String**)(R.r))
-+#define	S(r)	((String*)R2P(*(Ref32*)(R.r)))
- #define	A(r)	*((Array**)(R.r))
- #define	L(r)	*((List**)(R.r))
- #define P(r)	*((WORD**)(R.r))
- #define C(r)	*((Channel**)(R.r))
+-#define	A(r)	*((Array**)(R.r))
+-#define	L(r)	*((List**)(R.r))
+-#define P(r)	*((WORD**)(R.r))
+-#define C(r)	*((Channel**)(R.r))
 -#define T(r)	*((void**)(R.r))
 -#define JMP(r)	R.PC = *(Inst**)(R.r)
++#define	S(r)	((String*)R2P(*(Ref32*)(R.r)))
++#define	A(r)	((Array*)R2P(*(Ref32*)(R.r)))
++#define	L(r)	((List*)R2P(*(Ref32*)(R.r)))
++#define P(r)	((WORD*)R2P(*(Ref32*)(R.r)))
++#define C(r)	((Channel*)R2P(*(Ref32*)(R.r)))
 +#define T(r)	((void*)R2P(*(Ref32*)(R.r)))
 +#define JMP(r)	R.PC = R2P(*(Ref32*)(R.r))
  #define SH(r)	*((SHORT*)(R.r))
@@ -660,7 +801,49 @@ index 29778c0..0a62624 100644
  }
  void
  acheck(int tsz, int sz)
-@@ -652,8 +656,8 @@ OP(call)
+@@ -401,7 +405,7 @@ OP(newa)
+ 	int sz;
+ 	Type *t;
+ 	Heap *h;
+-	Array *a, *at, **ap;
++	Array *a, *at;
+ 
+ 	t = R.M->type[W(m)];
+ 	sz = W(s);
+@@ -416,9 +420,8 @@ OP(newa)
+ 	a->data = (uchar*)a + sizeof(Array);
+ 	initarray(t, a);
+ 
+-	ap = R.d;
+-	at = *ap;
+-	*ap = a;
++	at = (Array*)R2P(*(Ref32*)R.d);
++	*(Ref32*)R.d = P2R(a);
+ 	destroy(at);
+ }
+ OP(newaz)
+@@ -426,7 +429,7 @@ OP(newaz)
+ 	int sz;
+ 	Type *t;
+ 	Heap *h;
+-	Array *a, *at, **ap;
++	Array *a, *at;
+ 
+ 	t = R.M->type[W(m)];
+ 	sz = W(s);
+@@ -442,9 +445,8 @@ OP(newaz)
+ 	memset(a->data, 0, t->size*sz);
+ 	initarray(t, a);
+ 
+-	ap = R.d;
+-	at = *ap;
+-	*ap = a;
++	at = (Array*)R2P(*(Ref32*)R.d);
++	*(Ref32*)R.d = P2R(a);
+ 	destroy(at);
+ }
+ Channel*
+@@ -652,8 +654,8 @@ OP(call)
  	Frame *f;
  
  	f = T(s);
@@ -671,7 +854,7 @@ index 29778c0..0a62624 100644
  	R.FP = (uchar*)f;
  	JMP(d);
  }
-@@ -662,8 +666,8 @@ OP(spawn)
+@@ -662,8 +664,8 @@ OP(spawn)
  	Prog *p;
  
  	p = newprog(currun(), R.M);
@@ -682,7 +865,7 @@ index 29778c0..0a62624 100644
  	unframe();
  }
  OP(mspawn)
-@@ -672,7 +676,7 @@ OP(mspawn)
+@@ -672,7 +674,7 @@ OP(mspawn)
  	Modlink *ml;
  	int o;
  
@@ -691,7 +874,7 @@ index 29778c0..0a62624 100644
  	if(ml == H)
  		error(exModule);
  	if(ml->prog == nil)
-@@ -683,7 +687,7 @@ OP(mspawn)
+@@ -683,7 +685,7 @@ OP(mspawn)
  		p->R.PC = ml->links[o].u.pc;
  	else
  		p->R.PC = ml->m->ext[-o-1].u.pc;
@@ -700,7 +883,7 @@ index 29778c0..0a62624 100644
  	unframe();
  }
  OP(ret)
-@@ -692,19 +696,19 @@ OP(ret)
+@@ -692,19 +694,19 @@ OP(ret)
  	Modlink *m;
  
  	f = (Frame*)R.FP;
@@ -726,7 +909,7 @@ index 29778c0..0a62624 100644
  
  	if(m != nil) {
  		if(R.M->compiled != m->compiled) {
-@@ -721,7 +725,8 @@ OP(iload)
+@@ -721,7 +723,8 @@ OP(iload)
  	char *n;
  	Import *ldt;
  	Module *m;
@@ -736,7 +919,7 @@ index 29778c0..0a62624 100644
  	Heap *h;
  
  	n = string2c(S(s));
-@@ -750,8 +755,9 @@ OP(iload)
+@@ -750,8 +753,9 @@ OP(iload)
  
  	mp = R.d;
  	t = *mp;
@@ -748,7 +931,7 @@ index 29778c0..0a62624 100644
  }
  OP(mcall)
  {
-@@ -762,13 +768,13 @@ OP(mcall)
+@@ -762,13 +766,13 @@ OP(mcall)
  	Modlink *ml;
  	int o;
  
@@ -766,7 +949,7 @@ index 29778c0..0a62624 100644
  
  	R.FP = (uchar*)f;
  	R.M = ml;
-@@ -783,13 +789,13 @@ OP(mcall)
+@@ -783,13 +787,13 @@ OP(mcall)
  	if(ml->prog == nil) {
  		l->runt(f);
  		h->ref--;
@@ -785,7 +968,7 @@ index 29778c0..0a62624 100644
  		p = currun();
  		if(p->kill != nil)
  			error(p->kill);
-@@ -800,7 +806,7 @@ OP(mcall)
+@@ -800,7 +804,7 @@ OP(mcall)
  	R.PC = l->pc;
  	R.t = 1;
  
@@ -794,7 +977,60 @@ index 29778c0..0a62624 100644
  		R.IC = 1;
  }
  OP(lena)
-@@ -1323,7 +1329,7 @@ OP(iraise)
+@@ -1043,7 +1047,7 @@ csendalt(Channel *c, void *ip, Type *t, int len)
+ }
+ 
+ List*
+-cons(ulong size, List **lp)
++cons(ulong size, void *vp)
+ {
+ 	Heap *h;
+ 	List *lv, *l;
+@@ -1054,13 +1058,13 @@ cons(ulong size, List **lp)
+ 	l = H2D(List*, h);
+ 	l->t = nil;
+ 
+-	lv = *lp;
++	lv = (List*)R2P(*(Ref32*)vp);
+ 	if(lv != H) {
+ 		h = D2H(lv);
+ 		Setmark(h);
+ 	}
+ 	l->tail = lv;
+-	*lp = l;
++	*(Ref32*)vp = P2R(l);
+ 	return l;
+ }
+ OP(consb)
+@@ -1099,7 +1103,7 @@ OP(consp)
+ 	}
+ 	l->t = &Tptr;
+ 	Tptr.ref++;
+-	*(WORD**)l->data = sv;
++	*(Ref32*)l->data = P2R(sv);
+ }
+ OP(consf)
+ {
+@@ -1220,15 +1224,15 @@ OP(slicea)
+ 		ds = ds->root;
+ 		h = D2H(ds);
+ 		h->ref++;
+-		at = A(d);
+-		A(d) = ss;
++		at = (Array*)R2P(*(Ref32*)R.d);
++		*(Ref32*)R.d = P2R(ss);
+ 		ss->root = ds;
+ 		destroy(at);
+ 	}
+ 	else {
+ 		h = D2H(ds);
+ 		ss->root = ds;
+-		A(d) = ss;
++		*(Ref32*)R.d = P2R(ss);
+ 	}
+ 	Setmark(h);
+ }
+@@ -1323,7 +1327,7 @@ OP(iraise)
  	if(h->t == &Tstring)
  		error(string2c((String*)v));
  	else
@@ -803,7 +1039,7 @@ index 29778c0..0a62624 100644
  }
  OP(mulx)
  {
-@@ -1593,11 +1599,11 @@ destroystack(REG *reg)
+@@ -1593,11 +1597,11 @@ destroystack(REG *reg)
  			f = (Frame*)reg->FP;
  			if(f == nil)
  				break;

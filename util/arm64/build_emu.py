@@ -63,12 +63,14 @@ def cflags() -> list[str]:
         "-mstrict-align", "-fsigned-char", "-fcommon", "-O1", "-g",
         "-DEMU", "-DROOT=\"/dis\"", "-DUSE_FPdbleword",
         "-I", str(ROOT / "util/arm64/emu"),
-        # purgatorio's own generated headers first: a quoted include from
-        # emu/port (inferno.c's runt.h) is looked for beside the including
-        # file, then along -I, so this is what picks the canonic struct
-        # definitions over the copies in a gen/ directory.
-        "-I", str(PURG / "libinterp"),
+        # Build-time headers first: the target's sysmod.h (host mode) or
+        # runt.h (canonic mode).  Then purgatorio's own generated headers,
+        # which are what a quoted include from emu/port resolves to when
+        # the build directory has no copy.  The committed gen/ directory is
+        # the last resort for a checkout without purgatorio's generated
+        # files.
         "-I", str(OUT / "gen"),
+        "-I", str(PURG / "libinterp"),
         "-I", str(ROOT / "util/arm64/emu/gen"),
         "-I", str(ROOT / "aarch64/include"),
         "-I", str(ROOT / "sys/include"),
@@ -86,11 +88,23 @@ def sources() -> list[Path]:
         files.append(PURG / "emu/port" / f"{name}.c")
     for name in HOST:
         files.append(ROOT / "util/arm64/emu" / f"{name}.c")
+    if CANONICAL:
+        files.append(OUT / "gen/thunks.c")
     files.append(ROOT / "util/arm64/emu/asm-arm64.S")
     missing = [f for f in files if not f.exists()]
     if missing:
         raise SystemExit("missing sources: " + ", ".join(map(str, missing)))
     return files
+
+
+def canonical_runt() -> None:
+    """Emit canonic structs and the frame thunks for this build."""
+    import gen_thunks
+
+    gen_thunks.main([str(Path(gen_thunks.__file__)),
+                     str(PURG / "libinterp/runt.h"),
+                     str(PURG / "libinterp/sysmod.h"),
+                     str(OUT / "gen")])
 
 
 def gen_sysmod_table() -> None:
@@ -111,21 +125,28 @@ def local_source(src: Path) -> Path:
     """
     if src == PURG / "libinterp" / "runt.c":
         dst = OUT / "gen" / "runt.c"
-        dst.write_text(src.read_text())
+        text = src.read_text()
+        if CANONICAL:
+            text = text.replace(
+                'builtinmod("$Sys", Sysmodtab, Sysmodlen);',
+                '{ extern Runtab SysmodtabCanon[];\n\t'
+                '  builtinmod("$Sys", SysmodtabCanon, 0); }')
+        dst.write_text(text)
         return dst
     return src
 
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    if not CANONICAL:
+    if CANONICAL:
+        canonical_runt()
+    else:
         gen_sysmod_table()
     objs = []
     failed = []
     for src in sources():
         obj = OUT / (src.stem + ".o")
-        if not CANONICAL:
-            src = local_source(src)
+        src = local_source(src)
         r = subprocess.run([CC, *cflags(), "-c", str(src), "-o", str(obj)],
                            capture_output=True, text=True)
         if r.returncode != 0:
