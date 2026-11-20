@@ -40,6 +40,27 @@ true when written: check the code and `git log` before relying on them.
   `#P/<node>/regs` file (registers through pread/pwrite); EL0 cache
   maintenance; per-device IOMMU contexts.
 
+### ARMv7 / `goyave` (SM-T113): branch `arm32-port`
+
+- Worktree `/tmp/opencode/harvey-arm32`.  A separate kernel port:
+  `sys/src/9/arm` and `util/arm`, sharing `sys/src/9/port` unchanged.
+  It is not aarch64 and does not use `#P`; hardware is reached by kernel
+  drivers, which is what the 9P-only tablet plan wants anyway.
+- Boots on QEMU `virt` (cortex-a7): 1 MiB identity sections, 4 KiB
+  per-process page tables, high vectors at `0xffff0000`, PL011, GIC-400,
+  the generic timer, the shared scheduler, user mode, and exec of an
+  ELF32 `/boot/init` carried by devroot.  Aborts from kernel mode (the
+  kernel touching a demand-paged user page) must not use the S-bit
+  LDM/STM forms -- see the commit that fixed exec.
+- Silent by default.  `ARM32DIAG=1 python3 util/arm/build_kernel.py`
+  enables the self-tests, the namespace read-back, the fault trace and a
+  spinner used to prove clock preemption.
+- Next: the `goyave` board layer -- DRAM at `0x80000000`, GIC-400 at
+  `0x12001000`/`0x12002000`, console `uart1` at `0xf5362000` (Spreadtrum
+  layout, not PL011) -- a boot image, and then the Dis runner.
+  Addresses and the boot-image offsets are in
+  `ports/goyave/docs/hardware.md`.
+
 ### Bengal phone bring-up
 
 - Uncommitted work on `vmm-hypervisor` (lkl9p, lklusb, the Bengal DTS and
@@ -62,8 +83,8 @@ true when written: check the code and `git log` before relying on them.
   `build/` (`util/arm64/build_emu.py` and others); in a fresh worktree,
   copy `build/` from a tree that has them (`cp -a`, not hard links).
 - The committed `util/arm64/build_userland.py` compiles
-  `sys/src/cmd/emmclog/emmclog.c`, which is not committed yet: a clean
-  checkout needs that directory before it builds.
+  `sys/src/cmd/emmclog/emmclog.c`, which is committed too, so a clean
+  checkout builds it.
 - LKL: `python3 util/arm64/build_lkl.py --lkl
   /tmp/opencode/lkl-install/lib/lkl.o --include
   /tmp/opencode/lkl-install/include`, then
@@ -73,6 +94,18 @@ true when written: check the code and `git log` before relying on them.
   `HARVEY-ARM64 RC START` (init starts an LKL guest first; about 50 s).
 - A Plan 9 wait message is `"<prog> <pid>: <status>"`: match the status
   with `strstr`, not `strcmp`.
+
+## Building and testing (arm32)
+
+- `python3 util/arm/build_kernel.py` writes
+  `build/arm32-kernel/harvey-arm32`; `sh util/arm/run_qemu.sh` boots it
+  under QEMU `virt` (cortex-a7, 512 MiB).  Neither needs the arm64
+  build or the sibling checkouts.
+- `sh util/arm/debug.sh` starts a paused guest and attaches
+  `gdb-multiarch` (the Ubuntu `gdb` cannot target ARM).  `BREAK=` names
+  a symbol to break at before continuing.
+- Do not put diagnostics in `sys/src/9/port`: ARM32 tracing lives in
+  `sys/src/9/arm` behind `ARM32DIAG`.
 
 ## The phone (borneo) on the bench
 
