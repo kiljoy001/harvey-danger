@@ -74,10 +74,10 @@ init(nil: ref Draw->Context, nil: list of string)
 	sys->print("\n");
 
 	buf = array of byte "Hello";
-	(ok, n, i) = sys->byte2char(buf, len buf);
+	(ok, n, i) = sys->byte2char(buf, 0);
 	sys->print("byte2char %d %d %d\n", ok, n, i);
 	buf = array[4] of byte;
-	sys->print("char2byte %d\n", sys->char2byte(16r00e9, buf, len buf));
+	sys->print("char2byte %d\n", sys->char2byte(16r00e9, buf, 0));
 	sys->print("utfbytes %d\n", sys->utfbytes(array of byte "Hello", 5));
 
 	sys->print("millisec %d\n", sys->millisec());

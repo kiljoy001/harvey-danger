@@ -825,7 +825,10 @@ def userland_signature() -> str:
         files.append(lklboot)
     # Inputs that are built by other scripts but embedded here.
     for extra in ("build/arm64-emu/disvm", "util/arm64/emu/hello/hello.dis",
-                  "util/arm64/emu/hello/test.dis"):
+                  "util/arm64/emu/hello/test.dis",
+                  "util/arm64/emu/hello/test2.dis",
+                  "util/arm64/emu/hello/test3.dis",
+                  "util/arm64/emu/hello/test4.dis"):
         p = ROOT / extra
         if p.is_file():
             files.append(p)
@@ -2644,6 +2647,12 @@ main(int argc, char **argv)
     test2dis = _optional(ROOT / "util/arm64/emu/hello/test2.dis")
     if test2dis is not None:
         emit_array(lines, "arm64test2dis", test2dis)
+    test3dis = _optional(ROOT / "util/arm64/emu/hello/test3.dis")
+    if test3dis is not None:
+        emit_array(lines, "arm64test3dis", test3dis)
+    test4dis = _optional(ROOT / "util/arm64/emu/hello/test4.dis")
+    if test4dis is not None:
+        emit_array(lines, "arm64test4dis", test4dis)
     emit_array(lines, "arm64emmclogelf", emmclog)
     emit_array(lines, "arm64emmcfsimage", emmcfs)
     emit_array(lines, "arm64gmacfsimage", gmacfs)

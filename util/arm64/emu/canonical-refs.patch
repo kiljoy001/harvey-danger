@@ -142,7 +142,7 @@ index 8808ed5..5a90d65 100644
  	if(m->compiled)
  		R.PC = (Inst*)((ulong)m->prog+newpc);
 diff --git a/include/interp.h b/include/interp.h
-index 5bfd4e7..d08b4a7 100644
+index 5bfd4e7..bf81a99 100644
 --- a/include/interp.h
 +++ b/include/interp.h
 @@ -7,6 +7,19 @@ typedef double		REAL;		/* 64 double IEEE754 */
@@ -203,15 +203,6 @@ index 5bfd4e7..d08b4a7 100644
  extern	Heap*		nheap(int);
  extern	void		noptrs(Type*, void*);
  extern	int		nprog(void);
-@@ -527,7 +547,7 @@ extern	String*		newstring(int);
- extern	int		runeslen(Rune*, int);
- extern	String*		c2string(char*, int);
- extern	char*		string2c(String*);
--extern	List*		cons(ulong, List**);
-+extern	List*		cons(ulong, void*);
- extern	String*		slicer(ulong, ulong, String*);
- extern	String*		addstring(String*, String*, int);
- extern	int		brpatch(Inst*, Module*);
 diff --git a/libinterp/dec.c b/libinterp/dec.c
 index d816994..3267169 100644
 --- a/libinterp/dec.c
@@ -650,7 +641,7 @@ index 6956a64..6726d47 100644
  	}
  }
 diff --git a/libinterp/xec.c b/libinterp/xec.c
-index 29778c0..d013430 100644
+index 29778c0..52a9b08 100644
 --- a/libinterp/xec.c
 +++ b/libinterp/xec.c
 @@ -17,20 +17,20 @@ String	snil;			/* String known to be zero length */
@@ -988,32 +979,55 @@ index 29778c0..d013430 100644
  		R.IC = 1;
  }
  OP(lena)
-@@ -1043,7 +1047,7 @@ csendalt(Channel *c, void *ip, Type *t, int len)
- }
- 
- List*
--cons(ulong size, List **lp)
-+cons(ulong size, void *vp)
- {
- 	Heap *h;
- 	List *lv, *l;
-@@ -1054,13 +1058,13 @@ cons(ulong size, List **lp)
- 	l = H2D(List*, h);
- 	l->t = nil;
- 
--	lv = *lp;
-+	lv = (List*)R2P(*(Ref32*)vp);
- 	if(lv != H) {
- 		h = D2H(lv);
- 		Setmark(h);
- 	}
- 	l->tail = lv;
--	*lp = l;
-+	*(Ref32*)vp = P2R(l);
+@@ -1063,25 +1067,35 @@ cons(ulong size, List **lp)
+ 	*lp = l;
  	return l;
  }
++static List*
++vcons(ulong size, Ref32 *vp)
++{
++	List *lv, *l;
++
++	lv = (List*)R2P(*vp);
++	l = cons(size, &lv);
++	*vp = P2R(l);
++	return l;
++}
  OP(consb)
-@@ -1099,7 +1103,7 @@ OP(consp)
+ {
+ 	List *l;
+ 
+-	l = cons(IBY2WD, R.d);
++	l = vcons(IBY2WD, (Ref32*)R.d);
+ 	*(BYTE*)l->data = B(s);
+ }
+ OP(consw)
+ {
+ 	List *l;
+ 
+-	l = cons(IBY2WD, R.d);
++	l = vcons(IBY2WD, (Ref32*)R.d);
+ 	*(WORD*)l->data = W(s);
+ }
+ OP(consl)
+ {
+ 	List *l;
+ 
+-	l = cons(IBY2LG, R.d);
++	l = vcons(IBY2LG, (Ref32*)R.d);
+ 	*(LONG*)l->data = V(s);
+ }
+ OP(consp)
+@@ -1090,7 +1104,7 @@ OP(consp)
+ 	Heap *h;
+ 	WORD *sv;
+ 
+-	l = cons(IBY2WD, R.d);
++	l = vcons(IBY2WD, (Ref32*)R.d);
+ 	sv = P(s);
+ 	if(sv != H) {
+ 		h = D2H(sv);
+@@ -1099,13 +1113,13 @@ OP(consp)
  	}
  	l->t = &Tptr;
  	Tptr.ref++;
@@ -1022,7 +1036,32 @@ index 29778c0..d013430 100644
  }
  OP(consf)
  {
-@@ -1220,15 +1224,15 @@ OP(slicea)
+ 	List *l;
+ 
+-	l = cons(sizeof(REAL), R.d);
++	l = vcons(sizeof(REAL), (Ref32*)R.d);
+ 	*(REAL*)l->data = F(s);
+ }
+ OP(consm)
+@@ -1114,7 +1128,7 @@ OP(consm)
+ 	List *l;
+ 
+ 	v = W(m);
+-	l = cons(v, R.d);
++	l = vcons(v, (Ref32*)R.d);
+ 	memmove(l->data, R.s, v);
+ }
+ OP(consmp)
+@@ -1123,7 +1137,7 @@ OP(consmp)
+ 	Type *t;
+ 
+ 	t = R.M->type[W(m)];
+-	l = cons(t->size, R.d);
++	l = vcons(t->size, (Ref32*)R.d);
+ 	incmem(R.s, t);
+ 	memmove(l->data, R.s, t->size);
+ 	l->t = t;
+@@ -1220,15 +1234,15 @@ OP(slicea)
  		ds = ds->root;
  		h = D2H(ds);
  		h->ref++;
@@ -1041,7 +1080,7 @@ index 29778c0..d013430 100644
  	}
  	Setmark(h);
  }
-@@ -1323,7 +1327,7 @@ OP(iraise)
+@@ -1323,7 +1337,7 @@ OP(iraise)
  	if(h->t == &Tstring)
  		error(string2c((String*)v));
  	else
@@ -1050,7 +1089,7 @@ index 29778c0..d013430 100644
  }
  OP(mulx)
  {
-@@ -1593,11 +1597,11 @@ destroystack(REG *reg)
+@@ -1593,11 +1607,11 @@ destroystack(REG *reg)
  			f = (Frame*)reg->FP;
  			if(f == nil)
  				break;
