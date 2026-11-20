@@ -308,8 +308,21 @@ newfgrp(Fgrp *old)
 
 	USED(old);
 	f = mallocz(sizeof *f, 1);
-	if(f != nil)
-		f->r.ref = 1;
+	if(f == nil)
+		return nil;
+	f->r.ref = 1;
+	/*
+	 * The Sys module only checks fgrp->fd[1] for nil before printing
+	 * (it then writes with kwrite(1,...)); descriptors on this port are
+	 * plain ints, so a stand-in keeps the check meaningful.
+	 */
+	f->nfd = DELTAFD;
+	f->fd = mallocz(f->nfd*sizeof(Chan*), 1);
+	if(f->fd == nil){
+		free(f);
+		return nil;
+	}
+	f->fd[1] = (Chan*)f;
 	return f;
 }
 

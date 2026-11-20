@@ -1,0 +1,298 @@
+diff --git a/emu/port/dis.c b/emu/port/dis.c
+index 8c474ff..34611c3 100644
+--- a/emu/port/dis.c
++++ b/emu/port/dis.c
+@@ -803,6 +803,12 @@ acquire(void)
+ 	int empty;
+ 	Prog *p;
+ 
++	/*
++	 * Single-threaded host (disvm): the Sys builtin runs on the same
++	 * thread as the interpreter, so there is no VM thread to wait for.
++	 */
++	return;
++
+ 	lock(&isched.l);
+ 	if(isched.idle) {
+ 		isched.idle = 0;
+@@ -849,6 +855,9 @@ release(void)
+ 	Proc *p, **pq;
+ 	int f;
+ 
++	/* Single-threaded host (disvm): see acquire(). */
++	return;
++
+ 	if(up->type == Interp)
+ 		up->iprog = isave();
+ 	else
+diff --git a/emu/port/inferno.c b/emu/port/inferno.c
+index eddacd2..122d35e 100644
+--- a/emu/port/inferno.c
++++ b/emu/port/inferno.c
+@@ -554,10 +554,10 @@ Sys_print(void *fp)
+ 	p = currun();
+ 
+ 	release();
+-	n = xprint(p, f, &f->vargs, f->s, buf, sizeof(buf));
++	n = xprint(p, f, &f->vargs, R2P(f->s), buf, sizeof(buf));
+ 	if (n >= sizeof(buf)-UTFmax-2)
+-		n = bigxprint(p, f, &f->vargs, f->s, &b, sizeof(buf));
+-	*f->ret = kwrite(1, b, n);
++		n = bigxprint(p, f, &f->vargs, R2P(f->s), &b, sizeof(buf));
++	*(WORD*)R2P(f->ret) = kwrite(1, b, n);
+ 	if (b != buf)
+ 		free(b);
+ 	acquire();
+diff --git a/include/interp.h b/include/interp.h
+index 5bfd4e7..442ef4a 100644
+--- a/include/interp.h
++++ b/include/interp.h
+@@ -351,6 +351,17 @@ struct Handler
+ #define H2D(t, x)	((t)(((uchar*)(x))+sizeof(Heap)))
+ #define D2H(x)		((Heap*)(((uchar*)(x))-sizeof(Heap)))
+ #define H		((void*)(-1))
++
++/*
++ * A reference as stored in module data and frames is 32 bits wide:
++ * "Data memory is a linear array of bytes, addressed using 32-bit
++ * pointers" (doc/dis.ms).  Heap headers and the interpreter's own
++ * structures keep host pointers; R2P/P2R are the only crossing.
++ */
++typedef unsigned int Ref32;
++#define R2P(r)	((void*)(long)(int)(r))
++#define P2R(p)	((Ref32)(unsigned long)(p))
++#define Refnil	((Ref32)~0)
+ #define SEXTYPE(f)	((Stkext*)((uchar*)(f)-OA(Stkext, reg.tos.fu)))
+ #define Setmark(h)	if((h)->color!=mutator) { (h)->color = propagator; nprop=1; }
+ #define gclock()	gchalt++
+diff --git a/libinterp/heap.c b/libinterp/heap.c
+index 908a8ef..23efcc9 100644
+--- a/libinterp/heap.c
++++ b/libinterp/heap.c
+@@ -31,26 +31,26 @@ void
+ freeptrs(void *v, Type *t)
+ {
+ 	int c;
+-	WORD **w, *x;
++	Ref32 *w, x;
+ 	uchar *p, *ep;
+ 
+ 	if(t->np == 0)
+ 		return;
+ 
+-	w = (WORD**)v;
++	w = v;
+ 	p = t->map;
+ 	ep = p + t->np;
+ 	while(p < ep) {
+ 		c = *p;
+ 		if(c != 0) {
+- 			if(BIT(c, 0) && (x = w[7]) != H) destroy(x);
+-			if(BIT(c, 1) && (x = w[6]) != H) destroy(x);
+- 			if(BIT(c, 2) && (x = w[5]) != H) destroy(x);
+-			if(BIT(c, 3) && (x = w[4]) != H) destroy(x);
+-			if(BIT(c, 4) && (x = w[3]) != H) destroy(x);
+-			if(BIT(c, 5) && (x = w[2]) != H) destroy(x);
+-			if(BIT(c, 6) && (x = w[1]) != H) destroy(x);
+-			if(BIT(c, 7) && (x = w[0]) != H) destroy(x);
++			if(BIT(c, 0) && (x = w[7]) != Refnil && x != 0) destroy(R2P(x));
++			if(BIT(c, 1) && (x = w[6]) != Refnil && x != 0) destroy(R2P(x));
++			if(BIT(c, 2) && (x = w[5]) != Refnil && x != 0) destroy(R2P(x));
++			if(BIT(c, 3) && (x = w[4]) != Refnil && x != 0) destroy(R2P(x));
++			if(BIT(c, 4) && (x = w[3]) != Refnil && x != 0) destroy(R2P(x));
++			if(BIT(c, 5) && (x = w[2]) != Refnil && x != 0) destroy(R2P(x));
++			if(BIT(c, 6) && (x = w[1]) != Refnil && x != 0) destroy(R2P(x));
++			if(BIT(c, 7) && (x = w[0]) != Refnil && x != 0) destroy(R2P(x));
+ 		}
+ 		p++;
+ 		w += 8;
+@@ -288,17 +288,17 @@ incmem(void *vw, Type *t)
+ 	Heap *h;
+ 	uchar *p;
+ 	int i, c, m;
+-	WORD **w, **q, *wp;
++	Ref32 *w, *q, wp;
+ 
+-	w = (WORD**)vw;
++	w = vw;
+ 	p = t->map;
+ 	for(i = 0; i < t->np; i++) {
+ 		c = *p++;
+ 		if(c != 0) {
+ 			q = w;
+ 			for(m = 0x80; m != 0; m >>= 1) {
+-				if((c & m) && (wp = *q) != H) {
+-					h = D2H(wp);
++				if((c & m) && (wp = *q) != Refnil && wp != 0) {
++					h = (Heap*)(unsigned long)(wp - sizeof(Heap));
+ 					h->ref++;
+ 					Setmark(h);
+ 				}
+@@ -506,8 +506,8 @@ newmp(void *dst, void *src, Type *t)
+ {
+ 	Heap *h;
+ 	int c, i, m;
+-	void **uld, *wp, **q;
+-
++	uchar *uld, *q;
++	Ref32 wp;
+ 	memmove(dst, src, t->size);
+ 	uld = dst;
+ 	for(i = 0; i < t->np; i++) {
+@@ -516,19 +516,19 @@ newmp(void *dst, void *src, Type *t)
+ 			m = 0x80;
+ 			q = uld;
+ 			while(m != 0) {
+-				if((m & c) && (wp = *q) != H) {
+-					h = D2H(wp);
++				if((m & c) && (wp = *(Ref32*)q) != Refnil && wp != 0) {
++					h = (Heap*)(unsigned long)(wp - sizeof(Heap));
+ 					if(h->t == &Tarray)
+-						*q = arraycpy(wp);
++						*(Ref32*)q = P2R(arraycpy(R2P(wp)));
+ 					else {
+ 						h->ref++;
+ 						Setmark(h);
+ 					}
+ 				}
+ 				m >>= 1;
+-				q++;
++				q += sizeof(Ref32);
+ 			}
+ 		}
+-		uld += 8;
++		uld += 8*sizeof(Ref32);
+ 	}
+ }
+diff --git a/libinterp/xec.c b/libinterp/xec.c
+index 29778c0..b810ae9 100644
+--- a/libinterp/xec.c
++++ b/libinterp/xec.c
+@@ -17,7 +17,7 @@ String	snil;			/* String known to be zero length */
+ #define F(r)	*((REAL*)(R.r))
+ #define V(r)	*((LONG*)(R.r))	
+ #define UV(r)	*((ULONG*)(R.r))	
+-#define	S(r)	*((String**)(R.r))
++#define	S(r)	((String*)R2P(*(Ref32*)(R.r)))
+ #define	A(r)	*((Array**)(R.r))
+ #define	L(r)	*((List**)(R.r))
+ #define P(r)	*((WORD**)(R.r))
+@@ -270,17 +270,18 @@ OP(indb)
+ OP(movp)
+ {
+ 	Heap *h;
+-	WORD *dv, *sv;
++	Ref32 dv, sv;
+ 
+-	sv = P(s);
+-	if(sv != H) {
+-		h = D2H(sv);
++	sv = *(Ref32*)R.s;
++	if(sv != Refnil && sv != 0) {
++		h = (Heap*)(unsigned long)(sv - sizeof(Heap));
+ 		h->ref++;
+ 		Setmark(h);
+ 	}
+-	dv = P(d);
+-	P(d) = sv;
+-	destroy(dv);
++	dv = *(Ref32*)R.d;
++	*(Ref32*)R.d = sv;
++	if(dv != Refnil && dv != 0)
++		destroy(R2P(dv));
+ }
+ OP(movmp)
+ {
+@@ -296,39 +297,42 @@ OP(movmp)
+ OP(new)
+ {
+ 	Heap *h;
+-	WORD **wp, *t;
++	Ref32 *wp, t;
+ 
+ 	h = heap(R.M->type[W(s)]);
+ 	wp = R.d;
+ 	t = *wp;
+-	*wp = H2D(WORD*, h);
+-	destroy(t);
++	*wp = P2R(H2D(void*, h));
++	if(t != Refnil && t != 0)
++		destroy(R2P(t));
+ }
+ OP(newz)
+ {
+ 	Heap *h;
+-	WORD **wp, *t;
++	Ref32 *wp, t;
+ 
+ 	h = heapz(R.M->type[W(s)]);
+ 	wp = R.d;
+ 	t = *wp;
+-	*wp = H2D(WORD*, h);
+-	destroy(t);
++	*wp = P2R(H2D(void*, h));
++	if(t != Refnil && t != 0)
++		destroy(R2P(t));
+ }
+ OP(mnewz)
+ {
+ 	Heap *h;
+-	WORD **wp, *t;
++	Ref32 *wp, t;
+ 	Modlink *ml;
+ 
+-	ml = *(Modlink**)R.s;
++	ml = R2P(*(Ref32*)R.s);
+ 	if(ml == H)
+ 		error(exModule);
+ 	h = heapz(ml->type[W(m)]);
+ 	wp = R.d;
+ 	t = *wp;
+-	*wp = H2D(WORD*, h);
+-	destroy(t);
++	*wp = P2R(H2D(void*, h));
++	if(t != Refnil && t != 0)
++		destroy(R2P(t));
+ }
+ OP(frame)
+ {
+@@ -672,7 +676,7 @@ OP(mspawn)
+ 	Modlink *ml;
+ 	int o;
+ 
+-	ml = *(Modlink**)R.d;
++	ml = R2P(*(Ref32*)R.d);
+ 	if(ml == H)
+ 		error(exModule);
+ 	if(ml->prog == nil)
+@@ -721,7 +725,8 @@ OP(iload)
+ 	char *n;
+ 	Import *ldt;
+ 	Module *m;
+-	Modlink *ml, **mp, *t;
++	Modlink *ml;
++	Ref32 *mp, t;
+ 	Heap *h;
+ 
+ 	n = string2c(S(s));
+@@ -750,8 +755,9 @@ OP(iload)
+ 
+ 	mp = R.d;
+ 	t = *mp;
+-	*mp = ml;
+-	destroy(t);
++	*mp = P2R(ml);
++	if(t != Refnil && t != 0)
++		destroy(R2P(t));
+ }
+ OP(mcall)
+ {
+@@ -762,7 +768,7 @@ OP(mcall)
+ 	Modlink *ml;
+ 	int o;
+ 
+-	ml = *(Modlink**)R.d;
++	ml = R2P(*(Ref32*)R.d);
+ 	if(ml == H)
+ 		error(exModule);
+ 	f = T(s);

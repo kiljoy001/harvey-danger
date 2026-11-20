@@ -1,0 +1,35 @@
+Canonical 32-bit Dis on the 64-bit runner: what the experiment showed
+
+Aim: run an unmodified module built by a 32-bit Limbo (hello.dis here)
+with the interpreter compiled for ARM64.  Dis says a word or pointer is
+32 bits (doc/dis.ms), so a reference as stored in module data and in a
+frame is a 32-bit value, while the C side has 8-byte pointers.
+
+Build and run:
+
+    PURGATORIO=/path/to/purgatorio ARM64_EMU_CANONICAL=1 \
+        python3 util/arm64/build_emu.py
+
+ARM64_EMU_CANONICAL=1 skips the host-layout table that gen_sysmod.py
+derives and keeps purgatorio's canonic sysmod.h/runt.h.  The
+interpreter changes are in canonical-refs.patch (applied to purgatorio;
+Ref32 in include/interp.h, the type walkers in heap.c, the reference
+ops in xec.c, F_Sys_print, and release()/acquire() as no-ops on a
+single-threaded host).
+
+Result on QEMU virt / ARM64:
+
+    % /boot/disvm /boot/hello.dis
+    hello from Dis on Harvey
+
+i.e. the loader, newmp() over canonic MP data, the $Sys link, mcall and
+the builtin frame all work with 32-bit references.
+
+Next: the Frame header.  struct Frame is four host pointers, so it is
+32 bytes on ARM64 but the canonic type layout reserves 16 (NREG-1
+WORDS) for it.  Args therefore start at 32 while the builtin reads
+regs[]/ret/temps from those same bytes, and `ret` lands on `mr`: print
+works by luck, then writing *ret corrupts the Modlink and teardown
+faults in freeptrs().  Making Frame four Ref32 fields (with R2P at
+each use in xec.c) is the next step; after that the type's size and the
+interpreter's frame agree again.

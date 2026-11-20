@@ -84,6 +84,10 @@ main(int argc, char **argv)
 	if(opencons() < 0)
 		fprint(2, "disvm: no console: %r\n");
 
+	/* Register the $Sys builtins: in emu this is main()'s job
+	 * (emu/Linux/emu.c), and disinit() does not do it. */
+	sysmodinit();
+
 	/* disinit: load, link, schedule and run the module */
 	disinit(argv[1]);
 	exits(nil);

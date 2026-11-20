@@ -26,6 +26,10 @@ OUT = Path(os.environ.get("ARM64_EMU_OUT", ROOT / "build/arm64-emu"))
 CC = os.environ.get("ARM64_CC") or shutil.which("clang-23") or "clang"
 LD = os.environ.get("ARM64_LD", "ld.lld")
 LIBC = ROOT / "build/arm64-libc/libc.a"
+# ARM64_EMU_CANONICAL=1 builds against the canonic 32-bit builtin table and
+# a canonic runt.h, without deriving a host table: the experiment that runs
+# unmodified 32-bit modules.
+CANONICAL = os.environ.get("ARM64_EMU_CANONICAL") == "1"
 
 BASE = 0xCE00000
 BIG_PAGE = 0x10000
@@ -59,11 +63,11 @@ def cflags() -> list[str]:
         "-mstrict-align", "-fsigned-char", "-fcommon", "-O1", "-g",
         "-DEMU", "-DROOT=\"/dis\"", "-DUSE_FPdbleword",
         "-I", str(ROOT / "util/arm64/emu"),
-        # The canonic table (gen/mkgen.sh) describes what a 32-bit module
-        # passes; gen_sysmod.py derives this target's table from it.  The
-        # includes here do not redirect libinterp/runt.c's quoted
-        # #include "sysmod.h" (see local_source), but other sources and
-        # the JIT headers live in these directories.
+        # purgatorio's own generated headers first: a quoted include from
+        # emu/port (inferno.c's runt.h) is looked for beside the including
+        # file, then along -I, so this is what picks the canonic struct
+        # definitions over the copies in a gen/ directory.
+        "-I", str(PURG / "libinterp"),
         "-I", str(OUT / "gen"),
         "-I", str(ROOT / "util/arm64/emu/gen"),
         "-I", str(ROOT / "aarch64/include"),
@@ -114,12 +118,14 @@ def local_source(src: Path) -> Path:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    gen_sysmod_table()
+    if not CANONICAL:
+        gen_sysmod_table()
     objs = []
     failed = []
     for src in sources():
         obj = OUT / (src.stem + ".o")
-        src = local_source(src)
+        if not CANONICAL:
+            src = local_source(src)
         r = subprocess.run([CC, *cflags(), "-c", str(src), "-o", str(obj)],
                            capture_output=True, text=True)
         if r.returncode != 0:
