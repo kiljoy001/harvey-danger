@@ -10,6 +10,7 @@
 #include "mem.h"
 #include "dat.h"
 #include "fns.h"
+#include "ureg.h"
 #include "arm.h"
 #include "context.h"
 
@@ -196,35 +197,32 @@ arm32unexpected(u32 pc)
 	hardhalt();
 }
 
-void
-arm32prefetchabort(u32 pc)
-{
-	printk("arm32: prefetch abort at %p\n", pc);
-	hardhalt();
-}
-
-void
-arm32dataabort(u32 pc, u32 sp, u32 lr)
-{
-	u32 i, w;
-
-	printk("arm32: data abort at %p far %p fsr %p\n",
-		pc, arm32dfar(), arm32dfsr());
-	printk("arm32: svc sp %p lr %p\n", sp, lr);
-	for(i = 0; i < 24; i++){
-		w = ((u32*)sp)[i];
-		if(w >= 0x40010000 && w < (u32)&arm32l1)
-			printk("  [%p] %p\n", sp + 4*i, w);
-	}
-	hardhalt();
-}
-
 /*
- * Verify that interrupts are really masked by splhi.  The generic counter
- * is not readable in this guest (CNTVCT traps unless CNTHCTL.PL1VCTEN is
- * set by a hypervisor), so calibrate a busy-wait against timer ticks and
- * then repeat it with interrupts off: the tick count must not move.
+ * Demand paging: hand the fault to the port's fault(), which finds the
+ * segment, allocates a page and calls back into mmuput().
  */
+void
+arm32pagefault(Ureg *u, int exec)
+{
+	u32 far, fsr;
+	int ftype;
+
+	if(exec){
+		far = u->pc;
+		ftype = FT_EXEC;
+	}else{
+		far = arm32dfar();
+		fsr = arm32dfsr();
+		ftype = (fsr & (1U<<11)) ? FT_WRITE : FT_READ;
+	}
+	if(fault(far, u->pc, ftype) < 0){
+		print("arm32: %s fault addr %p pc %p\n",
+			exec ? "exec" : (ftype == FT_WRITE ? "write" : "read"),
+			far, u->pc);
+		pexit("fault", 1);
+	}
+}
+
 static void
 spin(u32 n)
 {
@@ -234,6 +232,11 @@ spin(u32 n)
 		;
 }
 
+/*
+ * Verify that splhi masks interrupts: run a busy-wait calibrated against
+ * timer ticks, then repeat it with interrupts off and check the tick
+ * count does not move.
+ */
 static void
 splprobe(void)
 {

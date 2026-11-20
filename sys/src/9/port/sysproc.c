@@ -432,7 +432,11 @@ execac(Ar0 *ar0, int flags, char *ufile, char **argv)
 		print("execac: execaout returned 0 segs!\n");
 		error(Ebadexec);
 	case -1:
+#if defined(__arm__)
+		nldseg = elf32ldseg(chan, &entry, &ldseg, cputype, PGSZ);
+#else
 		nldseg = elf64ldseg(chan, &entry, &ldseg, cputype, PGSZ);
+#endif
 		if(nldseg == 0){
 			print("execac: elf64ldseg returned 0 segs!\n");
 			error(Ebadexec);

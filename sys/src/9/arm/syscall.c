@@ -28,6 +28,9 @@ arm32syscall(Ureg *u)
 	number = u->r7;
 	if(number == 8)		/* exits */
 		diag("arm32: user process called exits(%d)\n", (int)u->r0);
+	if(number == 7)		/* exec */
+		diag("syscall exec file %p argv %p\n",
+			u->r0, u->r1);
 	up->dbgreg = u;
 	up->pc = u->pc;
 	up->scallnr = number;
@@ -38,6 +41,7 @@ arm32syscall(Ureg *u)
 	up->nerrlab = 0;
 	memset(&ar0, 0, sizeof ar0);
 	if(waserror()){
+		diag("syscall %d error '%s'\n", (int)number, up->errstr);
 		e = up->syserrstr;
 		up->syserrstr = up->errstr;
 		up->errstr = e;
@@ -54,6 +58,8 @@ arm32syscall(Ureg *u)
 		poperror();
 	}
 	splhi();
+	if(number == 7)
+		diag("exec returned %p pc %p sp %p\n", ar0.v, u->pc, u->sp);
 	u->r0 = ar0.p;
 	up->insyscall = 0;
 	up->psstate = nil;

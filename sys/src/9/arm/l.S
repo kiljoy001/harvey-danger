@@ -127,16 +127,23 @@ arm32svc:
 	 * accesses the user bank, which is how the user's r13/r14 reach
 	 * the Ureg without switching modes (CPS to user cannot be undone).
 	 *
-	 * Frame (low to high): r0-r12, sp, lr, type, pc, psr.
+	 * Frame layout, low to high:
+	 *   r0-r12, sp, lr      (15 words, written by STMIA ^)
+	 *   pc, psr             (the exception return frame from SRSDB)
+	 * The Ureg's pc/psr fields therefore *are* the exception return
+	 * frame: a syscall that rewrites them (exec) changes where RFEIA
+	 * returns to.
 	 */
 	srsdb	sp!, #0x13		/* user pc, psr */
 	cpsid	if, #0x13
-	sub	sp, sp, #(16*4)		/* 15 registers + pad: keep 8-byte sp */
+	sub	sp, sp, #(15*4)		/* Ureg base */
 	stmia	sp, {r0-r14}^		/* user r0-r12, sp, lr */
-	mov	r0, sp
+	sub	sp, sp, #12		/* 8-byte aligned C frame */
+	add	r0, sp, #12		/* Ureg* */
 	bl	arm32syscall
+	add	sp, sp, #12		/* back to the register block */
 	ldmia	sp, {r0-r14}^
-	add	sp, sp, #(16*4)		/* frame -> pc, psr */
+	add	sp, sp, #(15*4)		/* -> pc, psr */
 	rfeia	sp!
 
 /*
@@ -176,22 +183,41 @@ arm32enteruser:
 
 	.balign 4
 arm32pabort:
-	mov	r0, lr			/* faulting PC + 4 */
-	bl	arm32prefetchabort
-2:	wfi
-	b	2b
+	sub	lr, lr, #4		/* faulting instruction */
+	srsdb	sp!, #0x13		/* pc, user psr on the SVC stack */
+	cpsid	if, #0x13
+	sub	sp, sp, #(18*4)		/* 15 regs + pc + psr + pad */
+	stmia	sp, {r0-r14}^		/* user r0-r12, sp, lr */
+	add	r1, sp, #(18*4)
+	ldr	r2, [r1]
+	ldr	r3, [r1, #4]
+	str	r2, [sp, #(15*4)]	/* Ureg.pc */
+	str	r3, [sp, #(16*4)]	/* Ureg.psr */
+	mov	r0, sp
+	mov	r1, #1			/* exec fault */
+	bl	arm32pagefault
+	b	arm32abortret
 
 	.balign 4
 arm32dabort:
-	sub	lr, lr, #8
-	mov	r0, lr			/* faulting PC */
-	cps	#0x13			/* read the SVC stack and LR */
-	mov	r1, sp
-	mov	r2, lr
-	cps	#0x17
-	bl	arm32dataabort
-3:	wfi
-	b	3b
+	sub	lr, lr, #8		/* faulting instruction */
+	srsdb	sp!, #0x13
+	cpsid	if, #0x13
+	sub	sp, sp, #(18*4)
+	stmia	sp, {r0-r14}^
+	add	r1, sp, #(18*4)
+	ldr	r2, [r1]
+	ldr	r3, [r1, #4]
+	str	r2, [sp, #(15*4)]
+	str	r3, [sp, #(16*4)]
+	mov	r0, sp
+	mov	r1, #0			/* data fault */
+	bl	arm32pagefault
+
+arm32abortret:
+	ldmia	sp, {r0-r14}^
+	add	sp, sp, #(18*4)
+	rfeia	sp!
 
 /*
  * Coprocessor helpers.  Kept in assembly so the C code stays readable.

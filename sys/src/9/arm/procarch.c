@@ -126,3 +126,45 @@ ureg2gdb(Ureg *r, usize *g)
 		g[i] = ((u32*)r)[i];
 	g[16] = r->psr;
 }
+
+/*
+ * exec: the port pushes argc, argv and a nil terminator onto the temporary
+ * stack.  Keep it 8-byte aligned and remember argc for sysexecregs.
+ */
+usize
+sysexecstack(usize stack, int argc)
+{
+	Proc *p = externup();
+	usize sp;
+
+	p->execargc = argc;
+	sp = stack & ~(usize)7;
+	if(argc & 1)
+		sp -= 8;
+	return sp;
+}
+
+/*
+ * Fill the current trap frame with the new program's entry state.  The
+ * SVC return path loads exactly this frame, so returning from the exec
+ * syscall lands in the new image.
+ */
+void *
+sysexecregs(usize entry, u32 ssize, void *tos)
+{
+	Proc *p = externup();
+	Ureg *r;
+	usize sp;
+
+	USED(tos);
+	r = p->dbgreg;
+	if(r == nil)
+		panic("exec: no user frame");
+	sp = (USTKTOP - ssize) & ~(usize)7;
+	memset(r, 0, sizeof *r);
+	r->sp = sp;
+	r->pc = entry;
+	r->psr = PsrMusr;
+	r->r0 = p->execargc;
+	return r;
+}

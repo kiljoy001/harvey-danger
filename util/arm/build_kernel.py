@@ -119,7 +119,6 @@ PORT_EXCLUDE = {
     "../port/devcap.c",
     "../port/devssl.c",
     "../port/devtls.c",
-    "../port/devroot.c",
 }
 
 
@@ -147,24 +146,25 @@ def build_port(out: Path) -> list[Path]:
     return objects
 
 
-def build_userelf(out: Path) -> Path:
-    """Assemble and link the ELF32 test program, then wrap it in .incbin."""
-    obj = out / "userinit.o"
-    subprocess.run([CC, *CFLAGS, "-c", str(ARCH / "userinit.S"),
+def build_userelf(out: Path, source: str, base: int, tag: str) -> Path:
+    """Assemble, link and wrap one user ELF with .incbin."""
+    obj = out / f"{tag}.o"
+    subprocess.run([CC, *CFLAGS, "-c", str(ARCH / source),
                     "-o", str(obj)], check=True, capture_output=True)
-    elf = out / "userinit.elf"
+    elf = out / f"{tag}.elf"
     subprocess.run([LD, "-nostdlib", "-static", "--no-pie",
-                    "-Ttext=0x10000", "-e", "_start",
+                    "-z", "max-page-size=0x1000",
+                    f"-Ttext={base:#x}", "-e", "_start",
                     "-o", str(elf), str(obj)], check=True)
-    blob = out / "userinit_blob.S"
+    blob = out / f"{tag}_blob.S"
     blob.write_text(
         '\t.section .rodata.userinit, "a"\n'
         '\t.balign 4\n'
-        '\t.global arm32initelf_start\n'
-        '\t.global arm32initelf_end\n'
-        'arm32initelf_start:\n'
+        f'\t.global arm32{tag}elf_start\n'
+        f'\t.global arm32{tag}elf_end\n'
+        f'arm32{tag}elf_start:\n'
         f'\t.incbin "{elf}"\n'
-        'arm32initelf_end:\n')
+        f'arm32{tag}elf_end:\n')
     return blob
 
 
@@ -184,12 +184,13 @@ def main() -> None:
     if os.environ.get("ARM32DIAG") == "1":
         CFLAGS.append("-DARM32DIAG=1")
 
-    blob = build_userelf(out)
+    blobs = [build_userelf(out, "userboot.S", 0x10000, "boot"),
+             build_userelf(out, "userinit.S", 0x20000, "init")]
     objects = []
-    for name in SOURCES + ["systab.c", str(blob)]:
+    for name in SOURCES + ["systab.c"] + [str(b) for b in blobs]:
         if name == "systab.c":
             source = out / name
-        elif name.endswith("userinit_blob.S"):
+        elif name.endswith("_blob.S"):
             source = Path(name)
         else:
             source = ARCH / name

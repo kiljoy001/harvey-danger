@@ -19,10 +19,19 @@ extern Dev consdevtab, dupdevtab, envdevtab, pipedevtab, procdevtab;
 extern Dev mntdevtab, srvdevtab, rootdevtab, segmentdevtab, ramdevtab;
 
 Dev *devtab[] = {
+	&rootdevtab,
 	&consdevtab,
 	&dupdevtab,
 	nil,
 };
+
+/*
+ * devroot.c adds three embedded GEFS images on non-aarch64 builds.  This
+ * port has none; empty ranges produce zero-length boot files.
+ */
+u8 aspera_gefs_init_start[1], aspera_gefs_init_end[1];
+u8 aspera_gefs_server_start[1], aspera_gefs_server_end[1];
+u8 aspera_gefs_o9irc_start[1], aspera_gefs_o9irc_end[1];
 
 SDifc *sdifc[] = { nil };
 PhysUart *physuart[] = { nil };

@@ -11,6 +11,7 @@
 #include "mem.h"
 #include "dat.h"
 #include "fns.h"
+#include "arm.h"
 #include "ureg.h"
 #include "../port/error.h"
 
@@ -117,6 +118,7 @@ dcachecleanall(void)
 void
 mmuflush(void)
 {
+	arm32tlbflush();
 }
 
 int
@@ -341,23 +343,6 @@ sysrforkchild(Proc *p, Proc *up)
 	USED(p);
 	USED(up);
 	panic("sysrforkchild: user processes are not supported yet");
-}
-
-usize
-sysexecstack(usize n, int up)
-{
-	USED(n);
-	USED(up);
-	return 0;
-}
-
-void *
-sysexecregs(usize entry, u32 sargs, void *v)
-{
-	USED(entry);
-	USED(sargs);
-	USED(v);
-	return nil;
 }
 
 void

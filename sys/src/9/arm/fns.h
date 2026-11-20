@@ -104,6 +104,7 @@ int infected_with_std(void);
 void disinfect_std(void);
 void ureg2gdb(Ureg *, usize *);
 void arm32syscall(Ureg *);
+void arm32pagefault(Ureg *, int);
 void dumpmmuwalk(void);
 u32 cr3get(void);
 void stacksnippet(void);

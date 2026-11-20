@@ -50,6 +50,7 @@ mmuprobe(void)
 	diag("mmu user map %s\n", ok? "ok": "FAILED");
 }
 
+extern u8 arm32bootelf_start[], arm32bootelf_end[];
 extern u8 arm32initelf_start[], arm32initelf_end[];
 
 /*
@@ -65,8 +66,39 @@ userprobe(void *arg)
 
 	USED(arg);
 	up = externup();
+
+#if ARM32DIAG
+	/* A user process needs the resource groups exec expects. */
+	if(up->slash == nil){
+		up->slash = namec("#/", Atodir, 0, 0);
+		pathclose(up->slash->path);
+		up->slash->path = newpath("/");
+	}
+	if(up->dot == nil)
+		up->dot = cclone(up->slash);
+	if(up->fgrp == nil)
+		up->fgrp = dupfgrp(nil);
+	if(up->pgrp == nil)
+		up->pgrp = newpgrp();
+	if(up->rgrp == nil)
+		up->rgrp = newrgrp();
+	if(up->egrp == nil){
+		up->egrp = smalloc(sizeof(Egrp));
+		up->egrp->r.ref = 1;
+	}
+#endif
+	/*
+	 * Default: run the plain ELF (it exits when done).  With
+	 * diagnostics on, run the bootstrap instead, which execs
+	 * /boot/init through the real exec path.
+	 */
+#if ARM32DIAG
+	n = arm32bootelf_end - arm32bootelf_start;
+	entry = arm32elfload(arm32bootelf_start, n, &sp);
+#else
 	n = arm32initelf_end - arm32initelf_start;
 	entry = arm32elfload(arm32initelf_start, n, &sp);
+#endif
 	if(entry == 0){
 		diag("elf: load FAILED\n");
 		return;
@@ -109,6 +141,28 @@ ktest(void *arg)
 
 	USED(arg);
 	mmuprobe();
+#if ARM32DIAG
+	{
+		Chan *c;
+		u8 hdr[4];
+		int n;
+
+		if(waserror()){
+			diag("devroot: error '%s'\n", up->errstr);
+		} else {
+			up->slash = namec("#/", Atodir, 0, 0);
+			pathclose(up->slash->path);
+			up->slash->path = newpath("/");
+			up->dot = cclone(up->slash);
+			c = namec("/boot/init", Aopen, OREAD, 0);
+			n = c->dev->read(c, hdr, sizeof hdr, 0);
+			diag("devroot: /boot/init %d bytes %02x %02x %02x %02x\n",
+				n, hdr[0], hdr[1], hdr[2], hdr[3]);
+			cclose(c);
+			poperror();
+		}
+	}
+#endif
 	for(i = 0; i < 3; i++){
 		diag("arm32: loop %d pid %d ticks %lud\n",
 			i, up->pid, (ulong)sys->ticks);
@@ -140,10 +194,13 @@ arm32kernelinit(void)
 	diag("arm32: printinit done\n");
 	timersinit();
 	psinit(conf.nproc);
+	initimage();
 	diag("arm32: psinit done\n");
 	links();
 
 	devtabreset();
+	addbootfile("init", arm32initelf_start,
+		arm32initelf_end - arm32initelf_start);
 	diag("arm32: devtabreset done\n");
 	pageinit();
 	diag("arm32: pageinit done\n");

@@ -127,6 +127,9 @@ u64 fastticks(u64 *);
 u64 fastticks2ns(u64);
 u64 fastticks2us(u64);
 int fault(usize, usize, int);
+#if defined(__arm__)
+int elf32ldseg(Chan *, usize *, Ldseg **, char *, u32);
+#endif
 void fdclose(int, int);
 Chan *fdtochan(int, int, int, int);
 int findmount(Chan **, Mhead **, int, u32, Qid);
