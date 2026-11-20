@@ -2641,6 +2641,9 @@ main(int argc, char **argv)
     testdis = _optional(ROOT / "util/arm64/emu/hello/test.dis")
     if testdis is not None:
         emit_array(lines, "arm64testdis", testdis)
+    test2dis = _optional(ROOT / "util/arm64/emu/hello/test2.dis")
+    if test2dis is not None:
+        emit_array(lines, "arm64test2dis", test2dis)
     emit_array(lines, "arm64emmclogelf", emmclog)
     emit_array(lines, "arm64emmcfsimage", emmcfs)
     emit_array(lines, "arm64gmacfsimage", gmacfs)

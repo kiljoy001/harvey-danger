@@ -142,10 +142,10 @@ index 8808ed5..5a90d65 100644
  	if(m->compiled)
  		R.PC = (Inst*)((ulong)m->prog+newpc);
 diff --git a/include/interp.h b/include/interp.h
-index 5bfd4e7..ab6e9e2 100644
+index 5bfd4e7..d08b4a7 100644
 --- a/include/interp.h
 +++ b/include/interp.h
-@@ -7,6 +7,17 @@ typedef double		REAL;		/* 64 double IEEE754 */
+@@ -7,6 +7,19 @@ typedef double		REAL;		/* 64 double IEEE754 */
  typedef short		SHORT;		/* 16 bits */
  typedef float		SREAL;		/* 32 float IEEE754 */
  
@@ -159,11 +159,13 @@ index 5bfd4e7..ab6e9e2 100644
 +#define R2P(r)	((void*)(long)(int)(r))
 +#define P2R(p)	((Ref32)(unsigned long)(p))
 +#define Refnil	((Ref32)~0)
++/* nil in a slot may be 0 or Refnil; the runtime spells it H */
++#define REFP(r)	((void*)((r) == 0 || (r) == Refnil ? (void*)H : R2P(r)))
 +
  enum ProgState
  {
  	Palt,				/* blocked in alt instruction */
-@@ -78,10 +89,10 @@ struct ILock
+@@ -78,10 +91,10 @@ struct ILock
  
  struct Frame
  {
@@ -178,7 +180,7 @@ index 5bfd4e7..ab6e9e2 100644
  };
  
  union Stkext
-@@ -351,6 +362,13 @@ struct Handler
+@@ -351,6 +364,13 @@ struct Handler
  #define H2D(t, x)	((t)(((uchar*)(x))+sizeof(Heap)))
  #define D2H(x)		((Heap*)(((uchar*)(x))-sizeof(Heap)))
  #define H		((void*)(-1))
@@ -192,7 +194,7 @@ index 5bfd4e7..ab6e9e2 100644
  #define SEXTYPE(f)	((Stkext*)((uchar*)(f)-OA(Stkext, reg.tos.fu)))
  #define Setmark(h)	if((h)->color!=mutator) { (h)->color = propagator; nprop=1; }
  #define gclock()	gchalt++
-@@ -474,7 +492,7 @@ extern	void		newdyndata(Modlink*);
+@@ -474,7 +494,7 @@ extern	void		newdyndata(Modlink*);
  extern	void	newgrp(Prog*);
  extern	void		newmp(void*, void*, Type*);
  extern	Prog*		newprog(Prog*, Modlink*);
@@ -201,7 +203,7 @@ index 5bfd4e7..ab6e9e2 100644
  extern	Heap*		nheap(int);
  extern	void		noptrs(Type*, void*);
  extern	int		nprog(void);
-@@ -527,7 +545,7 @@ extern	String*		newstring(int);
+@@ -527,7 +547,7 @@ extern	String*		newstring(int);
  extern	int		runeslen(Rune*, int);
  extern	String*		c2string(char*, int);
  extern	char*		string2c(String*);
@@ -243,7 +245,7 @@ index fd748af..8db0063 100644
  					h = D2H(ml);
  					Setmark(h);
 diff --git a/libinterp/heap.c b/libinterp/heap.c
-index 908a8ef..14d2179 100644
+index 908a8ef..bae82a8 100644
 --- a/libinterp/heap.c
 +++ b/libinterp/heap.c
 @@ -31,26 +31,26 @@ void
@@ -283,6 +285,15 @@ index 908a8ef..14d2179 100644
  		}
  		p++;
  		w += 8;
+@@ -217,7 +217,7 @@ destroy(void *v)
+ 	Heap *h;
+ 	Type *t;
+ 
+-	if(v == H)
++	if(v == H || v == nil)
+ 		return;
+ 
+ 	h = D2H(v);
 @@ -288,17 +288,17 @@ incmem(void *vw, Type *t)
  	Heap *h;
  	uchar *p;
@@ -519,7 +530,7 @@ index 037d1b4..96d70a3 100644
  		R.TS = sx->reg.TS;
  		R.EX = sx->reg.EX;
 diff --git a/libinterp/string.c b/libinterp/string.c
-index 32320d5..990fc22 100644
+index 32320d5..567fcff 100644
 --- a/libinterp/string.c
 +++ b/libinterp/string.c
 @@ -9,12 +9,12 @@
@@ -532,12 +543,12 @@ index 32320d5..990fc22 100644
 -#define P(r)	*((WORD**)(R.r))
 -#define C(r)	*((Channel**)(R.r))
 -#define T(r)	*((void**)(R.r))
-+#define	S(r)	((String*)R2P(*(Ref32*)(R.r)))
-+#define	A(r)	((Array*)R2P(*(Ref32*)(R.r)))
-+#define	L(r)	((List*)R2P(*(Ref32*)(R.r)))
-+#define P(r)	((WORD*)R2P(*(Ref32*)(R.r)))
-+#define C(r)	((Channel*)R2P(*(Ref32*)(R.r)))
-+#define T(r)	((void*)R2P(*(Ref32*)(R.r)))
++#define	S(r)	((String*)REFP(*(Ref32*)(R.r)))
++#define	A(r)	((Array*)REFP(*(Ref32*)(R.r)))
++#define	L(r)	((List*)REFP(*(Ref32*)(R.r)))
++#define P(r)	((WORD*)REFP(*(Ref32*)(R.r)))
++#define C(r)	((Channel*)REFP(*(Ref32*)(R.r)))
++#define T(r)	((void*)REFP(*(Ref32*)(R.r)))
  
  OP(indc)
  {
@@ -639,7 +650,7 @@ index 6956a64..6726d47 100644
  	}
  }
 diff --git a/libinterp/xec.c b/libinterp/xec.c
-index 29778c0..d3e3c8e 100644
+index 29778c0..d013430 100644
 --- a/libinterp/xec.c
 +++ b/libinterp/xec.c
 @@ -17,20 +17,20 @@ String	snil;			/* String known to be zero length */
@@ -653,12 +664,12 @@ index 29778c0..d3e3c8e 100644
 -#define C(r)	*((Channel**)(R.r))
 -#define T(r)	*((void**)(R.r))
 -#define JMP(r)	R.PC = *(Inst**)(R.r)
-+#define	S(r)	((String*)R2P(*(Ref32*)(R.r)))
-+#define	A(r)	((Array*)R2P(*(Ref32*)(R.r)))
-+#define	L(r)	((List*)R2P(*(Ref32*)(R.r)))
-+#define P(r)	((WORD*)R2P(*(Ref32*)(R.r)))
-+#define C(r)	((Channel*)R2P(*(Ref32*)(R.r)))
-+#define T(r)	((void*)R2P(*(Ref32*)(R.r)))
++#define	S(r)	((String*)REFP(*(Ref32*)(R.r)))
++#define	A(r)	((Array*)REFP(*(Ref32*)(R.r)))
++#define	L(r)	((List*)REFP(*(Ref32*)(R.r)))
++#define P(r)	((WORD*)REFP(*(Ref32*)(R.r)))
++#define C(r)	((Channel*)REFP(*(Ref32*)(R.r)))
++#define T(r)	((void*)REFP(*(Ref32*)(R.r)))
 +#define JMP(r)	R.PC = R2P(*(Ref32*)(R.r))
  #define SH(r)	*((SHORT*)(R.r))
  #define SR(r)	*((SREAL*)(R.r))
@@ -683,7 +694,7 @@ index 29778c0..d3e3c8e 100644
 -		h = D2H(sv);
 +	sv = *(Ref32*)R.s;
 +	if(sv != Refnil && sv != 0) {
-+		h = (Heap*)(unsigned long)(sv - sizeof(Heap));
++		h = (Heap*)(unsigned long)((Ref32)sv - sizeof(Heap));
  		h->ref++;
  		Setmark(h);
  	}
@@ -736,7 +747,7 @@ index 29778c0..d3e3c8e 100644
  	Modlink *ml;
  
 -	ml = *(Modlink**)R.s;
-+	ml = R2P(*(Ref32*)R.s);
++	ml = REFP(*(Ref32*)R.s);
  	if(ml == H)
  		error(exModule);
  	h = heapz(ml->type[W(m)]);
@@ -776,7 +787,7 @@ index 29778c0..d3e3c8e 100644
  	int o;
  
 -	ml = *(Modlink**)R.s;
-+	ml = R2P(*(Ref32*)R.s);
++	ml = REFP(*(Ref32*)R.s);
  	if(ml == H)
  		error(exModule);
  
@@ -870,7 +881,7 @@ index 29778c0..d3e3c8e 100644
  	int o;
  
 -	ml = *(Modlink**)R.d;
-+	ml = R2P(*(Ref32*)R.d);
++	ml = REFP(*(Ref32*)R.d);
  	if(ml == H)
  		error(exModule);
  	if(ml->prog == nil)
@@ -936,7 +947,7 @@ index 29778c0..d3e3c8e 100644
  	int o;
  
 -	ml = *(Modlink**)R.d;
-+	ml = R2P(*(Ref32*)R.d);
++	ml = REFP(*(Ref32*)R.d);
  	if(ml == H)
  		error(exModule);
  	f = T(s);

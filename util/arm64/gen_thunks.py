@@ -92,7 +92,7 @@ def conv_in(dst: str, src: str, m) -> list[str]:
     if m["array"]:
         return [f"\tmemmove(&{dst}, &{src}, sizeof {dst});"]
     if m["stars"] == 1:
-        return [f"\t{dst} = ({m['type']}*)R2P({src});"]
+        return [f"\t{dst} = ({m['type']}*)rp({src});"]
     if m["stars"] == 2:
         return [f"\t{dst} = &tmp_{m['name']};"]
     if m["type"] in PRIM:
@@ -110,7 +110,7 @@ def conv_out(dst: str, src: str, m) -> list[str]:
     if m["array"]:
         return [f"\tmemmove(&{dst}, &{src}, sizeof {src});"]
     if m["stars"] == 1:
-        return [f"\t{dst} = P2R({src});"]
+        return [f"\t{dst} = pr({src});"]
     if m["type"] in PRIM:
         return [f"\t{dst} = {src};"]
     if m["type"] == "Sys_Dir":
@@ -128,6 +128,22 @@ def tuple_name(fname: str, mname: str) -> str:
 
 HAND = r'''
 /*
+ * The module's nil reference is zero or Refnil (initmem); the runtime's
+ * is H.  rp()/pr() are the only place that distinction is made.
+ */
+static void *
+rp(Ref32 r)
+{
+	return (r == 0 || r == Refnil) ? (void*)H : R2P(r);
+}
+
+static Ref32
+pr(void *p)
+{
+	return (p == H || p == nil) ? Refnil : P2R(p);
+}
+
+/*
  * Varargs builtins read the argument list that follows the format in
  * the frame.  There is no fixed frame size to copy, so these run on the
  * canonic frame directly; xprint reads 32-bit slots (runt.c).
@@ -136,6 +152,84 @@ static int
 th_fdchk(Sys_FD *fd)
 {
 	return fd == (Sys_FD*)H ? -1 : fd->fd;
+}
+
+/* A C string as a Dis String reference. */
+static Ref32
+sref(char *s)
+{
+	return s == nil ? 0 : P2R(c2string(s, strlen(s)));
+}
+
+/* libc's Dir (from kdirread) to the canonic Sys_Dir. */
+static void
+cvt_libdir(C_Sys_Dir *c, Dir *d)
+{
+	c->name = sref(d->name);
+	c->uid = sref(d->uid);
+	c->gid = sref(d->gid);
+	c->muid = sref(d->muid);
+	c->qid.path = d->qid.path;
+	c->qid.vers = d->qid.vers;
+	c->qid.qtype = d->qid.type;
+	c->mode = d->mode;
+	c->atime = d->atime;
+	c->mtime = d->mtime;
+	c->length = d->length;
+	c->dtype = d->type;
+	c->dev = d->dev;
+}
+
+/*
+ * dirread returns an array whose element type is canonic (the module
+ * allocates it with the array opcodes), so it cannot use unpackdir()
+ * into host Sys_Dirs.  Build the array with canonic elements.
+ */
+static Type *tdircanon;
+
+static void
+th_dirread(void *fp)
+{
+	C_F_Sys_dirread *c = fp;
+	C_tup_Sys_dirread_ret *cr;
+	Dir *b;
+	Array *a;
+	C_Sys_Dir *cd;
+	Heap *h;
+	int n, i;
+
+	cr = (C_tup_Sys_dirread_ret*)R2P(c->ret);
+	if(cr->t1 != 0 && cr->t1 != Refnil)
+		destroy(R2P(cr->t1));
+	cr->t0 = -1;
+	cr->t1 = 0;
+	release();
+	n = kdirread(th_fdchk((Sys_FD*)rp(c->fd)), &b);
+	acquire();
+	if(n <= 0){
+		cr->t0 = n;
+		free(b);
+		return;
+	}
+	if(tdircanon == nil){
+		uchar map[] = {0xf0};
+		tdircanon = dtype(freeheap, sizeof(C_Sys_Dir), map, 1);
+	}
+	h = nheap(sizeof(Array) + n*sizeof(C_Sys_Dir));
+	h->t = &Tarray;
+	Tarray.ref++;
+	a = H2D(Array*, h);
+	a->t = tdircanon;
+	tdircanon->ref++;
+	a->len = n;
+	a->root = H;
+	a->data = (uchar*)a + sizeof(Array);
+	cd = (C_Sys_Dir*)a->data;
+	for(i = 0; i < n; i++)
+		cvt_libdir(&cd[i], b+i);
+	cr->t0 = n;
+	cr->t1 = P2R(a);
+	free(b);
 }
 
 static void
@@ -153,9 +247,9 @@ th_print(void *fp)
 	p = currun();
 
 	release();
-	n = xprint(p, c, &c->vargs, (String*)R2P(c->s), buf, sizeof(buf));
+	n = xprint(p, c, &c->vargs, (String*)rp(c->s), buf, sizeof(buf));
 	if(n >= sizeof(buf)-UTFmax-2)
-		n = bigxprint(p, c, &c->vargs, (String*)R2P(c->s), &b, sizeof(buf));
+		n = bigxprint(p, c, &c->vargs, (String*)rp(c->s), &b, sizeof(buf));
 	*(WORD*)R2P(c->ret) = kwrite(1, b, n);
 	if(b != buf)
 		free(b);
@@ -172,9 +266,9 @@ th_fprint(void *fp)
 
 	p = currun();
 	release();
-	n = xprint(p, c, &c->vargs, (String*)R2P(c->s), buf, sizeof(buf));
+	n = xprint(p, c, &c->vargs, (String*)rp(c->s), buf, sizeof(buf));
 	if(n >= sizeof(buf)-UTFmax-2)
-		n = bigxprint(p, c, &c->vargs, (String*)R2P(c->s), &b, sizeof(buf));
+		n = bigxprint(p, c, &c->vargs, (String*)rp(c->s), &b, sizeof(buf));
 	*(WORD*)R2P(c->ret) = kwrite(th_fdchk((Sys_FD*)R2P(c->fd)), b, n);
 	if(b != buf)
 		free(b);
@@ -189,12 +283,12 @@ th_aprint(void *fp)
 	char buf[256], *b = buf;
 	Ref32 *r;
 
-	n = xprint(currun(), c, &c->vargs, (String*)R2P(c->s), buf, sizeof(buf));
+	n = xprint(currun(), c, &c->vargs, (String*)rp(c->s), buf, sizeof(buf));
 	if(n >= sizeof(buf)-UTFmax-2)
-		n = bigxprint(currun(), c, &c->vargs, (String*)R2P(c->s), &b,
+		n = bigxprint(currun(), c, &c->vargs, (String*)rp(c->s), &b,
 			sizeof(buf));
 	r = (Ref32*)R2P(c->ret);
-	destroy(R2P(*r));
+	destroy(rp(*r));
 	*r = P2R(mem2array(b, n));
 	if(b != buf)
 		free(b);
@@ -208,14 +302,14 @@ th_sprint(void *fp)
 	char buf[256], *b = buf;
 	String *s;
 
-	n = xprint(currun(), c, &c->vargs, (String*)R2P(c->s), buf, sizeof(buf));
+	n = xprint(currun(), c, &c->vargs, (String*)rp(c->s), buf, sizeof(buf));
 	if(n >= sizeof(buf)-UTFmax-2)
-		n = bigxprint(currun(), c, &c->vargs, (String*)R2P(c->s), &b,
+		n = bigxprint(currun(), c, &c->vargs, (String*)rp(c->s), &b,
 			sizeof(buf));
 	b[n] = '\0';
 	s = nil;
 	retstr(b, &s);
-	*(Ref32*)R2P(c->ret) = P2R(s);
+	*(Ref32*)R2P(c->ret) = pr(s);
 	if(b != buf)
 		free(b);
 }
@@ -331,7 +425,7 @@ def main(argv: list[str]) -> None:
         if not name.startswith("F_Sys_"):
             continue
         base = name[len("F_Sys_"):]
-        if base in ("print", "fprint", "aprint", "sprint"):
+        if base in ("print", "fprint", "aprint", "sprint", "dirread"):
             continue
         th.append(f"static void\nth_{base}(void *fp)\n{{")
         th.append(f"\tC_{name} *c = fp;")
@@ -367,7 +461,7 @@ def main(argv: list[str]) -> None:
         for mem in mems:
             n = mem["name"]
             if mem["stars"] == 2:
-                th.append(f"\t*(Ref32*)R2P(c->{n}) = P2R(tmp_{n});")
+                th.append(f"\t*(Ref32*)R2P(c->{n}) = pr(tmp_{n});")
             elif mem["kind"] == "anon":
                 tn = tuple_name(name, n)
                 th.append(f"\t{{ {tn} *cr = ({tn}*)R2P(c->{n});")

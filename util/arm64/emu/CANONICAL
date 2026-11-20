@@ -60,7 +60,18 @@ prompt:
   test.dis  (Limbo-compiled: open, read, print, seek, fstat with Dir
              unpacking, and write through Sys->write)
 
-Still to do: the builtins not reached by the test (stat, dirread, the
-channels, mount/export, ...) share the same generated paths but are
-untested; an arena base in R2P/P2R instead of truncation; and a real VM
+Tested so far (test2.b, a Limbo program compiled with the 32-bit
+limbo):
+
+  working: print, open, read, write, seek, stat, fstat, dirread (41
+           entries, Dir strings and qids), iounit, dup, pread
+  graceful failure (the k* returns -1/nil on a devroot chan):
+           fversion, fd2path
+  crashes: tokenize, in freelist() during list teardown (an 8-byte read
+           of a 4-byte list-data slot); the first token prints, so the
+           list is built correctly and the fault is in cleanup
+
+Still to do: the list/Tptr layout in freelist (tokenize), the builtins
+not reached yet (channels/file2chan, mount/export, announce/dial/
+listen), an arena base in R2P/P2R instead of truncation, and a real VM
 thread for release()/acquire().

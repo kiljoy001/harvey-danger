@@ -257,14 +257,9 @@ kiounit(int fd)
 }
 
 int
-kfversion(int fd, int msize, char *vers, int *n)
+kfversion(int fd, int msize, char *vers, int n)
 {
-	int r;
-
-	r = fversion(fd, msize, vers, n == nil ? 0 : *n);
-	if(r > 0 && n != nil)
-		*n = r;
-	return r;
+	return fversion(fd, msize, vers, n);
 }
 
 int
