@@ -1,35 +1,49 @@
-Canonical 32-bit Dis on the 64-bit runner: what the experiment showed
+Canonical 32-bit Dis on the 64-bit runner
 
-Aim: run an unmodified module built by a 32-bit Limbo (hello.dis here)
-with the interpreter compiled for ARM64.  Dis says a word or pointer is
-32 bits (doc/dis.ms), so a reference as stored in module data and in a
-frame is a 32-bit value, while the C side has 8-byte pointers.
-
-Build and run:
+Aim: run a module built by a 32-bit Limbo (hello.dis here) with the
+interpreter compiled for ARM64.  Dis says a word or pointer is 32 bits
+(doc/dis.ms), so a reference as stored in module data and in a frame is
+a 32-bit value, while the C side has 8-byte pointers.
 
     PURGATORIO=/path/to/purgatorio ARM64_EMU_CANONICAL=1 \
         python3 util/arm64/build_emu.py
 
-ARM64_EMU_CANONICAL=1 skips the host-layout table that gen_sysmod.py
-derives and keeps purgatorio's canonic sysmod.h/runt.h.  The
-interpreter changes are in canonical-refs.patch (applied to purgatorio;
-Ref32 in include/interp.h, the type walkers in heap.c, the reference
-ops in xec.c, F_Sys_print, and release()/acquire() as no-ops on a
-single-threaded host).
+ARM64_EMU_CANONICAL=1 skips the host-layout table gen_sysmod.py derives
+and keeps purgatorio's canonic sysmod.h/runt.h.  The interpreter side is
+canonical-refs.patch, applied to purgatorio:
+
+  - Ref32 in include/interp.h, with R2P/P2R as the only crossing; the
+    struct Frame becomes four Ref32 fields, so the 16-byte canonic frame
+    header and the interpreter's frame agree again.
+  - heap.c: newmp, freeptrs, incmem, initmem walk 4-byte slots, eight
+    per map byte.
+  - xec.c: movp, new, newz, mnewz, iload, mcall, call, mframe, frame,
+    ret, movpc and JMP store and load Ref32; T() converts; S() reads a
+    string reference.
+  - stack.c, validstk.c, gc.c and emu/port/exception.c: the Frame fields
+    and exception-value slots go through R2P/P2R.
+  - emu/port/dis.c, exception.c: schedmod/newstack take the template
+    frame explicitly (a C-stack address is not a 32-bit reference), and
+    release()/acquire() return at once on a single-threaded host.
 
 Result on QEMU virt / ARM64:
 
     % /boot/disvm /boot/hello.dis
     hello from Dis on Harvey
 
-i.e. the loader, newmp() over canonic MP data, the $Sys link, mcall and
-the builtin frame all work with 32-bit references.
+The loader, newmp() over canonic MP data, the $Sys link, mcall, the
+canonic builtin frame, jumps and the return path all work.
 
-Next: the Frame header.  struct Frame is four host pointers, so it is
-32 bytes on ARM64 but the canonic type layout reserves 16 (NREG-1
-WORDS) for it.  Args therefore start at 32 while the builtin reads
-regs[]/ret/temps from those same bytes, and `ret` lands on `mr`: print
-works by luck, then writing *ret corrupts the Modlink and teardown
-faults in freeptrs().  Making Frame four Ref32 fields (with R2P at
-each use in xec.c) is the next step; after that the type's size and the
-interpreter's frame agree again.
+Remaining: at exit freemod() frees m->name whose pool block is already
+free/invalid, and the pool faults (alloc:D2B).  The name string itself
+is intact ("Hello") and the block is in the pool, so this is a module
+lifetime or pool-overflow bug, not the word size.  The VM's frees in the
+same run are otherwise clean, and rc survives the panic.  Next: track
+who else frees the name block (poolcheck in freemod, or a breakpoint on
+that block) and whether the MP heap block's size and the loader's writes
+still disagree somewhere.
+
+Known limits of the experiment: references are truncated host pointers,
+so every module-visible object must be below 4 GiB (the heap is; the C
+stack is not, hence newstack's explicit frame).  The production form is
+an arena base in R2P/P2R, as with compressed oops.  Also single-threaded.

@@ -1,7 +1,18 @@
 diff --git a/emu/port/dis.c b/emu/port/dis.c
-index 8c474ff..34611c3 100644
+index 8c474ff..671803d 100644
 --- a/emu/port/dis.c
 +++ b/emu/port/dis.c
+@@ -778,8 +778,8 @@ schedmod(Module *m)
+ 	p->R.PC = m->entry;
+ 	fp = &f;
+ 	R.s = &fp;
+-	f.t = m->entryt;
+-	newstack(p);
++	f.t = P2R(m->entryt);
++	newstack(p, &f);
+ 	initmem(m->entryt, p->R.FP);
+ 
+ 	return p;
 @@ -803,6 +803,12 @@ acquire(void)
  	int empty;
  	Prog *p;
@@ -25,6 +36,111 @@ index 8c474ff..34611c3 100644
  	if(up->type == Interp)
  		up->iprog = isave();
  	else
+diff --git a/emu/port/exception.c b/emu/port/exception.c
+index 8808ed5..5a90d65 100644
+--- a/emu/port/exception.c
++++ b/emu/port/exception.c
+@@ -64,7 +64,7 @@ newestring(char *estr)
+ 
+ #define NOPC	0xffffffff
+ 
+-#define FRTYPE(f)	((f)->t == nil ? SEXTYPE(f)->reg.TR : (f)->t)
++#define FRTYPE(f)	((f)->t == 0 ? SEXTYPE(f)->reg.TR : (Type*)R2P((f)->t))
+ 
+ /*
+  * clear up an uncalled frame
+@@ -75,10 +75,10 @@ freeframe(uchar *fp, int setsp)
+ 	Frame *f;
+ 
+ 	f = (Frame*)fp;
+-	if(f->t == nil)
++	if(f->t == 0)
+ 		unextend(f);
+-	else if(f->t->np)
+-		freeptrs(f, f->t);
++	else if(((Type*)R2P(f->t))->np)
++		freeptrs(f, R2P(f->t));
+ 	if(setsp)
+ 		R.SP = fp;
+ }
+@@ -92,6 +92,7 @@ handler(char *estr)
+ 	ulong pc, newpc;
+ 	long eoff;
+ 	uchar *fp, **eadr;
++	Ref32 *edr;
+ 	Frame *f;
+ 	Type *t, *zt;
+ 	Handler *h;
+@@ -130,21 +131,21 @@ handler(char *estr)
+ 		}
+ 		if(!str && fp != R.FP){		/* becomes a string exception in immediate caller */
+ 			v = p->exval;
+-			p->exval = *(String**)v;
++			p->exval = R2P(*(Ref32*)v);
+ 			D2H(p->exval)->ref++;
+ 			destroy(v);
+ 			str = 1;
+ 			continue;
+ 		}
+ 		f = (Frame*)fp;
+-		if(f->mr != nil)
+-			m = f->mr;
++		if(f->mr != 0)
++			m = R2P(f->mr);
+ 		if(m->compiled)
+-			pc = (ulong)f->lr-(ulong)m->prog;
++			pc = (ulong)R2P(f->lr)-(ulong)m->prog;
+ 		else
+-			pc = f->lr-m->prog;
++			pc = (Inst*)R2P(f->lr)-m->prog;
+ 		pc--;
+-		fp = f->fp;
++		fp = R2P(f->fp);
+ 	}
+ 	destroy(p->exval);
+ 	p->exval = H;
+@@ -174,14 +175,14 @@ found:
+ 	m = R.M;
+ 	while(R.FP != fp){
+ 		f = (Frame*)R.FP;
+-		R.PC = f->lr;
+-		R.FP = f->fp;
++		R.PC = R2P(f->lr);
++		R.FP = R2P(f->fp);
+ 		R.SP = (uchar*)f;
+-		mr = f->mr;
+-		if(f->t == nil)
++		mr = R2P(f->mr);
++		if(f->t == 0)
+ 			unextend(f);
+-		else if(f->t->np)
+-			freeptrs(f, f->t);
++		else if(((Type*)R2P(f->t))->np)
++			freeptrs(f, R2P(f->t));
+ 		if(mr != nil){
+ 			m = mr;
+ 			destroy(R.M);
+@@ -193,14 +194,15 @@ found:
+ 		freeptrs(fp, zt);
+ 		initmem(zt, fp);
+ 	}
+-	eadr = (uchar**)(fp+eoff);
+-	destroy(*eadr);
+-	*eadr = H;
++	edr = (Ref32*)(fp+eoff);
++	if(*edr != Refnil && *edr != 0)
++		destroy(R2P(*edr));
++	*edr = Refnil;
+ 	if(p->exval == H)
+-		*eadr = (uchar*)newestring(estr);	/* might fail */
++		*edr = P2R(newestring(estr));	/* might fail */
+ 	else{
+ 		D2H(p->exval)->ref++;
+-		*eadr = p->exval;
++		*edr = P2R(p->exval);
+ 	}
+ 	if(m->compiled)
+ 		R.PC = (Inst*)((ulong)m->prog+newpc);
 diff --git a/emu/port/inferno.c b/emu/port/inferno.c
 index eddacd2..122d35e 100644
 --- a/emu/port/inferno.c
@@ -44,14 +160,13 @@ index eddacd2..122d35e 100644
  		free(b);
  	acquire();
 diff --git a/include/interp.h b/include/interp.h
-index 5bfd4e7..442ef4a 100644
+index 5bfd4e7..55918c5 100644
 --- a/include/interp.h
 +++ b/include/interp.h
-@@ -351,6 +351,17 @@ struct Handler
- #define H2D(t, x)	((t)(((uchar*)(x))+sizeof(Heap)))
- #define D2H(x)		((Heap*)(((uchar*)(x))-sizeof(Heap)))
- #define H		((void*)(-1))
-+
+@@ -7,6 +7,17 @@ typedef double		REAL;		/* 64 double IEEE754 */
+ typedef short		SHORT;		/* 16 bits */
+ typedef float		SREAL;		/* 32 float IEEE754 */
+ 
 +/*
 + * A reference as stored in module data and frames is 32 bits wide:
 + * "Data memory is a linear array of bytes, addressed using 32-bit
@@ -62,11 +177,69 @@ index 5bfd4e7..442ef4a 100644
 +#define R2P(r)	((void*)(long)(int)(r))
 +#define P2R(p)	((Ref32)(unsigned long)(p))
 +#define Refnil	((Ref32)~0)
++
+ enum ProgState
+ {
+ 	Palt,				/* blocked in alt instruction */
+@@ -78,10 +89,10 @@ struct ILock
+ 
+ struct Frame
+ {
+-	Inst*		lr;	/* REGLINK isa.h */
+-	uchar*		fp;	/* REGFP */
+-	Modlink*	mr;	/* REGMOD */
+-	Type*		t;	/* REGTYPE */
++	Ref32		lr;	/* REGLINK isa.h */
++	Ref32		fp;	/* REGFP */
++	Ref32		mr;	/* REGMOD */
++	Ref32		t;	/* REGTYPE */
+ };
+ 
+ union Stkext
+@@ -351,6 +362,13 @@ struct Handler
+ #define H2D(t, x)	((t)(((uchar*)(x))+sizeof(Heap)))
+ #define D2H(x)		((Heap*)(((uchar*)(x))-sizeof(Heap)))
+ #define H		((void*)(-1))
++
++/*
++ * A reference as stored in module data and frames is 32 bits wide:
++ * "Data memory is a linear array of bytes, addressed using 32-bit
++ * pointers" (doc/dis.ms).  Heap headers and the interpreter's own
++ * structures keep host pointers; R2P/P2R are the only crossing.
++ */
  #define SEXTYPE(f)	((Stkext*)((uchar*)(f)-OA(Stkext, reg.tos.fu)))
  #define Setmark(h)	if((h)->color!=mutator) { (h)->color = propagator; nprop=1; }
  #define gclock()	gchalt++
+@@ -474,7 +492,7 @@ extern	void		newdyndata(Modlink*);
+ extern	void	newgrp(Prog*);
+ extern	void		newmp(void*, void*, Type*);
+ extern	Prog*		newprog(Prog*, Modlink*);
+-extern	void		newstack(Prog*);
++extern	void		newstack(Prog*, Frame*);
+ extern	Heap*		nheap(int);
+ extern	void		noptrs(Type*, void*);
+ extern	int		nprog(void);
+diff --git a/libinterp/gc.c b/libinterp/gc.c
+index fd748af..8db0063 100644
+--- a/libinterp/gc.c
++++ b/libinterp/gc.c
+@@ -228,12 +228,12 @@ rootset(Prog *root)
+ 			fp = sx->reg.tos.fu;
+ 			while(fp != sp) {
+ 				f = (Frame*)fp;
+-				t = f->t;
++				t = R2P(f->t);
+ 				if(t == nil)
+ 					t = sx->reg.TR;
+ 				fp += t->size;
+ 				t->mark(t, f);
+-				ml = f->mr;
++				ml = R2P(f->mr);
+ 				if(ml != nil) {
+ 					h = D2H(ml);
+ 					Setmark(h);
 diff --git a/libinterp/heap.c b/libinterp/heap.c
-index 908a8ef..23efcc9 100644
+index 908a8ef..14d2179 100644
 --- a/libinterp/heap.c
 +++ b/libinterp/heap.c
 @@ -31,26 +31,26 @@ void
@@ -128,6 +301,40 @@ index 908a8ef..23efcc9 100644
  					h->ref++;
  					Setmark(h);
  				}
+@@ -336,23 +336,23 @@ void
+ initmem(Type *t, void *vw)
+ {
+ 	int c;
+-	WORD **w;
++	Ref32 *w;
+ 	uchar *p, *ep;
+ 
+-	w = (WORD**)vw;
++	w = vw;
+ 	p = t->map;
+ 	ep = p + t->np;
+ 	while(p < ep) {
+ 		c = *p;
+ 		if(c != 0) {
+- 			if(BIT(c, 0)) w[7] = H;
+-			if(BIT(c, 1)) w[6] = H;
+-			if(BIT(c, 2)) w[5] = H;
+-			if(BIT(c, 3)) w[4] = H;
+-			if(BIT(c, 4)) w[3] = H;
+-			if(BIT(c, 5)) w[2] = H;
+-			if(BIT(c, 6)) w[1] = H;
+-			if(BIT(c, 7)) w[0] = H;
++ 			if(BIT(c, 0)) w[7] = Refnil;
++			if(BIT(c, 1)) w[6] = Refnil;
++			if(BIT(c, 2)) w[5] = Refnil;
++			if(BIT(c, 3)) w[4] = Refnil;
++			if(BIT(c, 4)) w[3] = Refnil;
++			if(BIT(c, 5)) w[2] = Refnil;
++			if(BIT(c, 6)) w[1] = Refnil;
++			if(BIT(c, 7)) w[0] = Refnil;
+ 		}
+ 		p++;
+ 		w += 8;
 @@ -506,8 +506,8 @@ newmp(void *dst, void *src, Type *t)
  {
  	Heap *h;
@@ -164,11 +371,128 @@ index 908a8ef..23efcc9 100644
 +		uld += 8*sizeof(Ref32);
  	}
  }
+diff --git a/libinterp/load.c b/libinterp/load.c
+index 259c119..d39793e 100644
+--- a/libinterp/load.c
++++ b/libinterp/load.c
+@@ -304,7 +304,7 @@ parsemod(char *path, uchar *code, ulong length, Dir *dir)
+ 		case DEFS:
+ 			s = c2string((char*)istream, n);
+ 			istream += n;
+-			*(String**)si = s;
++			*(Ref32*)si = P2R(s);
+ 			break;
+ 		case DEFB:
+ 			for(i = 0; i < n; i++)
+@@ -350,10 +350,10 @@ parsemod(char *path, uchar *code, ulong length, Dir *dir)
+ 			ary->data = (uchar*)ary+sizeof(Array);
+ 			memset((void*)ary->data, 0, pt->size*v);
+ 			initarray(pt, ary);
+-			A(si) = ary;
++			*(Ref32*)si = P2R(ary);
+ 			break;			
+ 		case DIND:			/* Set index */
+-			ary = A(si);
++			ary = R2P(*(Ref32*)si);
+ 			if(ary == H || D2H(ary)->t != &Tarray) {
+ 				kwerrstr("ind not array");
+ 				goto bad;
+diff --git a/libinterp/stack.c b/libinterp/stack.c
+index 037d1b4..96d70a3 100644
+--- a/libinterp/stack.c
++++ b/libinterp/stack.c
+@@ -4,25 +4,22 @@
+ #include "raise.h"
+ #include <pool.h>
+ 
+-#define T(r)	*((void**)(R.r))
++#define T(r)	((void*)R2P(*(Ref32*)(R.r)))
+ 
+ void
+-newstack(Prog *p)
++newstack(Prog *p, Frame *f)
+ {
+ 	int l;
+ 	Type *t;
+-	Frame *f;
+ 	Stkext *ns;
+ 
+-	f = T(s);
+-
+-	t = f->t;
++	t = R2P(f->t);
+ 	if(t == nil)
+ 		t = SEXTYPE(f)->reg.TR;
+ 
+-	f->lr = nil;
+-	f->mr = nil;
+-	f->fp = nil;
++	f->lr = 0;
++	f->mr = 0;
++	f->fp = 0;
+ 	l = p->R.M->m->ss;
+ 	/* 16 bytes for Stkext record keeping */
+ 	if(l < t->size+16)
+@@ -42,7 +39,7 @@ newstack(Prog *p)
+ 
+ 	memmove(p->R.FP, f, t->size);
+ 	f = (Frame*)p->R.FP;
+-	f->t = nil;
++	f->t = 0;
+ }
+ 
+ void
+@@ -67,8 +64,8 @@ extend(void)
+ 	ns->reg.TS = R.TS;
+ 	ns->reg.EX = R.EX;
+ 	f = ns->reg.tos.fr;
+-	f->t  = nil;
+-	f->mr = nil;
++	f->t  = 0;
++	f->mr = 0;
+ 	R.s = f;
+ 	R.EX = ns->stack;
+ 	R.TS = ns->stack + l;
+@@ -102,14 +99,14 @@ unframe(void)
+ 	Stkext *sx;
+ 
+ 	f = (Frame*)R.FP;
+-	t = f->t;
++	t = R2P(f->t);
+ 	if(t == nil)
+ 		t = SEXTYPE(f)->reg.TR;
+ 
+ 	R.SP = R.FP+t->size;
+ 
+ 	f = T(s);
+-	if(f->t == nil) {
++	if(f->t == 0) {
+ 		sx = SEXTYPE(f);
+ 		R.TS = sx->reg.TS;
+ 		R.EX = sx->reg.EX;
+diff --git a/libinterp/validstk.c b/libinterp/validstk.c
+index 6956a64..6726d47 100644
+--- a/libinterp/validstk.c
++++ b/libinterp/validstk.c
+@@ -43,11 +43,11 @@ validstk(void)
+ 	fp = R.FP;
+ 	while(fp != nil) {
+ 		f = (Frame*)fp;
+-		t = f->t;
++		t = R2P(f->t);
+ 		if(t == nil)
+ 			t = SEXTYPE(f)->reg.TR;
+ 
+ 		memchk(f, t);
+-		fp = f->fp;
++		fp = R2P(f->fp);
+ 	}
+ }
 diff --git a/libinterp/xec.c b/libinterp/xec.c
-index 29778c0..b810ae9 100644
+index 29778c0..0a62624 100644
 --- a/libinterp/xec.c
 +++ b/libinterp/xec.c
-@@ -17,7 +17,7 @@ String	snil;			/* String known to be zero length */
+@@ -17,20 +17,20 @@ String	snil;			/* String known to be zero length */
  #define F(r)	*((REAL*)(R.r))
  #define V(r)	*((LONG*)(R.r))	
  #define UV(r)	*((ULONG*)(R.r))	
@@ -177,6 +501,22 @@ index 29778c0..b810ae9 100644
  #define	A(r)	*((Array**)(R.r))
  #define	L(r)	*((List**)(R.r))
  #define P(r)	*((WORD**)(R.r))
+ #define C(r)	*((Channel**)(R.r))
+-#define T(r)	*((void**)(R.r))
+-#define JMP(r)	R.PC = *(Inst**)(R.r)
++#define T(r)	((void*)R2P(*(Ref32*)(R.r)))
++#define JMP(r)	R.PC = R2P(*(Ref32*)(R.r))
+ #define SH(r)	*((SHORT*)(R.r))
+ #define SR(r)	*((SREAL*)(R.r))
+ 
+ OP(runt) {}
+ OP(negf) { F(d) = -F(s); }
+ OP(jmp)  { JMP(d); }
+-OP(movpc){ T(d) = &R.M->prog[W(s)]; }
++OP(movpc){ *(Ref32*)R.d = P2R(&R.M->prog[W(s)]); }
+ OP(movm) { memmove(R.d, R.s, W(m)); }
+ OP(lea)  { W(d) = (WORD)R.s; }
+ OP(movb) { B(d) = B(s); }
 @@ -270,17 +270,18 @@ OP(indb)
  OP(movp)
  {
@@ -256,6 +596,79 @@ index 29778c0..b810ae9 100644
  }
  OP(frame)
  {
+@@ -341,16 +345,16 @@ OP(frame)
+ 	if(nsp >= R.TS) {
+ 		R.s = t;
+ 		extend();
+-		T(d) = R.s;
++		*(Ref32*)R.d = P2R(R.s);
+ 		return;
+ 	}
+ 	f = (Frame*)R.SP;
+ 	R.SP  = nsp;
+-	f->t  = t;
+-	f->mr = nil;
++	f->t  = P2R(t);
++	f->mr = 0;
+ 	if (t->np)
+ 		initmem(t, f);
+-	T(d) = f;
++	*(Ref32*)R.d = P2R(f);
+ }
+ OP(mframe)
+ {
+@@ -360,7 +364,7 @@ OP(mframe)
+ 	Modlink *ml;
+ 	int o;
+ 
+-	ml = *(Modlink**)R.s;
++	ml = R2P(*(Ref32*)R.s);
+ 	if(ml == H)
+ 		error(exModule);
+ 
+@@ -376,16 +380,16 @@ OP(mframe)
+ 	if(nsp >= R.TS) {
+ 		R.s = t;
+ 		extend();
+-		T(d) = R.s;
++		*(Ref32*)R.d = P2R(R.s);
+ 		return;
+ 	}
+ 	f = (Frame*)R.SP;
+ 	R.SP = nsp;
+-	f->t = t;
+-	f->mr = nil;
++	f->t = P2R(t);
++	f->mr = 0;
+ 	if (t->np)
+ 		initmem(t, f);
+-	T(d) = f;
++	*(Ref32*)R.d = P2R(f);
+ }
+ void
+ acheck(int tsz, int sz)
+@@ -652,8 +656,8 @@ OP(call)
+ 	Frame *f;
+ 
+ 	f = T(s);
+-	f->lr = R.PC;
+-	f->fp = R.FP;
++	f->lr = P2R(R.PC);
++	f->fp = P2R(R.FP);
+ 	R.FP = (uchar*)f;
+ 	JMP(d);
+ }
+@@ -662,8 +666,8 @@ OP(spawn)
+ 	Prog *p;
+ 
+ 	p = newprog(currun(), R.M);
+-	p->R.PC = *(Inst**)R.d;
+-	newstack(p);
++	p->R.PC = R2P(*(Ref32*)R.d);
++	newstack(p, T(s));
+ 	unframe();
+ }
+ OP(mspawn)
 @@ -672,7 +676,7 @@ OP(mspawn)
  	Modlink *ml;
  	int o;
@@ -265,6 +678,41 @@ index 29778c0..b810ae9 100644
  	if(ml == H)
  		error(exModule);
  	if(ml->prog == nil)
+@@ -683,7 +687,7 @@ OP(mspawn)
+ 		p->R.PC = ml->links[o].u.pc;
+ 	else
+ 		p->R.PC = ml->m->ext[-o-1].u.pc;
+-	newstack(p);
++	newstack(p, T(s));
+ 	unframe();
+ }
+ OP(ret)
+@@ -692,19 +696,19 @@ OP(ret)
+ 	Modlink *m;
+ 
+ 	f = (Frame*)R.FP;
+-	R.FP = f->fp;
++	R.FP = R2P(f->fp);
+ 	if(R.FP == nil) {
+ 		R.FP = (uchar*)f;
+ 		error("");
+ 	}
+ 	R.SP = (uchar*)f;
+-	R.PC = f->lr;
+-	m = f->mr;
++	R.PC = R2P(f->lr);
++	m = R2P(f->mr);
+ 
+-	if(f->t == nil)
++	if(f->t == 0)
+ 		unextend(f);
+-	else if (f->t->np)
+-		freeptrs(f, f->t);
++	else if (((Type*)R2P(f->t))->np)
++		freeptrs(f, R2P(f->t));
+ 
+ 	if(m != nil) {
+ 		if(R.M->compiled != m->compiled) {
 @@ -721,7 +725,8 @@ OP(iload)
  	char *n;
  	Import *ldt;
@@ -287,7 +735,7 @@ index 29778c0..b810ae9 100644
  }
  OP(mcall)
  {
-@@ -762,7 +768,7 @@ OP(mcall)
+@@ -762,13 +768,13 @@ OP(mcall)
  	Modlink *ml;
  	int o;
  
@@ -296,3 +744,64 @@ index 29778c0..b810ae9 100644
  	if(ml == H)
  		error(exModule);
  	f = T(s);
+-	f->lr = R.PC;
+-	f->fp = R.FP;
+-	f->mr = R.M;
++	f->lr = P2R(R.PC);
++	f->fp = P2R(R.FP);
++	f->mr = P2R(R.M);
+ 
+ 	R.FP = (uchar*)f;
+ 	R.M = ml;
+@@ -783,13 +789,13 @@ OP(mcall)
+ 	if(ml->prog == nil) {
+ 		l->runt(f);
+ 		h->ref--;
+-		R.M = f->mr;
++		R.M = R2P(f->mr);
+ 		R.SP = R.FP;
+-		R.FP = f->fp;
+-		if(f->t == nil)
++		R.FP = R2P(f->fp);
++		if(f->t == 0)
+ 			unextend(f);
+-		else if (f->t->np)
+-			freeptrs(f, f->t);
++		else if (((Type*)R2P(f->t))->np)
++			freeptrs(f, R2P(f->t));
+ 		p = currun();
+ 		if(p->kill != nil)
+ 			error(p->kill);
+@@ -800,7 +806,7 @@ OP(mcall)
+ 	R.PC = l->pc;
+ 	R.t = 1;
+ 
+-	if(f->mr->compiled != R.M->compiled)
++	if(((Modlink*)R2P(f->mr))->compiled != R.M->compiled)
+ 		R.IC = 1;
+ }
+ OP(lena)
+@@ -1323,7 +1329,7 @@ OP(iraise)
+ 	if(h->t == &Tstring)
+ 		error(string2c((String*)v));
+ 	else
+-		error(string2c(*(String**)v));
++		error(string2c(R2P(*(Ref32*)v)));
+ }
+ OP(mulx)
+ {
+@@ -1593,11 +1599,11 @@ destroystack(REG *reg)
+ 			f = (Frame*)reg->FP;
+ 			if(f == nil)
+ 				break;
+-			reg->FP = f->fp;
+-			t = f->t;
++			reg->FP = R2P(f->fp);
++			t = R2P(f->t);
+ 			if(t == nil)
+ 				t = sx->reg.TR;
+-			m = f->mr;
++			m = R2P(f->mr);
+ 			if (t->np)
+ 				freeptrs(f, t);
+ 			if(m != nil) {
