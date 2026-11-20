@@ -78,11 +78,15 @@ tokenize needed cons() to keep host-pointer semantics (Sys_tokenize
 threads &nl->tail) with a vcons() wrapper for the VM ops; the tokens
 then print and the list tears down cleanly (test5, test6).
 
-test2 (the long combined program) still panics late, after byte2char;
-test6 (dirread + tokenize + byte2char) passes, so the individual
-builtins are not at fault.  The fault is a poolfree of a block past the
-current arena chunk, which points at pool growth (morecore/sbrk) or an
-accumulated corruption rather than at a frame path.
+test2/test8 (the long combined programs) still panic late, after
+byte2char and before the next array allocation.  test6 (dirread +
+tokenize + byte2char) and test7 (dirread) pass, and test3 runs
+byte2char + char2byte with few allocations, so no single builtin is at
+fault.  The free is of cec24c8 while the current pool chunk ends at
+cebc378 with MAGIC_E: a block about 25 KiB past the chunk, i.e. pool
+chunk bookkeeping or a stale block pointer under load, not a frame
+path.  The grow path in emu/port/alloc.c was not even reached for the
+chunk that is in use, so start there (or in the array teardown) next.
 
 Still to do: that test2 panic, stream/listen, an arena base in R2P/P2R,
 and a real VM thread.
