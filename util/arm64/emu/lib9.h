@@ -27,6 +27,9 @@ typedef usize size_t;
 #define	mallocz		emu_mallocz
 #define	msize		emu_msize
 #define	calloc		emu_calloc
+/* strdup is a libc function: its malloc is libc's, so its result must not
+ * be handed to emu_free.  Route it through the emu allocator too. */
+#define	strdup		emu_strdup
 
 extern	void*	emu_malloc(usize);
 extern	void	emu_free(void*);
@@ -34,6 +37,7 @@ extern	void*	emu_realloc(void*, usize);
 extern	void*	emu_mallocz(usize, int);
 extern	usize	emu_msize(void*);
 extern	void*	emu_calloc(usize, usize);
+extern	char*	emu_strdup(const char*);
 
 /* Harvey's libc has coherence() as a function; emu/port/fns.h declares a
  * hook with the same name. */

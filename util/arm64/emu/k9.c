@@ -297,6 +297,19 @@ decref(Ref *r)
 	return --r->ref;
 }
 
+char*
+emu_strdup(const char *s)
+{
+	char *p;
+	usize n;
+
+	n = strlen(s) + 1;
+	p = malloc(n);		/* the shim's malloc: emu_malloc */
+	if(p != nil)
+		memmove(p, s, n);
+	return p;
+}
+
 /*
  * fd groups: the Sys module only refcounts these; the descriptors
  * themselves are plain ints in the Dis FD object.

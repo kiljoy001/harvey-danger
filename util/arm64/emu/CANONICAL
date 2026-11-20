@@ -34,16 +34,14 @@ Result on QEMU virt / ARM64:
 The loader, newmp() over canonic MP data, the $Sys link, mcall, the
 canonic builtin frame, jumps and the return path all work.
 
-Remaining: at exit freemod() frees m->name and the pool faults
-(alloc:D2B).  The name string is intact ("Hello") but the word at the
-block's magic is a pointer (0xce40d80), not MAGIC_A, so the header was
-overwritten or the block was freed and its header reused.  It is not a
-word-size problem: the VM's other frees in the same run are clean and rc
-survives the panic.  Next: find the writer (poolcheck(mainmem,...) in
-freemod, a watchpoint on the header, or audit the loader's writes into
-MP data for one that still uses host width).
+The teardown panic this first showed was not the interpreter: strdup is
+a libc function, so it allocated from Harvey's heap, while emu code is
+compiled with the lib9.h shim that maps free to emu_free (purgatorio's
+pool).  Every module name the loader strdup'd was freed into the wrong
+allocator.  emu_strdup in the shim (lib9.h, k9.c) fixes it, and the same
+fix applies to the host-table build.
 
-Known limits of the experiment: references are truncated host pointers,
-so every module-visible object must be below 4 GiB (the heap is; the C
-stack is not, hence newstack's explicit frame).  The production form is
-an arena base in R2P/P2R, as with compressed oops.  Also single-threaded.
+Still to do: the other ~34 builtins (xprint's varargs and Dir are the
+interesting ones), an arena base in R2P/P2R instead of truncation so
+objects need not live below 4 GiB, and a real VM thread for
+release()/acquire().

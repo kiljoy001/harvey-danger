@@ -372,7 +372,7 @@ index 908a8ef..14d2179 100644
  	}
  }
 diff --git a/libinterp/load.c b/libinterp/load.c
-index 259c119..d39793e 100644
+index 259c119..db9bb0b 100644
 --- a/libinterp/load.c
 +++ b/libinterp/load.c
 @@ -304,7 +304,7 @@ parsemod(char *path, uchar *code, ulong length, Dir *dir)
@@ -397,6 +397,19 @@ index 259c119..d39793e 100644
  			if(ary == H || D2H(ary)->t != &Tarray) {
  				kwerrstr("ind not array");
  				goto bad;
+@@ -555,10 +555,12 @@ lookmod(char *s)
+ 	return nil;
+ }
+ 
++
+ void
+ freemod(Module *m)
+ {
+ 	int i;
++
+ 	Handler *h;
+ 	Except *e;
+ 	Import *i1, **i2;
 diff --git a/libinterp/stack.c b/libinterp/stack.c
 index 037d1b4..96d70a3 100644
 --- a/libinterp/stack.c
