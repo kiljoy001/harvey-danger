@@ -29,6 +29,17 @@ canonical-refs.patch, applied to purgatorio:
     holds a Btail; a Bhdr is 56 bytes with 64-bit pointers, so the old
     31-byte quantum wrote the tail over the leader's csize.  QUANTA is
     63 on a 64-bit host and 31 on a 32-bit one.
+  - string.c: addc, insc and slicec store through 32-bit slots, and
+    splitc takes the slot rather than a String**; gc.c's markheap walks
+    Ref32 slots like freeptrs/incmem do.
+  - xec.c: self and newc (newcl..newcmp) store through 32-bit slots.
+  - alt.c: the module's alt vector (int nsend; int nrecv; {Ref32 c;
+    WORD val}[]) is copied into a host Alt kept on the Prog, so a prog
+    blocked at an alt still has it when the communication completes;
+    arrays of channels are walked as Ref32 elements.
+  - dis.c: with no runnable prog and no other thread to wake one, the
+    VM reports a deadlock instead of sleeping on a rendezvous no one
+    can reach; a Prog owns the host Alt above and frees it at exit.
 
 Result on QEMU virt / ARM64:
 
@@ -91,12 +102,26 @@ walked out of its pool into the neighbour and reported frees of blocks
 that looked eight bytes off.  The quantum is now 63 on this 64-bit host,
 so the leader holds the Bhdr and its Btail again.
 
-With that, all thirteen programs run clean through teardown with rc
+With that, all seventeen programs run clean through teardown with rc
 back at its prompt: hello, test, test2 (the long combined one) and
-test3..test12.  The bisection programs stay in the tree: test5 and test6
+test3..test16.  The bisection programs stay in the tree: test5 and test6
 cover tokenize, test7 dirread alone, test9 dirread+stat+fstat, test10
 dirread+pread, test11 pread+byte2char (the shortest reproducer of the
 pool fault), test12 dirread+pread.
 
+test13 is the pool stress (120 rounds of array/string/open/dirread/
+tokenize, keeping some alive), test14 channels and spawn (buffered,
+unbuffered via spawn, string values), test15 the collector (200 live
+1 KiB arrays and a list survive 4000 rounds of churn with every byte
+intact) and test16 alt (ready arm, two arms, a block woken by spawn,
+the nbalt wildcard, a send arm, and a reference value).
+
+These found more width sites by execution: addc, insc and slicec in
+string.c wrote an 8-byte String* through a 4-byte slot; markheap in
+gc.c walked slots as host pointers (test14's spawns and collections
+exposed it); and self and newc in xec.c did too -- self only appears in
+a module that refers to itself, newc in any program with a channel.
+
 Still to do: stream/listen (they need a live pair), an arena base in
-R2P/P2R, and a real VM thread.
+R2P/P2R, and a real VM thread (today a prog that blocks with every
+other prog blocked is reported as a deadlock).

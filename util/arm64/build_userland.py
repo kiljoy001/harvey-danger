@@ -836,7 +836,11 @@ def userland_signature() -> str:
                   "util/arm64/emu/hello/test9.dis",
                   "util/arm64/emu/hello/test10.dis",
                   "util/arm64/emu/hello/test11.dis",
-                  "util/arm64/emu/hello/test12.dis"):
+                  "util/arm64/emu/hello/test12.dis",
+                  "util/arm64/emu/hello/test13.dis",
+                  "util/arm64/emu/hello/test14.dis",
+                  "util/arm64/emu/hello/test15.dis",
+                  "util/arm64/emu/hello/test16.dis"):
         p = ROOT / extra
         if p.is_file():
             files.append(p)
@@ -2685,6 +2689,18 @@ main(int argc, char **argv)
     test12dis = _optional(ROOT / "util/arm64/emu/hello/test12.dis")
     if test12dis is not None:
         emit_array(lines, "arm64test12dis", test12dis)
+    test13dis = _optional(ROOT / "util/arm64/emu/hello/test13.dis")
+    if test13dis is not None:
+        emit_array(lines, "arm64test13dis", test13dis)
+    test14dis = _optional(ROOT / "util/arm64/emu/hello/test14.dis")
+    if test14dis is not None:
+        emit_array(lines, "arm64test14dis", test14dis)
+    test15dis = _optional(ROOT / "util/arm64/emu/hello/test15.dis")
+    if test15dis is not None:
+        emit_array(lines, "arm64test15dis", test15dis)
+    test16dis = _optional(ROOT / "util/arm64/emu/hello/test16.dis")
+    if test16dis is not None:
+        emit_array(lines, "arm64test16dis", test16dis)
     emit_array(lines, "arm64emmclogelf", emmclog)
     emit_array(lines, "arm64emmcfsimage", emmcfs)
     emit_array(lines, "arm64gmacfsimage", gmacfs)
