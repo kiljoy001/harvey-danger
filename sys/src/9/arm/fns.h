@@ -62,6 +62,7 @@ void arm32clocktick(void);
 void arm32setportclock(int);
 int arm32portclock(void);
 void arm32kernelinit(void);
+u32 arm32elfload(u8 *, usize, u32 *);
 void arm32physinit(u32);
 u32 arm32physfreepages(void);
 void links(void);

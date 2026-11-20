@@ -70,10 +70,10 @@ CFLAGS = [
 ]
 
 SOURCES = [
-    "l.S", "context.S", "userprog.S",
+    "l.S", "context.S",
     "main.c", "start.c", "mmu.c", "arch.c", "div.c", "lock.c", "console.c",
     "mach.c", "platform.c", "qmalloc.c", "phys.c", "config.c", "procarch.c",
-    "timer.c", "syscall.c",
+    "timer.c", "syscall.c", "elf32.c",
 ]
 LIBC = ROOT / "sys/src/libc"
 
@@ -147,6 +147,27 @@ def build_port(out: Path) -> list[Path]:
     return objects
 
 
+def build_userelf(out: Path) -> Path:
+    """Assemble and link the ELF32 test program, then wrap it in .incbin."""
+    obj = out / "userinit.o"
+    subprocess.run([CC, *CFLAGS, "-c", str(ARCH / "userinit.S"),
+                    "-o", str(obj)], check=True, capture_output=True)
+    elf = out / "userinit.elf"
+    subprocess.run([LD, "-nostdlib", "-static", "--no-pie",
+                    "-Ttext=0x10000", "-e", "_start",
+                    "-o", str(elf), str(obj)], check=True)
+    blob = out / "userinit_blob.S"
+    blob.write_text(
+        '\t.section .rodata.userinit, "a"\n'
+        '\t.balign 4\n'
+        '\t.global arm32initelf_start\n'
+        '\t.global arm32initelf_end\n'
+        'arm32initelf_start:\n'
+        f'\t.incbin "{elf}"\n'
+        'arm32initelf_end:\n')
+    return blob
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
@@ -163,10 +184,16 @@ def main() -> None:
     if os.environ.get("ARM32DIAG") == "1":
         CFLAGS.append("-DARM32DIAG=1")
 
+    blob = build_userelf(out)
     objects = []
-    for name in SOURCES + ["systab.c"]:
-        source = out / name if name == "systab.c" else ARCH / name
-        obj = out / (name.replace("/", "_") + ".o")
+    for name in SOURCES + ["systab.c", str(blob)]:
+        if name == "systab.c":
+            source = out / name
+        elif name.endswith("userinit_blob.S"):
+            source = Path(name)
+        else:
+            source = ARCH / name
+        obj = out / (Path(name).name.replace("/", "_") + ".o")
         run([CC, *CFLAGS, "-c", str(source), "-o", str(obj)])
         objects.append(obj)
 

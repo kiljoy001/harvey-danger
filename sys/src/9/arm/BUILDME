@@ -15,9 +15,11 @@ ports/goyave for the board work.  What boots today:
     allocator, page cache, process table, console, clock and the
     scheduler, with a kernel process running on it
   - user mode: 4 KiB page tables per process, SVC entry that builds a
-    Ureg, systab dispatch and a return path to user space.  The boot
-    self-test maps a page at 0x10000000, runs a user program that calls
-    an invalid syscall and then exits(0).
+    Ureg, systab dispatch and a return path to user space.
+  - an ELF32 (ARM) loader: validates the header, maps each PT_LOAD
+    segment with mmuput(), gives the process a stack page and enters
+    user mode at the entry point.  The boot self-test loads an embedded
+    ELF linked at 0x10000; it calls an invalid syscall and exits(0).
 
 Not yet: blocking in the kernel (a sleeping process is not woken yet),
 devices beyond the console, and the SC8830 board drivers.

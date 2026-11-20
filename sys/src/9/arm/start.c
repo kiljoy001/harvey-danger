@@ -52,35 +52,31 @@ mmuprobe(void)
 
 extern char arm32userprog_start[], arm32userprog_end[];
 
+extern u8 arm32initelf_start[], arm32initelf_end[];
+
 /*
- * Copy the user program into a page, give it a stack and enter user mode.
- * The process should come back through exits(0).
+ * Load the embedded ELF32 program into this process and enter user mode.
+ * It is linked at 0x10000, gets a stack page at USTKTOP, calls an invalid
+ * syscall and then exits(0).
  */
 static void
 userprobe(void *arg)
 {
 	Proc *up;
-	Page *code, *stack;
-	u32 n;
+	u32 entry, sp, n;
 
 	USED(arg);
-
 	up = externup();
-	code = newpage(1, nil, 0, PGSZ, -1);
-	stack = newpage(1, nil, 0, PGSZ, -1);
-	if(code == nil || stack == nil){
-		diag("user probe FAILED (no pages)\n");
+	n = arm32initelf_end - arm32initelf_start;
+	entry = arm32elfload(arm32initelf_start, n, &sp);
+	if(entry == 0){
+		diag("elf: load FAILED\n");
 		return;
 	}
-	n = arm32userprog_end - arm32userprog_start;
-	memmove(KADDR(code->pa), arm32userprog_start, n);
-	mmuput(0x10000000, code, PTEVALID|PTEWRITE);
-	mmuput(0x3ff00000, stack, PTEVALID|PTEWRITE);
-
-	diag("user probe: entering user mode\n");
+	diag("elf: entry %p sp %p image %d bytes\n", entry, sp, (int)n);
 	arm32mmuswitch(up->MMU.mmul1pa);
-	arm32enteruser(0x10000000, 0x3ff00000 + PGSZ - 16);
-	diag("user probe: returned from user mode\n");
+	arm32enteruser(entry, sp);
+	diag("elf: returned from user mode\n");
 }
 
 #if ARM32DIAG
