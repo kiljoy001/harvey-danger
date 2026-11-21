@@ -12,7 +12,9 @@ ARM64_EMU_CANONICAL=1 skips the host-layout table gen_sysmod.py derives
 and keeps purgatorio's canonic sysmod.h/runt.h.  The interpreter side is
 canonical-refs.patch, applied to purgatorio:
 
-  - Ref32 in include/interp.h, with R2P/P2R as the only crossing; the
+  - Ref32 in include/interp.h, with R2P/P2R as the only crossing;
+    R2P maps Refnil to H, keeps 0 as nil, and zero-extends anything
+    else, so a real object anywhere below 4 GiB is addressable; the
     struct Frame becomes four Ref32 fields, so the 16-byte canonic frame
     header and the interpreter's frame agree again.
   - heap.c: newmp, freeptrs, incmem, initmem walk 4-byte slots, eight

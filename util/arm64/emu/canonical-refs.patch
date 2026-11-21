@@ -278,10 +278,10 @@ index eddacd2..8becf9e 100644
  }
  
 diff --git a/include/interp.h b/include/interp.h
-index 5bfd4e7..7f1dde4 100644
+index 5bfd4e7..33c3b8f 100644
 --- a/include/interp.h
 +++ b/include/interp.h
-@@ -7,6 +7,19 @@ typedef double		REAL;		/* 64 double IEEE754 */
+@@ -7,6 +7,25 @@ typedef double		REAL;		/* 64 double IEEE754 */
  typedef short		SHORT;		/* 16 bits */
  typedef float		SREAL;		/* 32 float IEEE754 */
  
@@ -292,7 +292,13 @@ index 5bfd4e7..7f1dde4 100644
 + * structures keep host pointers; R2P/P2R are the only crossing.
 + */
 +typedef unsigned int Ref32;
-+#define R2P(r)	((void*)(long)(int)(r))
++/*
++ * Refnil is Dis nil (-1) and has to come out as the runtime's H; zero
++ * is nil too, but stays 0 (a frame's t/mr use 0).  Everything else is a
++ * host address below 4 GiB, zero-extended: sign-extending would break
++ * the window above 2 GiB.
++ */
++#define R2P(r)	((void*)(unsigned long)((r) == Refnil ? (unsigned long)H : (unsigned long)(r)))
 +#define P2R(p)	((Ref32)(unsigned long)(p))
 +#define Refnil	((Ref32)~0)
 +/* nil in a slot may be 0 or Refnil; the runtime spells it H */
@@ -301,7 +307,7 @@ index 5bfd4e7..7f1dde4 100644
  enum ProgState
  {
  	Palt,				/* blocked in alt instruction */
-@@ -78,10 +91,10 @@ struct ILock
+@@ -78,10 +97,10 @@ struct ILock
  
  struct Frame
  {
@@ -316,7 +322,7 @@ index 5bfd4e7..7f1dde4 100644
  };
  
  union Stkext
-@@ -244,6 +257,7 @@ struct Prog
+@@ -244,6 +263,7 @@ struct Prog
  	Prog*		link;		/* Run queue */
  	Channel*		chan;	/* Channel pointer */
  	void*		ptr;		/* Channel data pointer */
@@ -324,7 +330,7 @@ index 5bfd4e7..7f1dde4 100644
  	enum ProgState	state;		/* Scheduler state */
  	char*		kill;		/* Set if prog should error */
  	char*		killstr;	/* kill string buffer when needed */
-@@ -351,6 +365,13 @@ struct Handler
+@@ -351,6 +371,13 @@ struct Handler
  #define H2D(t, x)	((t)(((uchar*)(x))+sizeof(Heap)))
  #define D2H(x)		((Heap*)(((uchar*)(x))-sizeof(Heap)))
  #define H		((void*)(-1))
@@ -338,7 +344,7 @@ index 5bfd4e7..7f1dde4 100644
  #define SEXTYPE(f)	((Stkext*)((uchar*)(f)-OA(Stkext, reg.tos.fu)))
  #define Setmark(h)	if((h)->color!=mutator) { (h)->color = propagator; nprop=1; }
  #define gclock()	gchalt++
-@@ -474,7 +495,7 @@ extern	void		newdyndata(Modlink*);
+@@ -474,7 +501,7 @@ extern	void		newdyndata(Modlink*);
  extern	void	newgrp(Prog*);
  extern	void		newmp(void*, void*, Type*);
  extern	Prog*		newprog(Prog*, Modlink*);
@@ -347,7 +353,7 @@ index 5bfd4e7..7f1dde4 100644
  extern	Heap*		nheap(int);
  extern	void		noptrs(Type*, void*);
  extern	int		nprog(void);
-@@ -502,7 +523,7 @@ extern	void	setdbreg(uchar*);
+@@ -502,7 +529,7 @@ extern	void	setdbreg(uchar*);
  extern	uchar*	setdbloc(uchar*);
  extern	void		seterror(char*, ...);
  extern	void		sethints(String*, int);
