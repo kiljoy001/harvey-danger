@@ -128,16 +128,20 @@ that is the whole 32-bit command convention, and it exercises iload,
 linkmod, the module-type signature check and a module's own I/O.  cat
 and wc read /boot/rcmain and print it, and wc counts 35 107 638.
 
-What is still missing for the rest of the corpus is the /dis
-namespace, not the interpreter: ls loads /dis/lib/bufio.dis,
-readdir.dis, string.dis and arg.dis by the absolute paths baked into
-the modules, and there is no /dis yet (a load of a missing module comes
-back as "fail:bad module").  Until a 9P server provides /dis, the
-options are a ramfs on #@ bound at /dis and filled from /boot, or a
-devroot directory.  Also, a command that ends with exit (wc does) ends
-the prog it runs in, so a shell-like driver needs a child process per
-command (pctl/rfork) or a way to wait for a prog death; test17 simply
-runs such a command last.
+What was missing for the rest of the corpus was the /dis namespace, not
+the interpreter: ls loads /dis/lib/bufio.dis, readdir.dis, string.dis
+and arg.dis by the absolute paths baked into the modules, and there is
+no /dis yet (a load of a missing module comes back as "fail:bad
+module").  Until a 9P server provides /dis, ls and those four modules
+are rebuilt from purgatorio's appl sources against module/*.m copies
+whose PATH constants say /boot/... (util/arm64/emu/cmd/README has the
+commands), and test18 runs `ls /boot`: the command and four library
+modules are canonical 32-bit Dis on the 64-bit runner.
+
+Also, a command that ends with exit (wc does) ends the prog it runs in,
+so a shell-like driver needs a child process per command (pctl/rfork)
+or a way to wait for a prog death; test17 simply runs such a command
+last.
 
 Still to do: the /dis namespace above, stream/listen (they need a live
 pair), an arena base in R2P/P2R, and a real VM thread (today a prog

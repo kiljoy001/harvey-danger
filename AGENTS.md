@@ -61,6 +61,31 @@ true when written: check the code and `git log` before relying on them.
   Addresses and the boot-image offsets are in
   `ports/goyave/docs/hardware.md`.
 
+### 32-bit Dis on the 64-bit ARM64 runner: branch `dis32`
+
+- `util/arm64/emu/CANONICAL` is the design and the current matrix; the
+  interpreter side is `util/arm64/emu/canonical-refs.patch`, applied to
+  a purgatorio tree (here `/tmp/opencode/purgatorio-dis`, with
+  `/tmp/opencode/purgatorio` a symlink to it).
+- Build: `PURGATORIO=<patched purgatorio> ARM64_EMU_CANONICAL=1 python3
+  util/arm64/build_emu.py`, then the usual userland and kernel build.
+  The kernel object cache cannot see `userland.h`; delete
+  `build/arm64-kernel/sys_src_9_aarch64_boot.c.o` when only the archive
+  or the `.dis` files changed.
+- A reference in module data and in a frame is 32 bits and today holds a
+  truncated host pointer, so every object a module can reach must be
+  below 4 GiB.  That is why `newstack` takes the template frame as an
+  argument (a C-stack address is not a reference).
+- The tests are `util/arm64/emu/hello/test*.{b,dis}`, run one per boot
+  with `DISPROG=/boot/testN.dis python3 /tmp/opencode/hello_run.py`.
+  test17 and test18 load real purgatorio commands; see
+  `util/arm64/emu/cmd/README` for how the modules with absolute `/dis`
+  paths are staged under `/boot`.
+- Known gaps: `/dis` itself (no namespace yet), `stream`/`listen`, a
+  real VM thread (`Sys->sleep` does not run other progs; all-blocked is
+  reported as a deadlock), and an arena base so objects need not live
+  under 4 GiB.
+
 ### Bengal phone bring-up
 
 - Uncommitted work on `vmm-hypervisor` (lkl9p, lklusb, the Bengal DTS and
