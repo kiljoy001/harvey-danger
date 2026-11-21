@@ -72,12 +72,14 @@ true when written: check the code and `git log` before relying on them.
   The kernel object cache cannot see `userland.h`; delete
   `build/arm64-kernel/sys_src_9_aarch64_boot.c.o` when only the archive
   or the `.dis` files changed.
-- A reference in module data and in a frame is 32 bits and today holds a
-  truncated host pointer, so every object a module can reach must be
-  below 4 GiB.  R2P maps `Refnil` to H and zero-extends the rest (a
-  sign-extending R2P would have put a cliff at 2 GiB).  That is why
-  `newstack` takes the template frame as an argument (a C-stack address
-  is not a reference).
+- A reference in module data and in a frame is 32 bits and holds an
+  offset from `refbase`, which the runner sets to its image base
+  (`disvmbase` in the linker script).  The window is the 4 GiB above
+  that; `build_emu.py` links the runner at 4 GiB by default, so every
+  Dis object is above the old 32-bit ceiling (`ARM64_EMU_BASE` moves
+  it).  Offset 0 is nil, so no object may sit at the image base.  The
+  C stack is not in that window, which is why `newstack` takes the
+  template frame as an argument.
 - The tests are `util/arm64/emu/hello/test*.{b,dis}`, run one per boot
   with `DISPROG=/boot/testN.dis python3 /tmp/opencode/hello_run.py`.
   test17 and test18 load real purgatorio commands; see

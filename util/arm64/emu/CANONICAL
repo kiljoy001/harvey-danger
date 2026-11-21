@@ -12,11 +12,16 @@ ARM64_EMU_CANONICAL=1 skips the host-layout table gen_sysmod.py derives
 and keeps purgatorio's canonic sysmod.h/runt.h.  The interpreter side is
 canonical-refs.patch, applied to purgatorio:
 
-  - Ref32 in include/interp.h, with R2P/P2R as the only crossing;
-    R2P maps Refnil to H, keeps 0 as nil, and zero-extends anything
-    else, so a real object anywhere below 4 GiB is addressable; the
-    struct Frame becomes four Ref32 fields, so the 16-byte canonic frame
-    header and the interpreter's frame agree again.
+  - Ref32 in include/interp.h, with R2P/P2R as the only crossing.  A
+    reference is an *offset from refbase*, not an address: the host
+    sets refbase to the image base (disvmbase from the linker script),
+    so the window is the 4 GiB above it and the runner may be linked
+    anywhere.  build_emu.py links it at 4 GiB by default, which puts
+    every Dis object above the old 32-bit ceiling; ARM64_EMU_BASE
+    moves it.  R2P maps Refnil to H and keeps 0 as nil (frames use 0
+    for t/mr); nothing may live at offset 0.  struct Frame is four
+    Ref32 fields, so the 16-byte canonic frame header and the
+    interpreter's frame agree again.
   - heap.c: newmp, freeptrs, incmem, initmem walk 4-byte slots, eight
     per map byte.
   - xec.c: movp, new, newz, mnewz, iload, mcall, call, mframe, frame,
@@ -34,6 +39,12 @@ canonical-refs.patch, applied to purgatorio:
   - string.c: addc, insc and slicec store through 32-bit slots, and
     splitc takes the slot rather than a String**; gc.c's markheap walks
     Ref32 slots like freeptrs/incmem do.
+  - the places that used to turn a slot into a host pointer by
+    truncation now go through R2P/P2R: lea stores an offset, indx and
+    friends store an element's offset, brpatch stores an instruction's
+    offset, and casel, igoto and casec read their tables that way.
+    Channel.buf and Modlink.MP are host pointers in host structures, so
+    markchan/markmodl mark them directly instead of through markheap.
   - xec.c: self and newc (newcl..newcmp) store through 32-bit slots.
   - alt.c: the module's alt vector (int nsend; int nrecv; {Ref32 c;
     WORD val}[]) is copied into a host Alt kept on the Prog, so a prog
@@ -146,6 +157,6 @@ or a way to wait for a prog death; test17 simply runs such a command
 last.
 
 Still to do: the /dis namespace above, stream/listen (they need a live
-pair), an arena base in R2P/P2R, and a real VM thread (today a prog
-that blocks with every other prog blocked is reported as a deadlock,
-and Sys->sleep does not let other progs run).
+pair), and a real VM thread (today a prog that blocks with every other
+prog blocked is reported as a deadlock, and Sys->sleep does not let
+other progs run).

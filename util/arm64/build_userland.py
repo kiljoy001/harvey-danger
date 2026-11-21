@@ -852,7 +852,8 @@ def userland_signature() -> str:
                   "util/arm64/emu/cmd/boot-string.dis",
                   "util/arm64/emu/cmd/boot-arg.dis",
                   "util/arm64/emu/cmd/boot-daytime.dis",
-                  "util/arm64/emu/hello/test18.dis"):
+                  "util/arm64/emu/hello/test18.dis",
+                  "util/arm64/emu/hello/test19.dis"):
         p = ROOT / extra
         if p.is_file():
             files.append(p)
@@ -2730,6 +2731,9 @@ main(int argc, char **argv)
     test18dis = _optional(ROOT / "util/arm64/emu/hello/test18.dis")
     if test18dis is not None:
         emit_array(lines, "arm64test18dis", test18dis)
+    test19dis = _optional(ROOT / "util/arm64/emu/hello/test19.dis")
+    if test19dis is not None:
+        emit_array(lines, "arm64test19dis", test19dis)
     emit_array(lines, "arm64emmclogelf", emmclog)
     emit_array(lines, "arm64emmcfsimage", emmcfs)
     emit_array(lines, "arm64gmacfsimage", gmacfs)

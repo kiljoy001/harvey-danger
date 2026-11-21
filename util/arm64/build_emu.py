@@ -31,7 +31,11 @@ LIBC = ROOT / "build/arm64-libc/libc.a"
 # unmodified 32-bit modules.
 CANONICAL = os.environ.get("ARM64_EMU_CANONICAL") == "1"
 
-BASE = 0xCE00000
+# The image base.  Refs are offsets from it (see interp.h), so the runner
+# and everything it allocates may live anywhere in the user address
+# space; 4 GiB makes that visible, since every Dis object is then above
+# the old 32-bit ceiling.  ARM64_EMU_BASE overrides it for experiments.
+BASE = int(os.environ.get("ARM64_EMU_BASE", "0x100000000"), 0)
 BIG_PAGE = 0x10000
 
 # The interpreter proper: everything except the JIT back ends and the
@@ -172,6 +176,7 @@ SECTIONS {{
   .data : {{ *(.data .data.*) *(.sdata .sdata.*) *(.got .got.*) }} :data
   .bss : {{ *(.bss .bss.*) *(.sbss .sbss.*) COMMON }} :data
   PROVIDE(end = .);
+  PROVIDE(disvmbase = 0x{BASE:x});
   /DISCARD/ : {{ *(.comment) *(.note*) }}
 }}
 ''')

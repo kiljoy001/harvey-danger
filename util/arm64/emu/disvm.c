@@ -14,6 +14,9 @@
 
 #undef	mallocz
 
+/* from the linker script: the image base, which refs are offsets from */
+extern	char	disvmbase[];
+
 /* emu globals that its runtime expects (usually defined in emu/port/main.c) */
 Procs	procs;
 char	*eve;
@@ -65,6 +68,12 @@ main(int argc, char **argv)
 	}
 
 	Xup = &upstore;
+
+	/*
+	 * Refs are offsets from the image base (see interp.h), so the
+	 * runner may be linked anywhere in the user address space.
+	 */
+	refbase = (uchar*)disvmbase;
 
 	p = newproc();
 	if(p == nil)
