@@ -30,5 +30,9 @@ init(nil: ref Draw->Context, nil: list of string)
 	sys->print("t20 start\n");
 	# The stock modules, reached through a 9P server mounted at /dis.
 	run("/dis/ls.dis", "ls" :: "/dis" :: nil);
+	run("/dis/echo.dis", "echo" :: "hello over 9P" :: nil);
+	run("/dis/cat.dis", "cat" :: "/boot/rcmain" :: nil);
 	sys->print("t20 done\n");
+	# wc ends with exit, which ends this prog, so it goes last.
+	run("/dis/wc.dis", "wc" :: "/boot/rcmain" :: nil);
 }

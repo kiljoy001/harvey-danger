@@ -158,7 +158,9 @@ module").  There are two answers in the tree:
     util/arm64/test_dis.py starts it and boots QEMU with a virtio-net
     device, and the guest mounts with `mount9 -b tcp!192.168.2.2!PORT
     /dis` (the init already puts ether0 at 192.168.2.248/24).  test20
-    then loads the stock /dis/ls.dis and its stock /dis/lib libraries.
+    then runs the stock /dis/ls.dis, echo.dis, cat.dis and wc.dis with
+    their stock /dis/lib libraries (ls of /dis, a line of echo, cat and
+    wc of /boot/rcmain).
 
     Two things this ruled out or fixed.  QEMU's virtio-9p server only
     implements 9P2000.L/.u and answers a plain Tversion with Rversion

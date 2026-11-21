@@ -74,10 +74,14 @@ def type_line(child: pexpect.spawn, line: str, delay: float = 0.02) -> None:
 
 
 def shell(child: pexpect.spawn, line: str, timeout: float = 120) -> str:
-    """Run a line at the rc prompt and return what it printed."""
+    """Run a line at the rc prompt and return what it printed.
+
+    rc's prompt is "% ", which also appears inside /boot/rcmain, so wait
+    for it only where a prompt can be: at the start of a line.
+    """
     child.timeout = timeout
     type_line(child, line)
-    child.expect("% ", timeout=timeout)
+    child.expect("\r\n% ", timeout=timeout)
     return child.before
 
 

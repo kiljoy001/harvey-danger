@@ -823,40 +823,18 @@ def userland_signature() -> str:
     lklboot = ROOT / "build/arm64-lkl/lklboot.stripped"
     if lklboot.is_file() and nolkl != "1":
         files.append(lklboot)
-    # Inputs that are built by other scripts but embedded here.
-    for extra in ("build/arm64-emu/disvm", "util/arm64/emu/hello/hello.dis",
-                  "util/arm64/emu/hello/test.dis",
-                  "util/arm64/emu/hello/test2.dis",
-                  "util/arm64/emu/hello/test3.dis",
-                  "util/arm64/emu/hello/test4.dis",
-                  "util/arm64/emu/hello/test5.dis",
-                  "util/arm64/emu/hello/test6.dis",
-                  "util/arm64/emu/hello/test7.dis",
-                  "util/arm64/emu/hello/test8.dis",
-                  "util/arm64/emu/hello/test9.dis",
-                  "util/arm64/emu/hello/test10.dis",
-                  "util/arm64/emu/hello/test11.dis",
-                  "util/arm64/emu/hello/test12.dis",
-                  "util/arm64/emu/hello/test13.dis",
-                  "util/arm64/emu/hello/test14.dis",
-                  "util/arm64/emu/hello/test15.dis",
-                  "util/arm64/emu/hello/test16.dis",
-                  "util/arm64/emu/hello/test17.dis",
-                  "util/arm64/emu/cmd/echo.dis",
-                  "util/arm64/emu/cmd/ls.dis",
-                  "util/arm64/emu/cmd/cat.dis",
-                  "util/arm64/emu/cmd/wc.dis",
-                  "util/arm64/emu/cmd/date.dis",
-                  "util/arm64/emu/cmd/boot-bufio.dis",
-                  "util/arm64/emu/cmd/boot-readdir.dis",
-                  "util/arm64/emu/cmd/boot-string.dis",
-                  "util/arm64/emu/cmd/boot-arg.dis",
-                  "util/arm64/emu/cmd/boot-daytime.dis",
-                  "util/arm64/emu/hello/test18.dis",
-                  "util/arm64/emu/hello/test19.dis"):
+    # Inputs that are built by other scripts but embedded here.  Globs,
+    # not a list: a new test or command module must invalidate the image,
+    # or the build keeps an old copy of it (the header cache cannot see
+    # these files any other way).
+    for extra in ("build/arm64-emu/disvm",):
         p = ROOT / extra
         if p.is_file():
             files.append(p)
+    for pattern in ("util/arm64/emu/hello/*.dis",
+                    "util/arm64/emu/cmd/*.dis",
+                    "util/arm64/emu/dis/lib/*.dis"):
+        files.extend(sorted(ROOT.glob(pattern)))
     return buildcache.signature(
         ["build_userland", "no-usbpower=" + variant, "gefs=" + gefs,
          "ucc=" + ucc, "no-lkl=" + nolkl], files)
