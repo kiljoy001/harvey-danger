@@ -846,7 +846,13 @@ def userland_signature() -> str:
                   "util/arm64/emu/cmd/ls.dis",
                   "util/arm64/emu/cmd/cat.dis",
                   "util/arm64/emu/cmd/wc.dis",
-                  "util/arm64/emu/cmd/date.dis"):
+                  "util/arm64/emu/cmd/date.dis",
+                  "util/arm64/emu/cmd/boot-bufio.dis",
+                  "util/arm64/emu/cmd/boot-readdir.dis",
+                  "util/arm64/emu/cmd/boot-string.dis",
+                  "util/arm64/emu/cmd/boot-arg.dis",
+                  "util/arm64/emu/cmd/boot-daytime.dis",
+                  "util/arm64/emu/hello/test18.dis"):
         p = ROOT / extra
         if p.is_file():
             files.append(p)
@@ -2715,6 +2721,15 @@ main(int argc, char **argv)
         blob = _optional(ROOT / ("util/arm64/emu/cmd/%s.dis" % name))
         if blob is not None:
             emit_array(lines, "arm64cmd%sdis" % name, blob)
+    # Library modules and ls with the /dis/... PATH constants rewritten
+    # to /boot/...: there is no /dis in this namespace yet.
+    for name in ("bufio", "readdir", "string", "arg", "daytime"):
+        blob = _optional(ROOT / ("util/arm64/emu/cmd/boot-%s.dis" % name))
+        if blob is not None:
+            emit_array(lines, "arm64boot%sdis" % name, blob)
+    test18dis = _optional(ROOT / "util/arm64/emu/hello/test18.dis")
+    if test18dis is not None:
+        emit_array(lines, "arm64test18dis", test18dis)
     emit_array(lines, "arm64emmclogelf", emmclog)
     emit_array(lines, "arm64emmcfsimage", emmcfs)
     emit_array(lines, "arm64gmacfsimage", gmacfs)

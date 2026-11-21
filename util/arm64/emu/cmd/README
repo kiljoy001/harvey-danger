@@ -1,0 +1,24 @@
+Canonical 32-bit Dis modules for the runner's corpus tests.
+
+echo.dis, cat.dis, wc.dis, date.dis and ls.dis are the .dis files from
+purgatorio's appl/cmd; a fresh build with the 386 limbo (the 32-bit
+compiler, which is the one that emits canonical modules) reproduces
+them byte for byte.  util/arm64/emu/hello/test17.b loads the first
+three through a module type and runs them.
+
+There is no /dis in this namespace yet, and the library modules name
+each other by absolute /dis/... paths.  boot-*.dis are therefore built
+from purgatorio's appl/lib sources against a copy of module/*.m whose
+"PATH: con \"/dis/..." constants are rewritten to "/boot/...", and
+ls.dis is rebuilt the same way so that it finds them:
+
+    mkdir -p /tmp/modboot
+    cp $PURGATORIO/module/*.m /tmp/modboot/
+    sed -i 's#"/dis/lib/#"/boot/#g; s#"/dis/#"/boot/#g' /tmp/modboot/*.m
+    for m in bufio readdir string arg daytime; do
+        limbo -I /tmp/modboot -o boot-$m.dis $PURGATORIO/appl/lib/$m.b
+    done
+    limbo -I /tmp/modboot -o ls.dis $PURGATORIO/appl/cmd/ls.b
+
+Once a 9P server provides /dis, these three should come from it and
+the stock modules should be used unchanged.

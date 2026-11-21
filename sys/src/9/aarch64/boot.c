@@ -719,6 +719,13 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("cat.dis", (u8 *)arm64cmdcatdis, sizeof(arm64cmdcatdis));
 	addbootfile("wc.dis", (u8 *)arm64cmdwcdis, sizeof(arm64cmdwcdis));
 	addbootfile("date.dis", (u8 *)arm64cmddatedis, sizeof(arm64cmddatedis));
+	/* library modules with "/dis/..." rewritten to "/boot/..." */
+	addbootfile("bufio.dis", (u8 *)arm64bootbufiodis, sizeof(arm64bootbufiodis));
+	addbootfile("readdir.dis", (u8 *)arm64bootreaddirdis, sizeof(arm64bootreaddirdis));
+	addbootfile("string.dis", (u8 *)arm64bootstringdis, sizeof(arm64bootstringdis));
+	addbootfile("arg.dis", (u8 *)arm64bootargdis, sizeof(arm64bootargdis));
+	addbootfile("daytime.dis", (u8 *)arm64bootdaytimedis, sizeof(arm64bootdaytimedis));
+	addbootfile("test18.dis", (u8 *)arm64test18dis, sizeof(arm64test18dis));
 	addbootfile("usbpower", (u8 *)arm64usbpowerelf, sizeof(arm64usbpowerelf));
 	addbootfile("rc", (u8 *)arm64rcelf, sizeof(arm64rcelf));
 	addbootfile("echo", (u8 *)arm64echoelf, sizeof(arm64echoelf));
