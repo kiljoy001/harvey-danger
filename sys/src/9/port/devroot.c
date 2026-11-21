@@ -139,6 +139,7 @@ rootreset(void)
 #endif
 	addrootdir("bin");
 	addrootdir("dev");
+	addrootdir("dis");
 	addrootdir("env");
 	addrootdir("fd");
 	addrootdir("initramfs");

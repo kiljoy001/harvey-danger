@@ -2722,15 +2722,20 @@ main(int argc, char **argv)
         blob = _optional(ROOT / ("util/arm64/emu/cmd/%s.dis" % name))
         if blob is not None:
             emit_array(lines, "arm64cmd%sdis" % name, blob)
-    # Library modules and ls with the /dis/... PATH constants rewritten
-    # to /boot/...: there is no /dis in this namespace yet.
-    for name in ("bufio", "readdir", "string", "arg", "daytime"):
+    # The /boot staging: purgatorio's library modules (and an ls) rebuilt
+    # with their "/dis/..." PATH constants rewritten to "/boot/...", so
+    # they can run without a mounted /dis.  test18 uses these; test20
+    # uses the stock modules from a 9P /dis instead.
+    for name in ("bufio", "readdir", "string", "arg", "daytime", "ls"):
         blob = _optional(ROOT / ("util/arm64/emu/cmd/boot-%s.dis" % name))
         if blob is not None:
             emit_array(lines, "arm64boot%sdis" % name, blob)
     test18dis = _optional(ROOT / "util/arm64/emu/hello/test18.dis")
     if test18dis is not None:
         emit_array(lines, "arm64test18dis", test18dis)
+    test20dis = _optional(ROOT / "util/arm64/emu/hello/test20.dis")
+    if test20dis is not None:
+        emit_array(lines, "arm64test20dis", test20dis)
     test19dis = _optional(ROOT / "util/arm64/emu/hello/test19.dis")
     if test19dis is not None:
         emit_array(lines, "arm64test19dis", test19dis)

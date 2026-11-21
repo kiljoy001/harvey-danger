@@ -28,6 +28,7 @@ init(nil: ref Draw->Context, nil: list of string)
 {
 	sys = load Sys Sys->PATH;
 	sys->print("t18 start\n");
-	run("/boot/ls.dis", "ls" :: "/boot" :: nil);
+	# the /boot staging: ls rebuilt with /boot/... PATHs
+	run("/boot/boot-ls.dis", "ls" :: "/boot" :: nil);
 	sys->print("t18 done\n");
 }

@@ -719,13 +719,19 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("cat.dis", (u8 *)arm64cmdcatdis, sizeof(arm64cmdcatdis));
 	addbootfile("wc.dis", (u8 *)arm64cmdwcdis, sizeof(arm64cmdwcdis));
 	addbootfile("date.dis", (u8 *)arm64cmddatedis, sizeof(arm64cmddatedis));
-	/* library modules with "/dis/..." rewritten to "/boot/..." */
+	addbootfile("test18.dis", (u8 *)arm64test18dis, sizeof(arm64test18dis));
+	addbootfile("test20.dis", (u8 *)arm64test20dis, sizeof(arm64test20dis));
+	/*
+	 * /boot staging for the Dis commands: the library modules (and an
+	 * ls) with their /dis/... PATH constants rewritten to /boot/...
+	 * test18 runs these; test20 runs the stock modules from a 9P /dis.
+	 */
+	addbootfile("boot-ls.dis", (u8 *)arm64bootlsdis, sizeof(arm64bootlsdis));
 	addbootfile("bufio.dis", (u8 *)arm64bootbufiodis, sizeof(arm64bootbufiodis));
 	addbootfile("readdir.dis", (u8 *)arm64bootreaddirdis, sizeof(arm64bootreaddirdis));
 	addbootfile("string.dis", (u8 *)arm64bootstringdis, sizeof(arm64bootstringdis));
 	addbootfile("arg.dis", (u8 *)arm64bootargdis, sizeof(arm64bootargdis));
 	addbootfile("daytime.dis", (u8 *)arm64bootdaytimedis, sizeof(arm64bootdaytimedis));
-	addbootfile("test18.dis", (u8 *)arm64test18dis, sizeof(arm64test18dis));
 	addbootfile("test19.dis", (u8 *)arm64test19dis, sizeof(arm64test19dis));
 	addbootfile("usbpower", (u8 *)arm64usbpowerelf, sizeof(arm64usbpowerelf));
 	addbootfile("rc", (u8 *)arm64rcelf, sizeof(arm64rcelf));

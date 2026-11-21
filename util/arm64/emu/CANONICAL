@@ -145,11 +145,24 @@ What was missing for the rest of the corpus was the /dis namespace, not
 the interpreter: ls loads /dis/lib/bufio.dis, readdir.dis, string.dis
 and arg.dis by the absolute paths baked into the modules, and there is
 no /dis yet (a load of a missing module comes back as "fail:bad
-module").  Until a 9P server provides /dis, ls and those four modules
-are rebuilt from purgatorio's appl sources against module/*.m copies
-whose PATH constants say /boot/... (util/arm64/emu/cmd/README has the
-commands), and test18 runs `ls /boot`: the command and four library
-modules are canonical 32-bit Dis on the 64-bit runner.
+module").  There are two answers in the tree:
+
+  - the /boot staging (working today): ls and those four modules are
+    rebuilt from purgatorio's appl sources against module/*.m copies
+    whose PATH constants say /boot/... (util/arm64/emu/cmd/README has
+    the commands), and test18 runs `ls /boot`.  The command and four
+    library modules are canonical 32-bit Dis on the 64-bit runner.
+
+  - /dis over 9P (the real layout, not working yet): devroot now has a
+    /dis mount point, util/arm64/test_dis.py boots QEMU with
+    -fsdev local and a virtio-9p-device, and test20 loads the stock
+    /dis/ls.dis.  The kernel, however, only has the raw virtio-9p
+    transport (#9, devvirtio9p.c); the 9P filesystem client dev9p.c is
+    not in the kernel build, its scan is PCI-only (virtio_lib.c) while
+    QEMU virt gives virtio-mmio, and sysfile.c's dcok whitelist has only
+    'M' and 'N', so `mount -M 9` returns Ebadarg.  Serving /dis needs
+    either a virtio-mmio port of dev9p.c or a TCP 9P server plus guest
+    IP configuration (there is no ipconfig in the userland yet).
 
 Also, a command that ends with exit (wc does) ends the prog it runs in,
 so a shell-like driver needs a child process per command (pctl/rfork)

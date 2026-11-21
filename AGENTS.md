@@ -82,13 +82,17 @@ true when written: check the code and `git log` before relying on them.
   template frame as an argument.
 - The tests are `util/arm64/emu/hello/test*.{b,dis}`, run one per boot
   with `DISPROG=/boot/testN.dis python3 /tmp/opencode/hello_run.py`.
-  test17 and test18 load real purgatorio commands; see
-  `util/arm64/emu/cmd/README` for how the modules with absolute `/dis`
-  paths are staged under `/boot`.
-- Known gaps: `/dis` itself (no namespace yet), `stream`/`listen`, a
-  real VM thread (`Sys->sleep` does not run other progs; all-blocked is
-  reported as a deadlock), and an arena base so objects need not live
-  under 4 GiB.
+  test17, test18 and test20 load real purgatorio command modules; see
+  `util/arm64/emu/cmd/README`.  `/dis` exists as a devroot mount point
+  and `util/arm64/test_dis.py` can serve it over virtio-9p, but the
+  kernel has only the raw transport: dev9p.c is not built, its scan is
+  PCI-only and `mount -M 9` is not whitelisted.  Until that changes,
+  test18 runs the staged `/boot/boot-*.dis` copies, which have their
+  `/dis/...` PATH constants rewritten to `/boot/...`.
+- Known gaps: `/dis` over 9P (devroot has the mount point; the kernel
+  lacks the filesystem client, so the `/boot` staging is what runs),
+  `stream`/`listen`, and a real VM thread (`Sys->sleep` does not run
+  other progs; all-blocked is reported as a deadlock).
 
 ### Bengal phone bring-up
 

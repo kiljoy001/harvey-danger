@@ -1,16 +1,17 @@
 Canonical 32-bit Dis modules for the runner's corpus tests.
 
-echo.dis, cat.dis, wc.dis, date.dis and ls.dis are the .dis files from
-purgatorio's appl/cmd; a fresh build with the 386 limbo (the 32-bit
+ls.dis, echo.dis, cat.dis, wc.dis, date.dis are purgatorio's appl/cmd
+.dis files, unchanged.  A fresh build with the 386 limbo (the 32-bit
 compiler, which is the one that emits canonical modules) reproduces
-them byte for byte.  util/arm64/emu/hello/test17.b loads the first
-three through a module type and runs them.
+them byte for byte.  They name their libraries by absolute /dis/lib/...
+paths, so they need /dis: test20 loads /dis/ls.dis from a mounted tree
+(see util/arm64/test_dis.py), and dis/lib holds the stock library
+modules that tree serves.
 
-There is no /dis in this namespace yet, and the library modules name
-each other by absolute /dis/... paths.  boot-*.dis are therefore built
-from purgatorio's appl/lib sources against a copy of module/*.m whose
-"PATH: con \"/dis/..." constants are rewritten to "/boot/...", and
-ls.dis is rebuilt the same way so that it finds them:
+boot-*.dis are the same modules rebuilt against a copy of purgatorio's
+module/*.m whose "PATH: con \"/dis/..." constants are rewritten to
+"/boot/...", so they run with no /dis at all.  test18 loads
+/boot/boot-ls.dis:
 
     mkdir -p /tmp/modboot
     cp $PURGATORIO/module/*.m /tmp/modboot/
@@ -18,7 +19,13 @@ ls.dis is rebuilt the same way so that it finds them:
     for m in bufio readdir string arg daytime; do
         limbo -I /tmp/modboot -o boot-$m.dis $PURGATORIO/appl/lib/$m.b
     done
-    limbo -I /tmp/modboot -o ls.dis $PURGATORIO/appl/cmd/ls.b
+    limbo -I /tmp/modboot -o boot-ls.dis $PURGATORIO/appl/cmd/ls.b
 
-Once a 9P server provides /dis, these three should come from it and
-the stock modules should be used unchanged.
+Status of the /dis path (2026-11): the kernel has the raw virtio-9p
+transport (#9, devvirtio9p.c, which HARVEY-ARM64 VIRTIO-9P exercises)
+but not the 9P filesystem client.  dev9p.c is not in the kernel build,
+its transport scan is PCI-only (virtio_lib.c) while QEMU virt offers
+virtio-mmio, and the mount whitelist in sysfile.c (dcok) has only 'M'
+and 'N'.  `mount -M 9` therefore fails with "bad arg in system call".
+test_dis.py is the harness for when the client lands; until then
+test18/boot-* is the working path.
