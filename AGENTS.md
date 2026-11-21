@@ -91,11 +91,14 @@ true when written: check the code and `git log` before relying on them.
   virtio-9p server cannot be used (it only speaks 9P2000.L/.u), and
   devmnt's mntstat needed a fix to put back the stat record's size
   field, without which readmod cannot fstat a module over 9P.
-- Known gaps: `stream`/`listen` (untested; the guest now has TCP and an
-  IP, so a host peer can exercise them), a real VM thread (`Sys->sleep`
-  does not run other progs; all-blocked is reported as a deadlock), and
-  virtio-9p for /dis (QEMU only speaks 9P2000.L/.u, so the mount needs
-  `host9p.py` over TCP for now).
+- Sys->dial, announce, listen and stream work (test21/test22, run by
+  `util/arm64/test_disnet.py` with a host peer); kdial/kannounce/klisten
+  in the shim wrap Harvey's libc.
+- Known gaps: a real VM thread -- a builtin that blocks in a host read
+  (or Sys->sleep) freezes every other prog, so a prog cannot run a
+  spawned relay while it waits, and all-blocked is reported as a
+  deadlock; and virtio-9p for /dis (QEMU only speaks 9P2000.L/.u, so
+  the mount needs `host9p.py` over TCP for now).
 
 ### Bengal phone bring-up
 

@@ -175,7 +175,21 @@ so a shell-like driver needs a child process per command (pctl/rfork)
 or a way to wait for a prog death; test17 simply runs such a command
 last.
 
-Still to do: the /dis namespace above, stream/listen (they need a live
-pair), and a real VM thread (today a prog that blocks with every other
-prog blocked is reported as a deadlock, and Sys->sleep does not let
-other progs run).
+Network connections work.  kdial, kannounce and klisten in the shim
+were stubs returning -1; they now wrap Harvey's libc dial, announce
+and listen, so Sys->dial, announce and listen return real Connection
+values (dfd/cfd plus the /net directory).  test21 dials the host at
+192.168.2.2:7777, reads and writes a line, and copies the rest of the
+connection to a file with Sys->stream (12 bytes); test22 announces
+tcp!*!6666, listens, reads a line on the new connection's data file and
+replies.  util/arm64/test_disnet.py runs both with a host peer over
+QEMU's user network (hostfwd names the guest's static 192.168.2.248).
+
+The single-threaded VM is now the limiting factor for this kind of
+code: a builtin that blocks in a host read freezes every other prog, so
+a Dis program cannot spawn a relay and then block on a pipe while it
+runs (test21 streams to a file instead).  Sys->sleep has the same
+problem.  Real release()/acquire() with a VM thread is the fix.
+
+Still to do: that VM thread.  A prog that blocks with every other prog
+blocked is reported as a deadlock today.

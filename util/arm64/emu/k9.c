@@ -387,25 +387,75 @@ kchdir(char *path)
 	return chdir(path);
 }
 
+/*
+ * Connection directories are short ("/net/tcp/0"), but libc uses
+ * Maxpath-sized buffers; Inferno's dir[] is NETPATHLEN (40) bytes, so
+ * copy through a local buffer and refuse anything that would not fit.
+ */
+enum { KNetpath = 40 };
+
+static int
+k9netdir(char *dst, char *src)
+{
+	if(strlen(src) >= KNetpath)
+		return -1;
+	strcpy(dst, src);
+	return 0;
+}
+
 int
 kdial(char *dest, char *local, char *dir, int *cfdp)
 {
-	USED(dest); USED(local); USED(dir); USED(cfdp);
-	return -1;
+	char d[256];
+	int fd, cfd;
+
+	cfd = -1;
+	fd = dial(dest, local, d, &cfd);
+	if(fd < 0)
+		return -1;
+	if(k9netdir(dir, d) < 0){
+		close(fd);
+		if(cfd >= 0)
+			close(cfd);
+		return -1;
+	}
+	if(cfdp != nil)
+		*cfdp = cfd;
+	else if(cfd >= 0)
+		close(cfd);
+	return fd;
 }
 
 int
 kannounce(char *addr, char *dir)
 {
-	USED(addr); USED(dir);
-	return -1;
+	char d[256];
+	int fd;
+
+	fd = announce(addr, d);
+	if(fd < 0)
+		return -1;
+	if(k9netdir(dir, d) < 0){
+		close(fd);
+		return -1;
+	}
+	return fd;
 }
 
 int
 klisten(char *dir, char *newdir)
 {
-	USED(dir); USED(newdir);
-	return -1;
+	char d[256];
+	int fd;
+
+	fd = listen(dir, d);
+	if(fd < 0)
+		return -1;
+	if(k9netdir(newdir, d) < 0){
+		close(fd);
+		return -1;
+	}
+	return fd;
 }
 
 void

@@ -721,6 +721,8 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("date.dis", (u8 *)arm64cmddatedis, sizeof(arm64cmddatedis));
 	addbootfile("test18.dis", (u8 *)arm64test18dis, sizeof(arm64test18dis));
 	addbootfile("test20.dis", (u8 *)arm64test20dis, sizeof(arm64test20dis));
+	addbootfile("test21.dis", (u8 *)arm64test21dis, sizeof(arm64test21dis));
+	addbootfile("test22.dis", (u8 *)arm64test22dis, sizeof(arm64test22dis));
 	/*
 	 * /boot staging for the Dis commands: the library modules (and an
 	 * ls) with their /dis/... PATH constants rewritten to /boot/...
