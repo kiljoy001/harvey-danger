@@ -21,11 +21,18 @@ module/*.m whose "PATH: con \"/dis/..." constants are rewritten to
     done
     limbo -I /tmp/modboot -o boot-ls.dis $PURGATORIO/appl/cmd/ls.b
 
-Status of the /dis path (2026-11): the kernel has the raw virtio-9p
-transport (#9, devvirtio9p.c, which HARVEY-ARM64 VIRTIO-9P exercises)
-but not the 9P filesystem client.  dev9p.c is not in the kernel build,
-its transport scan is PCI-only (virtio_lib.c) while QEMU virt offers
-virtio-mmio, and the mount whitelist in sysfile.c (dcok) has only 'M'
-and 'N'.  `mount -M 9` therefore fails with "bad arg in system call".
-test_dis.py is the harness for when the client lands; until then
-test18/boot-* is the working path.
+The /dis path works over TCP.  QEMU's virtio-9p server only
+implements 9P2000.L and 9P2000.u, while Harvey's devmnt speaks plain
+9P2000 (the raw #9 transport answers Rversion "unknown"), so the tree
+is served by util/arm64/host9p.py instead.  The init configures ether0
+at 192.168.2.248/24, so with QEMU's user network on that subnet:
+
+    python3 util/arm64/host9p.py --root <tree> --port 5650 --verbose &
+    # at the guest's rc prompt:
+    mount9 -b tcp!192.168.2.2!5650 /dis
+
+util/arm64/test_dis.py stages <tree> from this directory and emu/dis/lib,
+starts the server, boots QEMU with the virtio-net device and runs
+test20, which loads the stock /dis/ls.dis.  (Doing this also fixed a
+kernel bug: devmnt's mntstat dropped the stat record's leading size
+field, so fstat over any 9P mount failed; readmod fstats every module.)

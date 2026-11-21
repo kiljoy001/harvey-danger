@@ -153,16 +153,22 @@ module").  There are two answers in the tree:
     the commands), and test18 runs `ls /boot`.  The command and four
     library modules are canonical 32-bit Dis on the 64-bit runner.
 
-  - /dis over 9P (the real layout, not working yet): devroot now has a
-    /dis mount point, util/arm64/test_dis.py boots QEMU with
-    -fsdev local and a virtio-9p-device, and test20 loads the stock
-    /dis/ls.dis.  The kernel, however, only has the raw virtio-9p
-    transport (#9, devvirtio9p.c); the 9P filesystem client dev9p.c is
-    not in the kernel build, its scan is PCI-only (virtio_lib.c) while
-    QEMU virt gives virtio-mmio, and sysfile.c's dcok whitelist has only
-    'M' and 'N', so `mount -M 9` returns Ebadarg.  Serving /dis needs
-    either a virtio-mmio port of dev9p.c or a TCP 9P server plus guest
-    IP configuration (there is no ipconfig in the userland yet).
+  - /dis over 9P (the real layout, working): devroot has a /dis mount
+    point, util/arm64/host9p.py serves a plain-9P2000 tree over TCP,
+    util/arm64/test_dis.py starts it and boots QEMU with a virtio-net
+    device, and the guest mounts with `mount9 -b tcp!192.168.2.2!PORT
+    /dis` (the init already puts ether0 at 192.168.2.248/24).  test20
+    then loads the stock /dis/ls.dis and its stock /dis/lib libraries.
+
+    Two things this ruled out or fixed.  QEMU's virtio-9p server only
+    implements 9P2000.L/.u and answers a plain Tversion with Rversion
+    "unknown"; the raw #9 transport (devvirtio9p.c) can be mounted with
+    the ordinary mount device, but the version negotiation fails, and
+    the 9P client dev9p.c is not in the build anyway (its scan is
+    PCI-only).  And devmnt's mntstat dropped the stat record's leading
+    size field, so fstat over any 9P mount failed; readmod fstats every
+    module before loading it, which is why a module on /dis could be
+    walked and opened but not loaded.
 
 Also, a command that ends with exit (wc does) ends the prog it runs in,
 so a shell-like driver needs a child process per command (pctl/rfork)

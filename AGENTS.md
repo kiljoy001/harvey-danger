@@ -83,16 +83,19 @@ true when written: check the code and `git log` before relying on them.
 - The tests are `util/arm64/emu/hello/test*.{b,dis}`, run one per boot
   with `DISPROG=/boot/testN.dis python3 /tmp/opencode/hello_run.py`.
   test17, test18 and test20 load real purgatorio command modules; see
-  `util/arm64/emu/cmd/README`.  `/dis` exists as a devroot mount point
-  and `util/arm64/test_dis.py` can serve it over virtio-9p, but the
-  kernel has only the raw transport: dev9p.c is not built, its scan is
-  PCI-only and `mount -M 9` is not whitelisted.  Until that changes,
-  test18 runs the staged `/boot/boot-*.dis` copies, which have their
-  `/dis/...` PATH constants rewritten to `/boot/...`.
-- Known gaps: `/dis` over 9P (devroot has the mount point; the kernel
-  lacks the filesystem client, so the `/boot` staging is what runs),
-  `stream`/`listen`, and a real VM thread (`Sys->sleep` does not run
-  other progs; all-blocked is reported as a deadlock).
+  `util/arm64/emu/cmd/README`.  test18 runs the staged `/boot/boot-*.dis`
+  copies (their `/dis/...` PATH constants rewritten to `/boot/...`);
+  test20 runs the stock modules from a real `/dis`:
+  `util/arm64/host9p.py` serves them over plain 9P2000/TCP and
+  `util/arm64/test_dis.py` mounts them with `mount9`.  QEMU's
+  virtio-9p server cannot be used (it only speaks 9P2000.L/.u), and
+  devmnt's mntstat needed a fix to put back the stat record's size
+  field, without which readmod cannot fstat a module over 9P.
+- Known gaps: `stream`/`listen` (untested; the guest now has TCP and an
+  IP, so a host peer can exercise them), a real VM thread (`Sys->sleep`
+  does not run other progs; all-blocked is reported as a deadlock), and
+  virtio-9p for /dis (QEMU only speaks 9P2000.L/.u, so the mount needs
+  `host9p.py` over TCP for now).
 
 ### Bengal phone bring-up
 

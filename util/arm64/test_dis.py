@@ -17,6 +17,7 @@ this needs no purgatorio checkout.
 from pathlib import Path
 import argparse
 import shutil
+import subprocess
 import sys
 import time
 
@@ -24,8 +25,14 @@ import pexpect
 
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = ROOT / "build/arm64-kernel/harvey.img"
-TAG = "host9p"
 TREE = ROOT / "build/arm64-dis/dis"
+# QEMU's user-mode network, with the guest's default 192.168.2.248/24
+# (the init configures ether0 and the interface at boot) and the host
+# reachable at 192.168.2.2.
+NET = ["-netdev", "user,id=n0,net=192.168.2.0/24,host=192.168.2.2",
+       "-device", "virtio-net-device,netdev=n0",
+       "-global", "virtio-mmio.force-legacy=false"]
+HOST9P = "192.168.2.2"
 
 COMMANDS = ("ls", "echo", "cat", "wc", "date")
 LIBS = ("bufio", "readdir", "string", "arg", "daytime")
@@ -49,14 +56,12 @@ def stage_tree() -> Path:
     return TREE
 
 
-def qemu_command(kernel: Path, tree: Path, mount: bool) -> list[str]:
+def qemu_command(kernel: Path, mount: bool) -> list[str]:
     command = ["qemu-system-aarch64", "-machine", "virt",
                "-cpu", "cortex-a57", "-m", "512M", "-smp", "1",
                "-nographic", "-monitor", "none"]
     if mount:
-        command += ["-fsdev",
-                    f"local,id=fs0,path={tree},security_model=none,readonly=on",
-                    "-device", f"virtio-9p-device,fsdev=fs0,mount_tag={TAG}"]
+        command += NET
     command += ["-kernel", str(kernel)]
     return command
 
@@ -84,7 +89,9 @@ def main() -> None:
     ap.add_argument("--expect", default="done",
                     help="text the module must print")
     ap.add_argument("--no-mount", action="store_true",
-                    help="boot without the 9P device (staged /boot modules)")
+                    help="do not mount /dis (runs the staged /boot modules)")
+    ap.add_argument("--port", type=int, default=0,
+                    help="TCP port for the host 9P server (0: pick one)")
     ap.add_argument("--timeout", type=float, default=180)
     ap.add_argument("--log", type=Path, default=Path("/tmp/opencode/dis-qemu.log"))
     args = ap.parse_args()
@@ -93,7 +100,21 @@ def main() -> None:
         sys.exit(f"no kernel at {args.kernel}; run build_kernel.py first")
 
     tree = stage_tree()
-    command = qemu_command(args.kernel, tree, not args.no_mount)
+    server = None
+    port = args.port
+    if not args.no_mount:
+        serverlog = open(ROOT / "build/arm64-dis/host9p.log", "w")
+        server = subprocess.Popen(
+            [sys.executable, str(ROOT / "util/arm64/host9p.py"),
+             "--root", str(tree), "--port", str(port), "--verbose"],
+            stdout=subprocess.PIPE, stderr=serverlog, text=True)
+        line = server.stdout.readline().strip()
+        if "serving" not in line:
+            server.terminate()
+            sys.exit(f"host9p did not start: {line!r}")
+        port = int(line.rsplit(":", 1)[1])
+        print(line, flush=True)
+    command = qemu_command(args.kernel, not args.no_mount)
     args.log.parent.mkdir(parents=True, exist_ok=True)
     log = open(args.log, "w")
     child = pexpect.spawn(" ".join(command), encoding="utf-8",
@@ -103,7 +124,9 @@ def main() -> None:
         child.expect("HARVEY-ARM64 RC START", timeout=args.timeout)
         child.expect("% ", timeout=args.timeout)
         if not args.no_mount:
-            out = shell(child, f"mount -n -M 9 /dev/null /dis {TAG}")
+            # QEMU's virtio-9p server only speaks 9P2000.L/.u, which
+            # devmnt does not, so the tree comes over TCP from host9p.py.
+            out = shell(child, f"mount9 -b tcp!{HOST9P}!{port} /dis")
             if "mount:" in out:
                 raise RuntimeError("/dis mount failed:\n" + out)
             listing = shell(child, "ls /dis")
@@ -126,6 +149,9 @@ def main() -> None:
             pass
         child.close(force=True)
         log.close()
+        if server is not None:
+            server.terminate()
+            server.wait(timeout=5)
 
     print(f"{args.prog}: {'PASS' if ok else 'FAIL'} (transcript {args.log})")
     sys.exit(0 if ok else 1)
