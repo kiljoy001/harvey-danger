@@ -171,6 +171,8 @@ def build_userelf(out: Path, source: str, base: int, tag: str) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument("--board", default="virt", choices=["virt", "goyave"],
+                        help="virt (QEMU) or goyave (SM-T113)")
     args = parser.parse_args()
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
@@ -184,10 +186,21 @@ def main() -> None:
     if os.environ.get("ARM32DIAG") == "1":
         CFLAGS.append("-DARM32DIAG=1")
 
+    # Board selection: the goyave parts live behind -DBOARD_GOYAVE and
+    # the kernel links at the bootloader's load address.
+    ldscript = ARCH / "kernel.ld"
+    sources = list(SOURCES)
+    if args.board == "goyave":
+        CFLAGS.append("-DBOARD_GOYAVE")
+        sources.append("goyave.c")
+        ldscript = out / "kernel-goyave.ld"
+        ldscript.write_text(
+            (ARCH / "kernel.ld").read_text().replace("0x40010000", "0x80008000"))
+
     blobs = [build_userelf(out, "userboot.S", 0x10000, "boot"),
              build_userelf(out, "userinit.S", 0x20000, "init")]
     objects = []
-    for name in SOURCES + ["systab.c"] + [str(b) for b in blobs]:
+    for name in sources + ["systab.c"] + [str(b) for b in blobs]:
         if name == "systab.c":
             source = out / name
         elif name.endswith("_blob.S"):
@@ -201,7 +214,7 @@ def main() -> None:
     klibc = build_klibc(out)
     portobjs = build_port(out)
     elf = out / "harvey-arm32"
-    run([LD, "-nostdlib", "-static", "-T", str(ARCH / "kernel.ld"),
+    run([LD, "-nostdlib", "-static", "-T", str(ldscript),
          "-z", "max-page-size=0x1000", "-o", str(elf),
          *map(str, objects), *map(str, portobjs), str(klibc)])
 

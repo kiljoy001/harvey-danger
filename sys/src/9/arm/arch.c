@@ -9,6 +9,54 @@
 #include "mem.h"
 #include "arm.h"
 
+#ifdef BOARD_GOYAVE
+/*
+ * Spreadtrum UART (uart1, the bootloader's console).  Register layout
+ * from drivers/tty/serial/serial_sprd.c in the vendor tree: TXD 0x00,
+ * RXD 0x04, STS0 0x08, STS1 0x0c.  STS0 bit 1 is TX FIFO empty; the
+ * low byte of STS1 is the RX FIFO count.  The bootloader already set
+ * the baud/gate, so the bring-up only needs a bounded poll and a write.
+ */
+enum {
+	SprdTxd		= 0x00,
+	SprdRxd		= 0x04,
+	SprdSts0	= 0x08,
+	SprdSts1	= 0x0c,
+
+	SprdTxEmpty	= 1 << 1,
+	SprdPoll	= 1000000,
+};
+
+#define UARTREG(r)	(*(volatile u32*)(UARTBASE + (r)))
+
+extern void fbinit(void);
+extern void fbputc(int);
+
+void
+uartinit(void)
+{
+	fbinit();
+}
+
+void
+uartputc(int c)
+{
+	int i;
+
+	fbputc(c);
+	for(i = 0; i < SprdPoll && !(UARTREG(SprdSts0) & SprdTxEmpty); i++)
+		;
+	UARTREG(SprdTxd) = c;
+}
+
+int
+uartgetc(void)
+{
+	if(!(UARTREG(SprdSts1) & 0xff))
+		return -1;
+	return UARTREG(SprdRxd);
+}
+#else
 enum {
 	Uartdr		= 0x00,
 	Uartfr		= 0x18,
@@ -56,6 +104,7 @@ uartgetc(void)
 		return -1;
 	return UARTREG(Uartdr);
 }
+#endif /* BOARD_GOYAVE */
 
 void
 putstr(char *s)

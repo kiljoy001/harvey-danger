@@ -15,7 +15,13 @@
 #include "ureg.h"
 
 enum {
+#ifdef BOARD_GOYAVE
+	/* Stay below the SMEM/modem carve-outs at 0x87800000 until the
+	 * allocator knows about the reserved regions. */
+	Ramsize = 120 * MiB,
+#else
 	Ramsize = 512 * MiB,
+#endif
 };
 
 static int portclock;

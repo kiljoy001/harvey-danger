@@ -55,9 +55,15 @@ true when written: check the code and `git log` before relying on them.
 - Silent by default.  `ARM32DIAG=1 python3 util/arm/build_kernel.py`
   enables the self-tests, the namespace read-back, the fault trace and a
   spinner used to prove clock preemption.
-- Next: the `goyave` board layer -- DRAM at `0x80000000`, GIC-400 at
+- Next: boot the goyave target on the tablet.  The board layer is in:
+  `-DBOARD_GOYAVE` selects DRAM at `0x80000000`, GIC-400 at
   `0x12001000`/`0x12002000`, console `uart1` at `0xf5362000` (Spreadtrum
-  layout, not PL011) -- a boot image, and then the Dis runner.
+  layout, not PL011), the conservative 120 MiB founding below the SMEM
+  carve-out, and an inherited-framebuffer console at `0x9eef4000`
+  (colour bars plus an 8x16 text mirror, so the panel is the first
+  output channel).  Link at `0x80008000` and wrap with
+  `util/arm/mkbootimg.py`: the stock boot image's `kernel_addr` is
+  `0x8000` from the RAM base and Heimdall takes the result as `KERNEL`.
   Addresses and the boot-image offsets are in
   `ports/goyave/docs/hardware.md`.
 

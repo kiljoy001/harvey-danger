@@ -39,10 +39,26 @@
  * so KADDR/PADDR are no-ops and device registers are reachable at their
  * documented addresses.  User processes get the low 1 GiB.
  */
+#ifdef BOARD_GOYAVE
+/*
+ * Samsung goyave (SM-T113, Spreadtrum SC8830): DRAM at 0x80000000
+ * (1 GiB), the bootloader loads the kernel at RAM+0x10000 (the
+ * boot image's kernel_addr), the console UART is uart1 at 0xf5362000
+ * and the GIC-400 sits at 0x12001000.  The bootloader programs the
+ * panel and leaves a 1024x600 framebuffer at 0x9eef4000.
+ */
+#define PHYSDRAM	0x80000000
+#define DRAMTOP		0xc0000000	/* end of the 1 GiB */
+#define KSEG0		0x80000000
+#define KZERO		KSEG0
+#define KTZERO		0x80010000
+#else
 #define PHYSDRAM	0x40000000
+#define DRAMTOP		0x80000000
 #define KSEG0		0x40000000
 #define KZERO		KSEG0
 #define KTZERO		0x40010000
+#endif
 #define CONFADDR	(KZERO+0x100)
 #define MACHADDR	(KZERO+0x2000)
 #define L1		(KZERO+0x4000)
@@ -59,7 +75,7 @@
 #define UZERO		0
 #define UTZERO		(UZERO+BY2PG)
 #define UTROUND(x)	PGROUND(x)
-#define USTKTOP		0x40000000
+#define USTKTOP		PHYSDRAM
 #define USTKSIZE	(8*1024*1024)
 #define TSTKTOP		(USTKTOP-USTKSIZE)
 #define NIXCALL		(TSTKTOP-USTKSIZE)
@@ -82,11 +98,23 @@
 #define BIGPGROUND(x)	ROUNDUP((x), BIGPGSZ)
 
 /*
- * QEMU virt device map.
+ * Device map.
  */
-#define UARTBASE	0x09000000
+#ifdef BOARD_GOYAVE
+#define UARTBASE	0xf5362000	/* uart1, Spreadtrum layout */
+#define UARTIRQ		3
+#define GICD		((u32*)0x12001000)
+#define GICC		((u32*)0x12002000)
+#define FBASE		0x9eef4000	/* inherited bootloader framebuffer */
+#define FBW		1024
+#define FBH		600
+#define FBSTRIDE	4096		/* bytes per line (BGRX8888) */
+#else
+#define UARTBASE	0x09000000	/* PL011 */
 #define UARTIRQ		1
 #define GICD		((u32*)0x08000000)
 #define GICC		((u32*)0x08010000)
+#define FBASE		0
+#endif
 
 #endif

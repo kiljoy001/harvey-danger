@@ -305,9 +305,13 @@ arm32main(u32 dtb)
 	machp()->machno = 0;
 	machp()->online = 1;
 
+#ifdef BOARD_GOYAVE
+	diag("\nHARVEY-ARM32 GOYAVE (SM-T113, SC8830)\n");
+#else
 	diag("\nHARVEY-ARM32 VIRT\n");
+#endif
 	diag("arm32: cpu id %p dtb %p (unused)\n", arm32id(), dtb);
-	diag("arm32: kernel %p..%p\n", (u32)0x40010000, (u32)&arm32l1);
+	diag("arm32: kernel %p..%p\n", (u32)KTZERO, (u32)&arm32l1);
 
 	arm32mmuinit();
 	diag("arm32: mmu on\n");

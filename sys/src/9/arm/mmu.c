@@ -60,13 +60,26 @@ arm32mmuinit(void)
 	for(i = 0; i < 4096; i++)
 		arm32l1[i] = 0;
 
+#ifdef BOARD_GOYAVE
+	/* The 1 GiB of DRAM is normal memory; the device windows are
+	 * mapped individually (the GIC is below DRAM, uart1 above it). */
+	for(pa = PHYSDRAM; pa < DRAMTOP; pa += MiB)
+		arm32l1[pa >> 20] = section(pa, AttrNormal);
+	arm32l1[((u32)GICD) >> 20] = section(((u32)GICD) & ~(MiB-1), AttrDevice);
+	arm32l1[UARTBASE >> 20] = section(UARTBASE & ~(MiB-1), AttrDevice);
+	/* The inherited framebuffer is device memory: the LCDC reads it,
+	 * so it must not sit in the write-back cache. */
+	for(pa = FBASE & ~(MiB-1); pa < FBASE + FBH * FBSTRIDE; pa += MiB)
+		arm32l1[pa >> 20] = section(pa, AttrDevice);
+#else
 	/* All of RAM below 0x80000000 is normal memory. */
-	for(pa = PHYSDRAM; pa < 0x80000000; pa += MiB)
+	for(pa = PHYSDRAM; pa < DRAMTOP; pa += MiB)
 		arm32l1[pa >> 20] = section(pa, AttrNormal);
 
 	/* Devices (GIC at 0x08000000, PL011 at 0x09000000, ...) below RAM. */
 	for(pa = 0; pa < PHYSDRAM; pa += MiB)
 		arm32l1[pa >> 20] = section(pa, AttrDevice);
+#endif
 
 	/*
 	 * The high-vector page lives at 0xffff0000.  There is no RAM there,
@@ -119,8 +132,8 @@ kernmap(u32 *l1)
 	for(i = 0; i < L1Entries; i++)
 		l1[i] = 0;
 
-	/* RAM above the user range, identity mapped. */
-	for(i = PHYSDRAM >> 20; i < 0x800; i++)
+	/* The kernel's identity-mapped RAM, above the user range. */
+	for(i = PHYSDRAM >> 20; i < (DRAMTOP >> 20); i++)
 		l1[i] = arm32l1[i];
 
 	/* The high vector page. */
@@ -128,7 +141,7 @@ kernmap(u32 *l1)
 
 	/* Device windows the kernel touches while a process is running. */
 	l1[UARTBASE >> 20] = arm32l1[UARTBASE >> 20];
-	l1[0x08000000 >> 20] = arm32l1[0x08000000 >> 20];
+	l1[((u32)GICD) >> 20] = arm32l1[((u32)GICD) >> 20];
 }
 
 static u32 *
