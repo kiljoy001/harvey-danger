@@ -28,15 +28,17 @@ static int fbx, fby;
 static void
 fbpix(int x, int y, u32 rgb)
 {
-	volatile u8 *p;
+	u16 v;
 
 	if(x < 0 || y < 0 || x >= FBW || y >= FBH)
 		return;
-	p = (volatile u8*)(FBASE + (u32)y * FBSTRIDE + (u32)x * 4);
-	p[0] = (rgb >> 16) & 0xff;	/* R */
-	p[1] = (rgb >> 8) & 0xff;	/* G */
-	p[2] = rgb & 0xff;		/* B */
-	p[3] = 0xff;
+	/* The bootloader programs the panel and leaves an RGB565 logo
+	 * buffer at lcd_base (the vendor kernel's sprdfb_dispc_logo_proc
+	 * sizes it width*height*2 and comments "should be rgb565"). */
+	v = (u16)(((rgb >> 19) & 0x1f) << 11 |
+		  ((rgb >> 10) & 0x3f) << 5 |
+		  ((rgb >> 3) & 0x1f));
+	*(volatile u16*)(FBASE + (u32)y * FBSTRIDE + (u32)x * 2) = v;
 }
 
 static void
@@ -93,20 +95,36 @@ fbputs(char *s)
 		fbputc(*s++);
 }
 
+/* Labelled stripes: the white text stays white under any channel
+ * permutation, so what each stripe *looks* like names the order. */
+static struct {
+	char *name;
+	u32 rgb;
+} stripes[] = {
+	{ "RED",	0xff0000 },
+	{ "GREEN",	0x00ff00 },
+	{ "BLUE",	0x0000ff },
+	{ "WHITE",	0xffffff },
+	{ "YELLOW",	0xffff00 },
+	{ "CYAN",	0x00ffff },
+};
+
 void
 fbinit(void)
 {
-	static u32 bars[] = {
-		0xffffff, 0xffff00, 0x00ffff, 0x00ff00,
-		0xff00ff, 0xff0000, 0x0000ff, 0x000000,
-	};
-	int i;
+	int i, w;
 
-	/* A flat dark background, then eight bars across the top: if the
-	 * bars appear, the framebuffer address/stride/format are right. */
 	fbfill(0, 0, FBW, FBH, 0x101010);
-	for(i = 0; i < 8; i++)
-		fbfill(i * (FBW / 8), 0, FBW / 8, 48, bars[i]);
+	w = FBW / 6;
+	for(i = 0; i < 6; i++){
+		fbfill(i * w, 0, w - 4, 320, stripes[i].rgb);
+		fbx = i * w + 8;
+		fby = 16;
+		fbputs(stripes[i].name);
+		fbx = i * w + 8;
+		fby = 296;
+		fbputs(stripes[i].name);
+	}
 	fbx = 8;
-	fby = 72;
+	fby = 340;
 }

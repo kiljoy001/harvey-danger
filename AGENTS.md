@@ -60,8 +60,12 @@ true when written: check the code and `git log` before relying on them.
   `0x12001000`/`0x12002000`, console `uart1` at `0xf5362000` (Spreadtrum
   layout, not PL011), the conservative 120 MiB founding below the SMEM
   carve-out, and an inherited-framebuffer console at `0x9eef4000`
-  (colour bars plus an 8x16 text mirror, so the panel is the first
-  output channel).  Link at `0x80008000` and wrap with
+  (RGB565, stride 2048 - the bootloader's `lcd_base` buffer is a 16-bit
+  logo buffer per the vendor kernel's `sprdfb_dispc_logo_proc` - with
+  an 8x16 text mirror, so the panel is the first output channel).
+  Verified on the tablet: the kernel boots and draws labelled stripes
+  and the diag console; it stops after the timer line, at the first
+  interrupt (`cpsie i`), which is the next thing to debug.  Link at `0x80008000` and wrap with
   `util/arm/mkbootimg.py`: the stock boot image's `kernel_addr` is
   `0x8000` from the RAM base and Heimdall takes the result as `KERNEL`.
   Addresses and the boot-image offsets are in

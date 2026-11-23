@@ -108,7 +108,7 @@
 #define FBASE		0x9eef4000	/* inherited bootloader framebuffer */
 #define FBW		1024
 #define FBH		600
-#define FBSTRIDE	4096		/* bytes per line (BGRX8888) */
+#define FBSTRIDE	2048		/* bytes per line (RGB565) */
 #else
 #define UARTBASE	0x09000000	/* PL011 */
 #define UARTIRQ		1
