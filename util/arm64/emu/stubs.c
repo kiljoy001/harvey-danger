@@ -90,15 +90,24 @@ oslopri(void)
 {
 }
 
+/*
+ * Emu's threads are Harvey processes that share memory (rfork RFMEM):
+ * the kernel gives each one a private copy of the stack at the same
+ * address, so up (which lives in a stack variable, see disvm.c) is per
+ * thread.  osblock/osready are Plan 9 rendezvous on the Proc pointer,
+ * which all of them share because no rfork asks for a new group.
+ */
 void
 osblock(void)
 {
+	rendezvous(up, nil);
 }
 
 void
 osready(Proc *p)
 {
-	USED(p);
+	if(p != nil)
+		rendezvous(p, nil);
 }
 
 void
@@ -117,17 +126,70 @@ oslongjmp(void *regs, osjmpbuf env, int val)
 void
 kproc(char *name, void (*fn)(void *), void *arg, int flags)
 {
-	USED(name);
-	USED(flags);
-	fn(arg);
+	Proc *p;
+	Pgrp *pg;
+	Fgrp *fg;
+	Egrp *eg;
+	int pid;
+
+	p = newproc();
+	if(p == nil)
+		panic("kproc: no memory");
+
+	if(flags & KPDUPPG){
+		pg = up->env->pgrp;
+		incref(&pg->r);
+		p->env->pgrp = pg;
+	}
+	if(flags & KPDUPFDG){
+		fg = up->env->fgrp;
+		incref(&fg->r);
+		p->env->fgrp = fg;
+	}
+	if(flags & KPDUPENVG){
+		eg = up->env->egrp;
+		incref(&eg->r);
+		p->env->egrp = eg;
+	}
+	p->env->uid = up->env->uid;
+	p->env->gid = up->env->gid;
+	kstrdup(&p->env->user, up->env->user);
+	strncpy(p->text, name, sizeof p->text - 1);
+	p->func = fn;
+	p->arg = arg;
+
+	pid = rfork(RFPROC|RFMEM|RFNOWAIT);
+	if(pid < 0)
+		return;
+	if(pid == 0){
+		up = p;
+		up->pid = up->sigid = getpid();
+		strncpy(up->text, name, sizeof up->text - 1);
+		fn(arg);
+		pexit(name, 0);
+	}
 }
 
 void
 pexit(char *msg, int freep)
 {
-	USED(msg);
+	Proc *p;
+
 	USED(freep);
-	exits("pexit");
+	lock(&procs.l);
+	p = up;
+	if(p != nil){
+		if(p->prev != nil)
+			p->prev->next = p->next;
+		else
+			procs.head = p->next;
+		if(p->next != nil)
+			p->next->prev = p->prev;
+		else
+			procs.tail = p->prev;
+	}
+	unlock(&procs.l);
+	_exits(msg != nil ? msg : "");
 }
 
 void

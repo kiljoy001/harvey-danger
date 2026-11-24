@@ -2720,6 +2720,9 @@ main(int argc, char **argv)
     test22dis = _optional(ROOT / "util/arm64/emu/hello/test22.dis")
     if test22dis is not None:
         emit_array(lines, "arm64test22dis", test22dis)
+    test23dis = _optional(ROOT / "util/arm64/emu/hello/test23.dis")
+    if test23dis is not None:
+        emit_array(lines, "arm64test23dis", test23dis)
     test19dis = _optional(ROOT / "util/arm64/emu/hello/test19.dis")
     if test19dis is not None:
         emit_array(lines, "arm64test19dis", test19dis)
