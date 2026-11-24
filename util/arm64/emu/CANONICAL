@@ -163,37 +163,35 @@ module").  There are two answers in the tree:
     their stock /dis/lib libraries (ls of /dis, a line of echo, cat and
     wc of /boot/rcmain).
 
-  - /dis over virtio-9p (the fast path, working): QEMU exports the tree
-    with -fsdev/-device virtio-9p-device (virtio-mmio), the kernel's #9
-    client (devvirtio9p.c) is the transport, and `mount9 -a /dis` puts
-    the first free controller at /dis.  No network involved.
+    The wire is 9P2000 - Inferno calls the same protocol Styx - and
+    only 9P2000.  There is no 9P2000.u and no 9P2000.L anywhere in the
+    tree, and no translator that would put one on the wire.  Those are
+    QEMU's and Linux's dialects; devmnt and this runner speak 9P2000
+    and that is the end of it.
 
-    QEMU's server only implements 9P2000.u/.L while devmnt speaks plain
-    9P2000, so #9 translates at the seam: Tversion asks for "9P2000.u"
-    and the suffix is removed from the reply, Tauth/Tattach carry
-    n_uname, Tcreate carries an extension, Rerror loses its errno, and
-    the stat records gain/lose .u's extension and numeric ids.  Two
-    details cost time and are worth remembering:
+    That is why /dis does not come over QEMU's virtio-9p device.  A
+    virtio-9p transport is a byte stream for 9P, and the kernel has one
+    (#9, devvirtio9p.c, "pure 9P2000 end to end"), but the server on
+    QEMU's side of it implements 9P2000.u and 9P2000.L only and answers
+    a plain Tversion with version "unknown".  Converting at the device
+    made it work and was removed: it means speaking a dialect we do
+    not want.  A non-TCP /dis wants a transport that carries the bytes
+    and a *host* server that speaks 9P2000 (virtio-serial with
+    host9p.py on the chardev, or any pipe); #9 is already the guest
+    half of that.
 
-      * QEMU marshals Rstat as "wS" - a zero 2-byte count *and then*
-        the stat record with its own size field - while a directory
-        read returns records with no such prefix.  The decoder skips
-        the count when the following record length matches.
-      * a directory read is a sequence of stat records, so #9 has to
-        know which fids are directories (it follows walk/open/reply
-        qids) to cut the .u tail off each record; otherwise devmnt's
-        validstat rejects the listing.
+    What the attempt did leave behind: #9's directory entries were
+    built in a local char[16] while devdir keeps the pointer for
+    devdirread to convert after the gen function returns, so "ls '#9'"
+    printed a name character and then stack rubbish.  It uses
+    up->genbuf now, like every other driver.  mount9 also grew -c chan
+    (mount an already-open 9P channel) and -a (the first free #9
+    controller), both of which any server on a #9 transport needs.
 
-    The kernel's init still mounts #9/0 at /mnt/host (HOSTFS), so the
-    test uses a second export and `mount9 -a` picks a free controller.
     devmnt's mntstat needed a fix to keep the stat record's leading size
-    field, without which fstat over any 9P mount failed; readmod fstats
+    field, without which fstat over any 9P mount fails; readmod fstats
     every module before loading it, which is why a module on /dis could
     be walked and opened but not loaded.
-
-    util/arm64/test_dis.py uses virtio-9p by default and --tcp for the
-    old host9p.py path.  util/arm64/test_virtio9p.py still checks the
-    transport's boot probe in both virtio-mmio versions.
 
 Also, a command that ends with exit (wc does) ends the prog it runs in,
 so a shell-like driver needs a child process per command (pctl/rfork)
@@ -253,6 +251,6 @@ When every prog is blocked and no thread is in a system call, vmachine
 sleeps with nothing to wake it, so a deadlocked program hangs; it is no
 longer reported as a deadlock.
 
-Still to do: what a 9P2000.L client would buy (it is the dialect Linux
-and the phone's LKL guest speak); the .u translation above covers QEMU
-and any 9P2000.u server.
+Still to do: a non-TCP /dis - a byte-stream transport (virtio-serial)
+with a host 9P2000 server on it.  The protocol side is settled: 9P2000
+only.
