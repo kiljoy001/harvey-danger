@@ -455,3 +455,8 @@ initcode loader.  Observed on `qemu-system-aarch64 -machine virt`:
 
 so clang 22 runs natively on 9front/arm64, parses C, and emits AArch64
 assembly.
+
+`ld.lld` from the same multicall also starts (`--version` and the
+no-input error path work).  Linking an input object is still blocked in
+lld's file-backed mmap demand-load path, which faults at the base of the
+mapped input; that mapping is the next piece, not the compiler.
