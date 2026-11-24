@@ -14,6 +14,11 @@ Two binary edits, both confined to one existing executable segment:
    registers into the 9front frame, does the svc, and returns to the
    stub's caller (x30 is untouched by `b`).
 
+3. mmap.  The SDK predates APEX's kernel-mmap change and uses a
+   user-space arena, which faults on 9front when lld maps its input.
+   mmap()'s arguments already match __sys_mmap(), so its entry becomes a
+   tail branch to __sys_mmap and the kernel maps the file.
+
 The trampoline goes in the file gap between the text and data segments;
 the text segment is extended to cover it.  `svc` words inside .rodata are
 ignored because they are not followed by `ret`.
@@ -149,6 +154,41 @@ def install_trampoline(d):
     return tramp_off, tramp_va
 
 
+SYS_MMAP = [0x528006E8, 0x93407C42, 0x93407C63, 0x93407C84]  # mov w8,#55; sxtw...
+MMAP_PRO = [0xA9BB7BFD, 0xF9000BF9, 0xA9025FF8, 0xA90357F6, 0xA9044FF4,
+            0x910003FD, 0xB4000821]  # APEX mmap prologue
+
+
+def find_seq(d, text, seq):
+    start = text["offset"]
+    end = start + text["filesz"] - 4 * len(seq)
+    for o in range(start, end, 4):
+        if all(u32(d, o + 4 * i) == w for i, w in enumerate(seq)):
+            return text["vaddr"] + (o - start)
+    return None
+
+
+def patch_mmap(d, text):
+    """Bypass APEX's pre-kernel mmap arena.
+
+    The SDK was built before mmap became a kernel operation; its user-space
+    arena does not line up with 9front and lld faults on mapped input.  The
+    mmap() arguments already match __sys_mmap(), so turn mmap into a tail
+    branch and let the kernel map the file (the kernel series supports
+    private file-backed mappings).
+    """
+    sysva = find_seq(d, text, SYS_MMAP)
+    mmva = find_seq(d, text, MMAP_PRO)
+    if sysva is None or mmva is None:
+        print("warning: mmap/__sys_mmap pattern not found; skipping")
+        return
+    off = text["offset"] + (mmva - text["vaddr"])
+    if (u32(d, off) & 0xFC000000) == 0x14000000:
+        return
+    put32(d, off, B | (((sysva - mmva) >> 2) & 0x03FFFFFF))
+    print(f"mmap {mmva:#x} -> __sys_mmap {sysva:#x}")
+
+
 def patch_syscalls(d, text, tramp_va, check=False):
     start = text["offset"]
     end = start + text["filesz"]
@@ -175,6 +215,7 @@ def patch(path, check=False):
     text = next(p for p in phdrs(d) if p["type"] == PT_LOAD and p["flags"] & PF_X)
     # phdrs reads the extended sizes now; use the original end for the scan
     n = patch_syscalls(d, text, tramp_va, check)
+    patch_mmap(d, text)
     if not check:
         open(path, "wb").write(d)
     print(f"{path}: trampoline at {tramp_va:#x} ({tramp_off:#x}), "

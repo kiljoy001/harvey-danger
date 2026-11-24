@@ -456,7 +456,10 @@ initcode loader.  Observed on `qemu-system-aarch64 -machine virt`:
 so clang 22 runs natively on 9front/arm64, parses C, and emits AArch64
 assembly.
 
-`ld.lld` from the same multicall also starts (`--version` and the
-no-input error path work).  Linking an input object is still blocked in
-lld's file-backed mmap demand-load path, which faults at the base of the
-mapped input; that mapping is the next piece, not the compiler.
+The SDK predates APEX's kernel-mmap change, so `retarget-9front.py` also
+turns its `mmap` entry into a tail branch to `__sys_mmap`; the 9front
+kernel's file-backed private mapping then serves lld's input buffers.
+With that, lld parses its input object and reaches output creation.
+The remaining step is lld's output path: the prebuilt libc's ftruncate
+fails before issuing a wstat on the 9front `#P` output chunk (the
+compiler's own output and the native ftruncate work).
