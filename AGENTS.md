@@ -117,6 +117,17 @@ true when written: check the code and `git log` before relying on them.
   size field (it is in canonical-refs.patch), and `#U` must use read(2)
   rather than pread(2) for sequential access, or a /net ctl file never
   returns.
+- V8's d8 is the second application language: `util/arm64/build_v8.py`
+  builds it (gn + ninja against `<v8>/harvey/BUILD.gn`, which it writes;
+  `--d8` stages one built elsewhere) into `build/arm64-v8/d8`, and
+  `build_userland.py` embeds that as `/boot/d8` — it is in the build
+  signature, so a new d8 rebuilds the image.  `test_dis.py` stages it on
+  /dis too.  It needs the mmap hint fix below; with it, at 512 MiB,
+  `/boot/d8 -e 'print(1+2)'` prints 3 and a JS `read()` of a file works.
+- `sysmmap` now ignores an unusable address hint (below UTZERO or in
+  kernel space) unless MAP_FIXED asked for it.  V8 randomises its page
+  hints across the whole address space and used to be refused with
+  "virtual address in kernel", which it reported as out of memory.
 - Sys->dial, announce, listen and stream work (test21/test22, run by
   `util/arm64/test_disnet.py` with a host peer); emu's `dial.c` does the
   dialling through the VM's /net, which #U serves.

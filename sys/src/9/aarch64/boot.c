@@ -695,6 +695,8 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("mount9", (u8 *)arm64mount9elf, sizeof(arm64mount9elf));
 	addbootfile("netexport", (u8 *)arm64netexportelf, sizeof(arm64netexportelf));
 	addbootfile("disvm", (u8 *)arm64disvmelf, sizeof(arm64disvmelf));
+	if(sizeof(arm64d8elf) > 1)	/* build/arm64-v8/d8 */
+		addbootfile("d8", (u8 *)arm64d8elf, sizeof(arm64d8elf));
 	addbootfile("hello.dis", (u8 *)arm64hellodis, sizeof(arm64hellodis));
 	addbootfile("test.dis", (u8 *)arm64testdis, sizeof(arm64testdis));
 	addbootfile("test2.dis", (u8 *)arm64test2dis, sizeof(arm64test2dis));

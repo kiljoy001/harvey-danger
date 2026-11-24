@@ -241,6 +241,36 @@ Two things worth knowing, both found by running it:
     fails must drop the clone's aux before cclose, or the failed walk
     frees the directory it walked from.
 
+JavaScript is the second application language, and V8's d8 is the
+engine: one static aarch64 ELF in the boot archive, `/boot/d8`, and the
+same file on /dis when test_dis.py stages it.  It is not part of the
+kernel; build_userland.py embeds it exactly as it embeds the Dis
+runner, and it is listed in the build signature so a new d8 rebuilds the
+image.
+
+util/arm64/build_v8.py writes the checkout's harvey/BUILD.gn (our
+util/arm64/aarch64-clang, which is clang with APEX's headers, libap.a
+and libc.a), writes out/harvey/args.gn (one shared snapshot, no
+WebAssembly, no i18n, no sandbox, no pointer compression, lite mode),
+runs gn and ninja, and strips the result to build/arm64-v8/d8.  --d8
+stages a binary built elsewhere.  A first build is about an hour; the
+tree only needs build/arm64-libc and build/arm64-libcxx for it.
+
+It took a kernel fix to start.  d8 died in the V8 out-of-memory path
+with a nil heap page list; the walk back from the fault (Heap::
+RecordStats <- FatalProcessOutOfMemory <- MemoryAllocator::AllocatePage)
+and a trace of sysmmap showed the real cause: V8 asks mmap for pages at
+randomised hints across the whole address space, some land below
+UTZERO (16 GiB) and sysmmap answered "virtual address in kernel".  A
+hint is a hint: sysmmap now ignores an address the process may not have
+unless MAP_FIXED asked for it.  Then d8 runs in 512 MiB:
+
+    /boot/d8 -e 'print(1+2)'                       3
+    /dis/d8 -e 'print(read("/boot/rcmain").length)' 638
+
+The second line is the point: JavaScript reading a file through the
+namespace, which is the contract a JS app shares with a Dis app.
+
 Also, a command that ends with exit (wc does) ends the prog it runs in,
 so a shell-like driver needs a child process per command (pctl/rfork)
 or a way to wait for a prog death; test17 simply runs such a command

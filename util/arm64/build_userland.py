@@ -827,7 +827,7 @@ def userland_signature() -> str:
     # not a list: a new test or command module must invalidate the image,
     # or the build keeps an old copy of it (the header cache cannot see
     # these files any other way).
-    for extra in ("build/arm64-emu/disvm",):
+    for extra in ("build/arm64-emu/disvm", "build/arm64-v8/d8"):
         p = ROOT / extra
         if p.is_file():
             files.append(p)
@@ -2643,6 +2643,14 @@ main(int argc, char **argv)
     assert disvm is not None and hellodis is not None, \
         "run util/arm64/build_emu.py before build_userland.py"
     emit_array(lines, "arm64disvmelf", disvm)
+    # The JavaScript engine, when build_v8.py has produced one.  It is a
+    # normal ELF in the boot archive, not part of the kernel proper.
+    d8 = _optional(ROOT / "build/arm64-v8/d8")
+    if d8 is not None:
+        emit_array(lines, "arm64d8elf", d8)
+    else:
+        lines.append("static const u8 arm64d8elf[1];")
+        lines.append("")
     emit_array(lines, "arm64hellodis", hellodis)
     testdis = _optional(ROOT / "util/arm64/emu/hello/test.dis")
     if testdis is not None:

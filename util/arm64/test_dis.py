@@ -57,6 +57,17 @@ def stage_tree() -> Path:
     # without rebuilding the kernel image.
     for src in sorted((ROOT / "util/arm64/emu/hello").glob("*.dis")):
         shutil.copy(src, TREE / src.name)
+    # The JavaScript engine, if build_v8.py has produced one: it is an
+    # ordinary ELF served over 9P, not something baked into the image.
+    # The Dis runner itself, so /dis can be shown to hold executables too.
+    runner = ROOT / "build/arm64-emu/disvm"
+    if runner.is_file():
+        shutil.copy(runner, TREE / "disvm")
+        (TREE / "disvm").chmod(0o755)
+    v8 = ROOT / "build/arm64-v8/d8"
+    if v8.is_file():
+        shutil.copy(v8, TREE / "d8")
+        (TREE / "d8").chmod(0o755)
     return TREE
 
 
@@ -75,9 +86,9 @@ def start_host9p(tree: Path, port: int = 0):
     return proc, int(line.rsplit(":", 1)[1]), logfile
 
 
-def qemu_command(kernel: Path, mount: bool) -> list[str]:
+def qemu_command(kernel: Path, mount: bool, memory: str = "512M") -> list[str]:
     command = ["qemu-system-aarch64", "-machine", "virt",
-               "-cpu", "cortex-a57", "-m", "512M", "-smp", "1",
+               "-cpu", "cortex-a57", "-m", memory, "-smp", "1",
                "-nographic", "-monitor", "none"]
     if mount:
         command += NET
@@ -121,6 +132,13 @@ def main() -> None:
     ap.add_argument("--timeout", type=float, default=180)
     ap.add_argument("--setup", action="append", default=[],
                     help="rc command to run after the mount (repeatable)")
+    ap.add_argument("--run", default=None,
+                    help="run this guest command instead of /boot/disvm PROG")
+    ap.add_argument("--no-cache", action="store_true",
+                    help="mount /dis without MCACHE (mount9 -C)")
+    ap.add_argument("--memory", default="512M",
+                    help="guest RAM (V8 wants 2G: its heap reservation "
+                         "fails below about a gigabyte)")
     ap.add_argument("--log", type=Path, default=Path("/tmp/opencode/dis-qemu.log"))
     args = ap.parse_args()
 
@@ -132,7 +150,7 @@ def main() -> None:
     port = args.port
     if not args.no_mount:
         server, port, serverlog = start_host9p(tree, port)
-    command = qemu_command(args.kernel, not args.no_mount)
+    command = qemu_command(args.kernel, not args.no_mount, args.memory)
     args.log.parent.mkdir(parents=True, exist_ok=True)
     log = open(args.log, "w")
     child = pexpect.spawn(" ".join(command), encoding="utf-8",
@@ -143,7 +161,8 @@ def main() -> None:
         child.expect("% ", timeout=args.timeout)
         if not args.no_mount:
             if not args.vm_mount:
-                out = shell(child, f"mount9 -b tcp!{HOST9P}!{port} /dis")
+                cache = "-C " if args.no_cache else ""
+                out = shell(child, f"mount9 -b {cache}tcp!{HOST9P}!{port} /dis")
                 if "mount:" in out:
                     raise RuntimeError("/dis mount failed:\n" + out)
                 listing = shell(child, "ls /dis")
@@ -155,7 +174,10 @@ def main() -> None:
         mount = ""
         if args.vm_mount and not args.no_mount:
             mount = f"-m tcp!{HOST9P}!{port}:/dis "
-        out = shell(child, f"/boot/disvm {mount}{args.prog}")
+        if args.run is not None:
+            out = shell(child, args.run, timeout=args.timeout)
+        else:
+            out = shell(child, f"/boot/disvm {mount}{args.prog}")
         sys.stdout.write(out)
         if args.expect not in out:
             raise RuntimeError(f"module did not print {args.expect!r}")
