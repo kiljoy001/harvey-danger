@@ -39,6 +39,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "build/arm64-v8"
 D8 = OUT / "d8"
+# The `sys` object: files and directories, which on this system are also
+# the namespace, /net and every 9P mount.  Kept as a patch so a pristine
+# V8 checkout gets it.
+SYS_PATCH = ROOT / "util/arm64/v8-sys.patch"
 
 # The toolchain.  {harvey} is this tree; aarch64-clang picks up
 # build/arm64-libc, build/arm64-libcxx and build/arm64-apex from it.
@@ -117,6 +121,14 @@ def gn_command(v8: Path) -> str:
     return found
 
 
+def apply_sys_patch(v8: Path) -> None:
+    src = v8 / "src/d8/d8.cc"
+    if "Shell::SysOpen" in src.read_text():
+        print("sys binding: already applied", flush=True)
+        return
+    run(["git", "apply", str(SYS_PATCH)], v8)
+
+
 def strip_copy(src: Path) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     stripper = shutil.which("llvm-strip") or shutil.which("strip")
@@ -133,6 +145,10 @@ def main() -> None:
     ap.add_argument("--v8", type=Path,
                     default=Path(os.environ.get("V8", "/home/scott/Repo/v8")),
                     help="V8 checkout (default $V8 or /home/scott/Repo/v8)")
+    ap.add_argument("--harvey", type=Path, default=None,
+                    help="tree whose util/arm64/aarch64-clang, build/arm64-libc "
+                         "and build/arm64-libcxx the toolchain uses (default: "
+                         "this tree if it has them, else /home/scott/Repo/harvey)")
     ap.add_argument("--d8", type=Path,
                     help="stage this d8 instead of building one")
     ap.add_argument("--no-strip", action="store_true",
@@ -154,12 +170,26 @@ def main() -> None:
     v8 = args.v8.resolve()
     if not (v8 / "BUILD.gn").is_file():
         sys.exit(f"{v8} is not a V8 checkout")
-    if not (ROOT / "build/arm64-libc/libc.a").is_file():
-        sys.exit("build/arm64-libc/libc.a is missing: build the userland first")
+    # The toolchain is our aarch64-clang from a Harvey tree, and it needs
+    # that tree's build/arm64-libc and build/arm64-libcxx.  A worktree that
+    # has only built the kernel does not have libcxx; use the checkout
+    # that does.
+    harvey = args.harvey
+    if harvey is None:
+        harvey = ROOT
+        if not (harvey / "build/arm64-libcxx/include/compat.h").is_file():
+            harvey = Path("/home/scott/Repo/harvey")
+    harvey = harvey.resolve()
+    if not (harvey / "util/arm64/aarch64-clang").is_file():
+        sys.exit(f"{harvey} has no util/arm64/aarch64-clang")
+    if not (harvey / "build/arm64-libcxx/include/compat.h").is_file():
+        sys.exit(f"{harvey} has no build/arm64-libcxx; build the userland there")
+    print(f"toolchain: {harvey}", flush=True)
+
+    apply_sys_patch(v8)
 
     (v8 / "harvey").mkdir(exist_ok=True)
-    (v8 / "harvey/BUILD.gn").write_text(
-        TOOLCHAIN.format(harvey=ROOT))
+    (v8 / "harvey/BUILD.gn").write_text(TOOLCHAIN.format(harvey=harvey))
     (v8 / "out/harvey").mkdir(parents=True, exist_ok=True)
     (v8 / "out/harvey/args.gn").write_text(ARGS)
 

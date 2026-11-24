@@ -271,6 +271,31 @@ unless MAP_FIXED asked for it.  Then d8 runs in 512 MiB:
 The second line is the point: JavaScript reading a file through the
 namespace, which is the contract a JS app shares with a Dis app.
 
+d8 itself had no such interface - it can read a path and print, and
+that is all - so the engine carries one: a `sys` object, added by
+util/arm64/v8-sys.patch (build_v8.py applies it to the checkout if it is
+not there).  It is the file half of Inferno's Sys module, in JS, with
+Plan 9's names and mode bits:
+
+    sys.open(path, mode)        -> fd        sys.close(fd)
+    sys.create(path, mode, perm) -> fd       sys.remove(path)
+    sys.read(fd, n)             -> string    sys.readbuffer(fd, n) -> ArrayBuffer
+    sys.write(fd, data)         -> bytes     sys.pread/pwrite/seek
+    sys.stat(path)              -> {name, size, mode, dir, mtime}
+    sys.fstat(fd)               sys.dirread(path) -> [ ... ]
+    sys.mkdir(path, perm)
+    sys.OREAD OWRITE ORDWR OEXEC OTRUNC ORCLOSE DMDIR
+
+Everything the system offers is reachable through those: a file, a
+directory, /net (open /net/tcp/clone, write "connect host!port", open
+the data file), and any 9P mount, because they are all the same
+operation.  util/arm64/test_js.py runs emu/js/sys-test.js in QEMU and
+checks dirread, stat, read, create/write, read back, remove and mkdir -
+nine lines of `true`, from a 9P-mounted d8.
+
+Two small mismatches to know: ORCLOSE is accepted and ignored (this
+libc's open has no such flag), and dirread skips . and .. .
+
 Also, a command that ends with exit (wc does) ends the prog it runs in,
 so a shell-like driver needs a child process per command (pctl/rfork)
 or a way to wait for a prog death; test17 simply runs such a command

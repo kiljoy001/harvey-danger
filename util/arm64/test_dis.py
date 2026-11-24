@@ -59,6 +59,12 @@ def stage_tree() -> Path:
         shutil.copy(src, TREE / src.name)
     # The JavaScript engine, if build_v8.py has produced one: it is an
     # ordinary ELF served over 9P, not something baked into the image.
+    # JavaScript apps (d8's sys binding), for the tests that run one.
+    js = ROOT / "util/arm64/emu/js"
+    if js.is_dir():
+        (TREE / "js").mkdir(exist_ok=True)
+        for src in sorted(js.glob("*.js")):
+            shutil.copy(src, TREE / "js" / src.name)
     # The Dis runner itself, so /dis can be shown to hold executables too.
     runner = ROOT / "build/arm64-emu/disvm"
     if runner.is_file():

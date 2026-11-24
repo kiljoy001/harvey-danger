@@ -124,6 +124,10 @@ true when written: check the code and `git log` before relying on them.
   signature, so a new d8 rebuilds the image.  `test_dis.py` stages it on
   /dis too.  It needs the mmap hint fix below; with it, at 512 MiB,
   `/boot/d8 -e 'print(1+2)'` prints 3 and a JS `read()` of a file works.
+  The engine carries a `sys` object (files, directories, /net and 9P -
+  the file half of Inferno's Sys module) added by
+  `util/arm64/v8-sys.patch`, which build_v8.py applies;
+  `util/arm64/test_js.py` runs `util/arm64/emu/js/sys-test.js` through it.
 - `sysmmap` now ignores an unusable address hint (below UTZERO or in
   kernel space) unless MAP_FIXED asked for it.  V8 randomises its page
   hints across the whole address space and used to be refused with
