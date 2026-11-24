@@ -39,6 +39,7 @@ mmuprobe(void)
 	int ok;
 
 	up = externup();
+	arm32mark(StMmuprobe);
 	pg = newpage(1, nil, 0, PGSZ, -1);
 	if(pg == nil){
 		diag("mmu user map FAILED (no page)\n");
@@ -46,12 +47,17 @@ mmuprobe(void)
 	}
 	k = KADDR(pg->pa);
 	memset(k, 0x5a, PGSZ);
+	arm32mark(StMmuPage);
 	mmuput(0x10000000, pg, PTEVALID|PTEWRITE);
+	arm32mark(StMmuMap);
 
 	arm32mmuswitch(up->MMU.mmul1pa);
+	arm32mark(StMmuSw);
 	u = (u8*)0x10000000;
 	ok = u[0] == 0x5a && u[PGSZ/2] == 0x5a && u[PGSZ-1] == 0x5a;
+	arm32mark(StMmuRead);
 	arm32mmuswitch(0);
+	arm32mark(StMmuBack);
 	USED(ok);
 
 	diag("mmu user map %s\n", ok? "ok": "FAILED");
@@ -90,6 +96,8 @@ userprobe(void *arg)
 	 * Run the bootstrap: it execs /boot/init from the root namespace,
 	 * so the whole exec path is exercised on every boot.
 	 */
+	arm32mark(StUserprobe);
+	trace('K');
 	n = arm32bootelf_end - arm32bootelf_start;
 	entry = arm32elfload(arm32bootelf_start, n, &sp);
 	if(entry == 0){
@@ -98,6 +106,8 @@ userprobe(void *arg)
 	}
 	diag("elf: entry %p sp %p image %d bytes\n", entry, sp, (int)n);
 	arm32mmuswitch(up->MMU.mmul1pa);
+	arm32mark(StEnteruser);
+	trace('L');
 	arm32enteruser(entry, sp);
 	diag("elf: returned from user mode\n");
 }
@@ -117,11 +127,14 @@ kspin(void *arg)
 	lastt = 0;
 	for(;;){
 		n++;
-		if((n % 100000) == 0 && sys->ticks != lastt){
-			lastt = sys->ticks;
-			diag("spin %d ticks %d\n", (int)(n/100000),
-				(int)sys->ticks);
-		}
+#ifdef BOARD_GOYAVE
+		/* With a polled clock a pure compute loop would stop time
+		 * for the whole machine; the spinner must poll too. */
+		arm32pollclock();
+#endif
+		/* Silent: it must still poll (see above), but its output
+		 * would scroll the useful lines off the panel. */
+		USED(lastt);
 	}
 }
 #endif
@@ -132,8 +145,11 @@ ktest(void *arg)
 	Proc *up = externup();
 	int i;
 
+	arm32mark(StKtest);
+	trace('A');		/* ktest entered */
 	USED(arg);
 	mmuprobe();
+	trace('G');
 #if ARM32DIAG
 	{
 		Chan *c;
@@ -143,23 +159,42 @@ ktest(void *arg)
 		if(waserror()){
 			diag("devroot: error '%s'\n", up->errstr);
 		} else {
+			trace('B');
 			up->slash = namec("#/", Atodir, 0, 0);
+			trace('C');
 			pathclose(up->slash->path);
 			up->slash->path = newpath("/");
 			up->dot = cclone(up->slash);
+			trace('D');
+			arm32mark(StDevroot);
 			c = namec("/boot/init", Aopen, OREAD, 0);
+			trace('E');
 			n = c->dev->read(c, hdr, sizeof hdr, 0);
-			diag("devroot: /boot/init %d bytes %02x %02x %02x %02x\n",
-				n, hdr[0], hdr[1], hdr[2], hdr[3]);
+			trace('F');
+			trace('a');
+			diag("x");
+			trace('b');
+			diag("y\n");
+			trace('c');
+			diag("n=%d\n", n);
+			trace('d');
 			cclose(c);
+			trace('e');
 			poperror();
+			trace('f');
 		}
 	}
 #endif
+	trace('H');
 	for(i = 0; i < 3; i++){
+		arm32mark(StLoop);
 		diag("arm32: loop %d pid %d ticks %lud\n",
 			i, up->pid, (ulong)sys->ticks);
+		arm32mark(StSleep);
+		trace('I');
 		tsleep(&up->sleep, return0, 0, 100);
+		arm32mark(StWoke);
+		trace('J');
 		diag("arm32: woke %d ticks %d\n", i, (int)sys->ticks);
 	}
 	/* Ends with exits(0) from user mode. */
@@ -206,6 +241,8 @@ arm32kernelinit(void)
 	arm32setportclock(portclock);
 
 	setmachsched(machp());
+	diag("arm32: sched %p label %p/%p\n", machp()->sch,
+		(void*)machp()->sched.sp, (void*)machp()->sched.pc);
 
 	p = newproc();
 	p->kp = 1;
@@ -233,5 +270,7 @@ arm32kernelinit(void)
 
 
 	diag("arm32: starting scheduler\n");
+	arm32stage = "schedinit";
+	arm32mark(StSchedinit);
 	schedinit();
 }

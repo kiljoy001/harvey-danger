@@ -41,6 +41,11 @@ enum {
 	AttrNormal	= (1 << SecTexShift) | SecC | SecB | SecS,
 	/* TEX=000, C=0, B=1: shareable device, never executed */
 	AttrDevice	= SecB | SecXn,
+	/* TEX=001, C=0, B=0: normal, outer/inner non-cacheable.  The
+	 * panel buffer: the CPU writes it and the LCDC DMA reads it, so
+	 * it must not sit in the cache, but Device memory makes the
+	 * scroll's small accesses stall the bus. */
+	AttrNormalNC	= (1 << SecTexShift) | SecS,
 };
 
 u32 arm32l1[4096] __attribute__((aligned(16384)));
@@ -73,10 +78,10 @@ arm32mmuinit(void)
 	for(pa = 0xf5000000; pa < 0xf6000000; pa += MiB)
 		arm32l1[pa >> 20] = section(pa, AttrDevice);
 	arm32l1[UARTBASE >> 20] = section(UARTBASE & ~(MiB-1), AttrDevice);
-	/* The inherited framebuffer is device memory: the LCDC reads it,
-	 * so it must not sit in the write-back cache. */
+	/* The inherited framebuffer: normal non-cacheable, so the LCDC
+	 * sees every write and the console's copies do not stall. */
 	for(pa = FBASE & ~(MiB-1); pa < FBASE + FBH * FBSTRIDE; pa += MiB)
-		arm32l1[pa >> 20] = section(pa, AttrDevice);
+		arm32l1[pa >> 20] = section(pa, AttrNormalNC);
 #else
 	/* All of RAM below 0x80000000 is normal memory. */
 	for(pa = PHYSDRAM; pa < DRAMTOP; pa += MiB)
@@ -148,6 +153,18 @@ kernmap(u32 *l1)
 	/* Device windows the kernel touches while a process is running. */
 	l1[UARTBASE >> 20] = arm32l1[UARTBASE >> 20];
 	l1[((u32)GICD) >> 20] = arm32l1[((u32)GICD) >> 20];
+
+#ifdef BOARD_GOYAVE
+	/*
+	 * The panel console and the clock/GPIO window.  Without these a
+	 * print while a user process runs takes a data abort on the
+	 * framebuffer, and the diagnostic reads abort on the timer block.
+	 */
+	for(i = (FBASE & ~(MiB-1)) >> 20; i < ((FBASE + FBH * FBSTRIDE + MiB-1) >> 20); i++)
+		l1[i] = arm32l1[i];
+	for(i = 0xf5000000 >> 20; i < 0xf6000000 >> 20; i++)
+		l1[i] = arm32l1[i];
+#endif
 }
 
 static u32 *
@@ -163,6 +180,7 @@ l1of(Proc *p)
 			panic("mmuput: no memory for a level-1 table");
 		l1 = KADDR(pa);
 		kernmap(l1);
+		arm32cacheclean(l1, L1Bytes);
 		p->MMU.mmul1pa = pa;
 	}
 	return KADDR(p->MMU.mmul1pa);
@@ -203,6 +221,9 @@ mmuput(usize va, Page *page, u32 attr)
 		flags = L2Device | ApUser;
 
 	l2[(va >> 12) & (L2Entries-1)] = (page->pa & ~(size-1)) | flags;
+	/* The table walker must see the entry: clean both tables to PoC. */
+	arm32cacheclean(l2, L2Bytes);
+	arm32cacheclean(l1, L1Bytes);
 	coherence();
 #if ARM32DIAG
 	if((va & ~(PGSZ-1)) == 0x3f7ff000 || (va & ~(PGSZ-1)) == 0x20000)
@@ -246,7 +267,13 @@ arm32walk(char *tag, u32 va)
 void
 arm32mmuswitch(u32 l1pa)
 {
-	arm32setttbr0(l1pa != 0 ? l1pa : (u32)arm32l1);
+	u32 tab;
+
+	tab = l1pa != 0 ? l1pa : (u32)arm32l1;
+	/* Clean the level-1 table to PoC: every mapping change before a
+	 * switch lands here, and the walker reads physical memory. */
+	arm32cacheclean((void*)tab, L1Bytes);
+	arm32setttbr0(tab);
 	arm32tlbflush();
 }
 

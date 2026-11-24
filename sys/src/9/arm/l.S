@@ -313,6 +313,76 @@ arm32setcntvctl:
 	bx	lr
 
 /*
+ * Performance monitor cycle counter (PMCCNTR).  Unlike every SoC clock
+ * on this board, it is driven by the core's own clock, so it advances
+ * whenever instructions execute.  PMCR: c9,c12,0 (bit 0 E enable,
+ * bit 1 P reset event counters, bit 2 C reset cycle counter, bit 3 D
+ * divide by 64, bits 24-31 implementer/version).  PMCNTENSET: c9,c12,1
+ * (bit 31 enables the cycle counter).
+ */
+/*
+ * void arm32cacheclean(void *va, u32 bytes)
+ *
+ * Clean the D-cache lines covering [va, va+bytes) to the point of
+ * coherency (DCCMVAC).  Page tables are written through the write-back
+ * cache; the table walker reads physical memory, so they must be
+ * cleaned before TTBR0 is loaded, or it walks stale entries.  QEMU does
+ * not model caches, which is why virt never noticed.
+ */
+	.global arm32cacheclean
+arm32cacheclean:
+	bic	r0, r0, #31		/* 32-byte stride: safe for 32 and 64 */
+	add	r1, r1, r0
+1:	mcr	p15, 0, r0, c7, c10, 1	/* DCCMVAC: clean line to PoC by MVA */
+	add	r0, r0, #32
+	cmp	r0, r1
+	blo	1b
+	dsb
+	bx	lr
+
+	.global arm32sp
+arm32sp:
+	mov	r0, sp
+	bx	lr
+
+	.global arm32lr
+arm32lr:
+	mov	r0, lr
+	bx	lr
+
+	.global arm32spsr
+arm32spsr:
+	mrs	r0, spsr
+	bx	lr
+
+	.global arm32ifar
+arm32ifar:
+	mrc	p15, 0, r0, c6, c0, 2
+	bx	lr
+
+	.global arm32pmcread
+arm32pmcread:
+	mrc	p15, 0, r0, c9, c13, 0
+	bx	lr
+
+	.global arm32pmcrread
+arm32pmcrread:
+	mrc	p15, 0, r0, c9, c12, 0
+	bx	lr
+
+	.global arm32pmcctl
+arm32pmcctl:
+	mcr	p15, 0, r0, c9, c12, 0
+	isb
+	bx	lr
+
+	.global arm32pmcntenset
+arm32pmcntenset:
+	mcr	p15, 0, r0, c9, c12, 1
+	isb
+	bx	lr
+
+/*
  * u64 __aeabi_uldivmod(u64 n, u64 d)
  *
  * A 16-byte struct return is passed back through a hidden pointer, not in
@@ -399,6 +469,11 @@ __aeabi_ldivmod:
 	.global arm32cntvtval
 arm32cntvtval:
 	mrc	p15, 0, r0, c14, c3, 0
+	bx	lr
+
+	.global arm32cntvct
+arm32cntvct:
+	mrrc	p15, 0, r0, r1, c14	/* CNTVCT, 64-bit */
 	bx	lr
 
 	.global arm32cntvctl

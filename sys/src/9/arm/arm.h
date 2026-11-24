@@ -19,8 +19,11 @@
 #endif
 #if ARM32DIAG
 #define diag(...)	printk(__VA_ARGS__)
+/* Inline breadcrumb letters (no newline) for locating a hang. */
+#define trace(...)	arm32trace(__VA_ARGS__)
 #else
 #define diag(...)	do { } while(0)
+#define trace(...)	do { } while(0)
 #endif
 
 /* Program status register: modes and bits. */

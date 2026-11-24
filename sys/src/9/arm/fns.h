@@ -59,6 +59,29 @@ void arm32timerirq(void);
 void arm32timerprobe(void);
 void arm32timerack(void);
 void arm32timerdiag(void);
+void arm32pollclock(void);
+u64 arm32cntvct(void);
+u32 arm32sp(void);
+u32 arm32lr(void);
+u32 arm32spsr(void);
+u32 arm32ifar(void);
+extern char *arm32stage;
+void arm32mark(int);
+void arm32cacheclean(void*, u32);
+void arm32trace(char);
+enum {
+	StBoot, StSchedinit, StProcsave, StProcrestore, StIdle,
+	StPoll, StPollIntr, StPollSched,
+	StLink, StKpfun, StKtest, StMmuprobe, StMmuPage, StMmuMap,
+	StMmuSw, StMmuRead, StMmuBack, StDevroot, StLoop, StSleep,
+	StWoke, StUserprobe, StEnteruser,
+	Nmark,
+};
+u32 arm32pmcread(void);
+u32 arm32pmcrread(void);
+void arm32pmcctl(u32);
+void arm32pmcntenset(u32);
+extern volatile u32 ticks;
 u32 arm32timerprobeinterval(void);
 u32 arm32timerfreq(void);
 u64 arm32fastnow(void);

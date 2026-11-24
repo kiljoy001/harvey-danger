@@ -43,9 +43,26 @@ static int portclock;
 static u64 fasttime;
 static u32 lastus;
 
+#ifdef BOARD_GOYAVE
+/*
+ * The cycle counter is the one clock on this board that cannot be
+ * stopped by a missing clock-tree or 32 kHz enable: it counts the
+ * core's own cycles.  pmclast is the counter value fasttime was last
+ * updated at, so fastticks() can report the part of the interval that
+ * has not been folded in yet.
+ */
+static u32 pmclast;
+static u32 pmcperus;		/* cycles per microsecond, capped at 1 */
+static u64 timerdeadline;	/* fastticks() deadline, see timerset */
+#endif
+
 u64
 arm32fastnow(void)
 {
+#ifdef BOARD_GOYAVE
+	if(pmcperus != 0)
+		return fasttime + (arm32pmcread() - pmclast) / pmcperus;
+#endif
 	return fasttime;
 }
 
@@ -117,9 +134,8 @@ enum {
  *   sci_glb_set(REG_AON_APB_APB_EB1, BIT_AP_TMR2_EB | BIT_AP_TMR1_EB);
  *
  * REG_AON_APB_APB_EB0 is 0xf5250000+0x0000, EB1 +0x0004, and the GREG
- * set alias is +0x1000.  Without them the timer registers read and
- * write but the counters never advance - the exact symptom on the
- * tablet.
+ * set alias is +0x1000.  They stick on the tablet, yet no counter
+ * advances, so the count source (not the bus) is what is missing.
  */
 enum {
 	AonApb		= 0xf5250000,
@@ -136,68 +152,154 @@ enum {
 };
 
 /*
- * The SYSCNT system counter is the only counter on this board that runs
- * without the clock-tree setup we cannot reproduce: the bootloader and
- * the vendor kernel both time in milliseconds with it
- * (SPRD_SYSCNT_BASE = 0xf5204000; +0x00 compare, +0x04 count,
- * +0x08 control, +0x0c shadow).  pm_debug_set_wakeup_timer() programs
- * it as: compare = get_sys_cnt() + N; control = 1, and its isr writes
- * 8 to control to acknowledge.
+ * The SYSCNT system counter (0xf5204000, which the stock DTB's timer
+ * node lists first): +0x00 compare, +0x04 count in milliseconds,
+ * +0x08 control, +0x0c shadow.  The vendor's get_sys_cnt() and its
+ * wakeup timer use it.  Frozen on the tablet like the AON timers;
+ * kept in the diagnostic because it is cheap evidence.
  */
 enum {
 	Syscnt		= 0xf5204000,
 	Syscmp		= 0x00,
 	Syscount	= 0x04,
 	Sysctl		= 0x08,
-	Sysack		= 8,
-	Sysevery	= 10,		/* ms per tick, 100 Hz */
 };
 
 #define SYS(r)	(*(volatile u32*)(Syscnt + (r)))
 
+/*
+ * The cycle counter.  PmcHz is nominal: we have no clocked reference to
+ * calibrate against yet, so time may run a little fast or slow.  It is
+ * divisible by 1000000, so the conversion is a 32-bit divide.
+ */
+enum {
+	PmcHz		= 1200000000,	/* Cortex-A7, SC8830 */
+	PmcEnable	= 1 << 0,	/* PMCR E */
+	PmcResetEv	= 1 << 1,	/* PMCR P */
+	PmcResetCy	= 1 << 2,	/* PMCR C */
+	PmcNoDiv	= 0,		/* PMCR D clear: count every cycle */
+	PmcCntr		= 1u << 31,	/* PMCNTENSET CCNTR */
+};
+
 static void
-syscnt_arm(void)
+pmcinit(void)
 {
-	SYS(Syscmp) = SYS(Syscount) + Sysevery;
-	SYS(Sysctl) = 1;
+	u32 cr;
+
+	/* Clear the reset bits as well, or every write would zero the
+	 * counter and it would never accumulate. */
+	cr = arm32pmcrread();
+	arm32pmcctl((cr & ~(PmcResetEv | PmcResetCy | (1 << 3))) |
+		PmcEnable | PmcNoDiv);
+	arm32pmcntenset(PmcCntr);
+	pmcperus = PmcHz / 1000000;
+	if(pmcperus == 0)
+		pmcperus = 1;
+	pmclast = arm32pmcread();
 }
 
 void
 arm32timerinit(void)
 {
-	timerfreq = 1000;		/* the counter is milliseconds */
-	probeinterval = Sysevery;
+	timerfreq = PmcHz;
+	probeinterval = PmcHz / HZ;
 	lastus = 1000000 / HZ;
 
-	*(volatile u32*)(AonApb + GlbSet + Eb0) =
-		BitAonTmr | BitApSyst | BitApTmr0;
-	*(volatile u32*)(AonApb + GlbSet + Eb1) = BitApTmr1 | BitApTmr2;
-	microdelay(20);
-	syscnt_arm();
+	pmcinit();
+	timerdeadline = fasttime + lastus;
+}
+
+/*
+ * Polled clock.  There is no interrupt armed on this board (every
+ * hardware counter reads back but does not count), so the clock is
+ * advanced where the kernel spends time: the boot spin, the scheduler's
+ * idle loop, syscall entry and the spl calibration loop.  In probe mode
+ * (portclock is still off) it only maintains `ticks' and fasttime at
+ * HZ; afterwards it hands the elapsed time to timerintr(), which runs
+ * expired timers and re-arms through timerset().  hzclock() is run once
+ * per timerintr, so sys->ticks still advances at HZ.
+ */
+void
+arm32pollclock(void)
+{
+	u32 d, now;
+	u64 us;
+	Proc *up;
+
+	now = arm32pmcread();
+	d = now - pmclast;
+	if(d < pmcperus)
+		return;
+	pmclast = now;
+	us = d / pmcperus;
+
+	if(!portclock){
+		while(us >= lastus){
+			us -= lastus;
+			fasttime += lastus;
+			ticks++;
+		}
+		return;
+	}
+
+	fasttime += us;
+	if(fasttime < timerdeadline)
+		return;
+
+	/*
+	 * Run expired timers even while idle: idlehands() is called from
+	 * inside runproc(), and this poll is the only place the sleep
+	 * timers can expire, because there is no clock interrupt.
+	 * timerintr never switches processes itself, so it is safe here;
+	 * only the explicit sched() below must be skipped (sched is not
+	 * reentrant with runproc).
+	 */
+	arm32mark(StPoll);
+	arm32stage = "poll timerintr";
+	arm32mark(StPollIntr);
+	timerintr(nil, 0);
+	/* timerintr re-arms through timerset() when a timer is queued;
+	 * if the queue was empty, keep the HZ cadence ourselves. */
+	if(timerdeadline <= fasttime)
+		timerdeadline = fasttime + 1000000 / HZ;
+
+	up = machp()->externup;
+	if(!machp()->inidle && up != nil && up->delaysched &&
+	   up->state == Running){
+		arm32stage = "poll sched";
+		arm32mark(StPollSched);
+		sched();
+	}
+	arm32stage = "poll";
 }
 
 void
 arm32timerprobe(void)
 {
 	lastus = 1000000 / HZ;
-	syscnt_arm();
 }
 
 void
 arm32timerack(void)
 {
-	SYS(Sysctl) = Sysack;		/* write-1-to-clear, per sys_cnt_isr */
-	syscnt_arm();
 }
 
-/* Read the timer back so a silent (unclocked) block is visible. */
+/* Read the hardware counters back so a silent block is visible. */
 void
 arm32timerdiag(void)
 {
-	u32 v1, v2, s1, s2;
+	u32 v1, v2, s1, s2, p1, p2;
+
+	/* The cycle counter is the clock we now run on: prove it moves. */
+	p1 = arm32pmcread();
+	microdelay(2000);
+	p2 = arm32pmcread();
+	printk("pmccntr %s %ux->%ux pmcr %ux perus %ud\n",
+		p1 != p2 ? "COUNTS" : "FROZEN", p1, p2, arm32pmcrread(),
+		pmcperus);
 
 	/* The SYSCNT (0xf5204000) is the millisecond counter the
-	 * bootloader and the vendor kernel use; it should advance. */
+	 * bootloader and the vendor kernel use. */
 	s1 = SYS(Syscount);
 	microdelay(2000);
 	s2 = SYS(Syscount);
@@ -252,22 +354,15 @@ arm32timerirq(void)
 	timerintr(nil, 0);
 }
 
+/*
+ * Record the deadline; arm32pollclock() compares fastticks() against it
+ * and calls timerintr() when it arrives.  No MMIO: the poll interval is
+ * whatever the callers give us.
+ */
 void
 timerset(u64 when)
 {
-	u64 hz, now, delta, ms;
-
-	now = fastticks(&hz);
-	if(when <= now)
-		delta = 1000;
-	else
-		delta = when - now;
-	ms = (delta + 999) / 1000;
-	if(ms == 0)
-		ms = 1;
-	lastus = (u32)delta;
-	SYS(Syscmp) = SYS(Syscount) + (u32)ms;
-	SYS(Sysctl) = 1;
+	timerdeadline = when;
 }
 
 #else /* !BOARD_GOYAVE */
@@ -347,5 +442,24 @@ arm32timerprobe(void)
 {
 	lastus = 1000000 / HZ;
 	arm32setcntvtval(probeinterval);
+}
+
+/* The virtual timer delivers its own interrupt; nothing to poll. */
+void
+arm32pollclock(void)
+{
+}
+
+/* Read the generic counter back: the virt board's clock is hardware. */
+void
+arm32timerdiag(void)
+{
+	u32 v1, v2;
+
+	v1 = arm32cntvct();
+	microdelay(2000);
+	v2 = arm32cntvct();
+	printk("cntvct %s %ux->%ux frq %ud\n",
+		v1 != v2 ? "COUNTS" : "FROZEN", v1, v2, arm32cntfrq());
 }
 #endif /* BOARD_GOYAVE */

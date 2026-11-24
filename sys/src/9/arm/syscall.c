@@ -25,6 +25,7 @@ arm32syscall(Ureg *u)
 	up = externup();
 	if(up == nil)
 		panic("syscall without a process");
+	arm32pollclock();		/* no timer interrupt on goyave */
 	number = u->r7;
 	if(number == 8)		/* exits */
 		diag("arm32: user process called exits(%d)\n", (int)u->r0);

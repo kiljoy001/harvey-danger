@@ -60,10 +60,12 @@ fbscroll(void)
 	u8 *p;
 	int y, x;
 
+	/* Word copies: the buffer is 16 bits per pixel and FBW is even,
+	 * so a row is a whole number of 32-bit words. */
 	for(y = Fbtop; y + Fbrows < FBH; y++){
 		p = (u8*)(FBASE + (u32)y * FBSTRIDE);
-		for(x = 0; x < FBW * 2; x++)
-			p[x] = p[x + Fbrows * FBSTRIDE];
+		for(x = 0; x < FBW / 2; x++)
+			((u32*)p)[x] = ((u32*)(p + Fbrows * FBSTRIDE))[x];
 	}
 	fbfill(0, FBH - Fbrows, FBW, Fbrows, 0x101010);
 	fby = FBH - Fbrows;

@@ -17,6 +17,10 @@
 void
 procsave(Proc *p)
 {
+	if(ARM32DIAG)
+		diag("arm32: procsave pid %d text %s\n", p->pid, p->text);
+	arm32stage = "procsave";
+	arm32mark(StProcsave);
 	USED(p);
 	/* The kernel is soft-float today; VFP state arrives with user mode. */
 }
@@ -24,6 +28,8 @@ procsave(Proc *p)
 void
 procrestore(Proc *p)
 {
+	arm32stage = "procrestore";
+	arm32mark(StProcrestore);
 	USED(p);
 }
 
@@ -33,7 +39,13 @@ linkproc(void)
 	Proc *up;
 
 	up = externup();
+#ifdef BOARD_GOYAVE
+	diag("arm32: linkproc pid %d text %s\n", up->pid, up->text);
+#endif
+	arm32stage = "linkproc";
+	arm32mark(StLink);
 	spllo();
+	arm32mark(StKpfun);
 	up->kpfun(up->kparg);
 	pexit("kproc dying", 0);
 	for(;;)
@@ -51,7 +63,19 @@ kprocchild(Proc *p, void (*func)(void *), void *arg)
 void
 idlehands(void)
 {
+	arm32stage = "idle";
+	arm32mark(StIdle);
+#ifdef BOARD_GOYAVE
+	/*
+	 * Nothing on this board can wake the core from WFI yet: the
+	 * only clocked interrupt source would be a hardware timer, and
+	 * every counter the SoC has reads back frozen.  Poll the cycle
+	 * counter instead so the clock keeps running while idle.
+	 */
+	arm32pollclock();
+#else
 	__asm__ volatile("wfi");
+#endif
 }
 
 void
