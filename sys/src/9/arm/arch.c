@@ -24,7 +24,7 @@ enum {
 	SprdSts1	= 0x0c,
 
 	SprdTxEmpty	= 1 << 1,
-	SprdPoll	= 1000000,
+	SprdPoll	= 2000,	/* do not stall the console on a dead UART */
 };
 
 #define UARTREG(r)	(*(volatile u32*)(UARTBASE + (r)))

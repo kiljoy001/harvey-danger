@@ -131,11 +131,12 @@ arm32timerdiag(void)
 {
 	u32 v1, v2;
 
-	v1 = TMR(0x04);
+	v1 = TMR(0x10);
 	microdelay(2000);
-	v2 = TMR(0x04);
-	printk("timer ctl %ux load %ux val %ux->%ux int %ux\n",
-		TMR(AonCtl), TMR(AonLoad), v1, v2, TMR(AonInt));
+	v2 = TMR(0x10);
+	printk("timer ctl %ux load %ux val %ux cnt %ux->%ux int %ux pend %ux\n",
+		TMR(AonCtl), TMR(AonLoad), TMR(0x04), v1, v2, TMR(AonInt),
+		gicd(0x200 + (Timerirq / 32) * 4));
 }
 
 void
