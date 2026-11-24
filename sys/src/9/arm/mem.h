@@ -109,12 +109,14 @@
 #define FBW		1024
 #define FBH		600
 #define FBSTRIDE	2048		/* bytes per line (RGB565) */
+#define TIMERIRQ	60		/* AON timer 0: GIC SPI 28, ID 60 */
 #else
 #define UARTBASE	0x09000000	/* PL011 */
 #define UARTIRQ		1
 #define GICD		((u32*)0x08000000)
 #define GICC		((u32*)0x08010000)
 #define FBASE		0
+#define TIMERIRQ	27		/* ARM virtual timer PPI */
 #endif
 
 #endif

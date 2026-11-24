@@ -166,6 +166,7 @@ arm32irqhandler(void)
 	clock = 0;
 	if(id == Timerirq){
 		clock = 1;
+		arm32timerack();
 		arm32clocktick();
 		if(arm32portclock())
 			arm32timerirq();
@@ -177,7 +178,7 @@ arm32irqhandler(void)
 			 * itself runs (these lines print).  Masking the
 			 * IRQ lets the port layer run to splprobe, so the
 			 * fault is in the vector/return path. */
-			if(ticks <= 3)
+			if(ticks <= 3 || ticks == 100)
 				diag("arm32: irq %d\n", ticks);
 		}
 	}
@@ -333,7 +334,9 @@ arm32main(u32 dtb)
 
 	arm32gicinit();
 	arm32timerinit();
-	diag("arm32: timer %d Hz, tick %d Hz\n", arm32cntfrq(), Tickhz);
+	diag("arm32: timer %d Hz, probe %d, tick %d Hz\n",
+		arm32timerfreq(), arm32timerprobeinterval(), Tickhz);
+	arm32timerdiag();
 
 	__asm__ volatile("cpsie i" ::: "memory");
 	diag("arm32: interrupts on\n");

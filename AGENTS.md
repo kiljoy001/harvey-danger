@@ -64,11 +64,18 @@ true when written: check the code and `git log` before relying on them.
   logo buffer per the vendor kernel's `sprdfb_dispc_logo_proc` - with
   an 8x16 text mirror, so the panel is the first output channel).
   Verified on the tablet: the kernel boots, the panel shows the right
-  colours and the diag console runs to "kernel malloc ok" when the IRQ
-  is masked.  With the timer enabled the ISR runs (it prints irq 1..3)
-  but the interrupted main thread never continues, so the open bug is
-  in the IRQ return path (`sys/src/9/arm/l.S` and the handler tail),
-  not in the port layer.  Link at `0x80008000` and wrap with
+  colours and the diag console runs through the timer line and the
+  port layer to splprobe.  Blocked on a time source:
+  - ARM generic timer: the bootloader leaves CNTFRQ 0 and CNTVCT does
+    not advance, so only a zero compare fires (the early "irq storm").
+  - AP timer block (0xf5204000): unmapped accesses abort; once the
+    0xf5000000 window is mapped the registers work but the AON timer's
+    counter (`val`) does not advance - the 32 kHz count clock is off.
+  The register bus and CTL/LOAD programming are correct
+  (ctl=0xc0, load=0x147, val frozen), so the next step is enabling the
+  AON timer clock (PMIC/ADI 32 kHz or the SC8830 clock controller), or
+  another always-on counter.  The IRQ return path itself is fine: it
+  was never reached with a real tick.  Link at `0x80008000` and wrap with
   `util/arm/mkbootimg.py`: the stock boot image's `kernel_addr` is
   `0x8000` from the RAM base and Heimdall takes the result as `KERNEL`.
   Addresses and the boot-image offsets are in

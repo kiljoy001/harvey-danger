@@ -300,6 +300,12 @@ arm32cntfrq:
 	mrc	p15, 0, r0, c14, c0, 0
 	bx	lr
 
+	.global arm32setcntfrq
+arm32setcntfrq:
+	mcr	p15, 0, r0, c14, c0, 0
+	isb
+	bx	lr
+
 	.global arm32setcntvctl
 arm32setcntvctl:
 	mcr	p15, 0, r0, c14, c3, 1

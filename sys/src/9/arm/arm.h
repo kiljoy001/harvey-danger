@@ -70,6 +70,7 @@ void arm32tlbflush(void);
 void arm32cacheflush(void);
 void arm32mmuenable(void);
 u32 arm32cntfrq(void);
+void arm32setcntfrq(u32);
 void arm32setcntvctl(u32);
 u32 arm32cntvtval(void);
 u32 arm32cntvctl(void);

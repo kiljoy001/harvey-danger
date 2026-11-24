@@ -66,6 +66,12 @@ arm32mmuinit(void)
 	for(pa = PHYSDRAM; pa < DRAMTOP; pa += MiB)
 		arm32l1[pa >> 20] = section(pa, AttrNormal);
 	arm32l1[((u32)GICD) >> 20] = section(((u32)GICD) & ~(MiB-1), AttrDevice);
+	/* The peripheral window: uart1, the timer blocks, GPIO, the
+	 * clock controller.  Everything the early drivers touch is in
+	 * 0xf5000000..0xf6000000, and an unmapped section here is a
+	 * data abort, not a bus stall. */
+	for(pa = 0xf5000000; pa < 0xf6000000; pa += MiB)
+		arm32l1[pa >> 20] = section(pa, AttrDevice);
 	arm32l1[UARTBASE >> 20] = section(UARTBASE & ~(MiB-1), AttrDevice);
 	/* The inherited framebuffer is device memory: the LCDC reads it,
 	 * so it must not sit in the write-back cache. */
