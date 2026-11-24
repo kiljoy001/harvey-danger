@@ -103,9 +103,23 @@ true when written: check the code and `git log` before relying on them.
   stays one; a non-TCP `/dis` needs a byte-stream transport
   (virtio-serial) with a host server that speaks the same protocol,
   not a converter in the kernel.
+- The runner has Inferno's own namespace, not Harvey fds dressed as
+  one: `chan.c`, `dev.c`, `devmnt` (9P client), `devsrv`+`exportfs` (9P
+  server), `devpipe`, `devdup`, `sysfile`, `pgrp`, `dial` are emu's,
+  plus one new device, `#U` (`util/arm64/emu/devharvey.c`), which is the
+  process's file system through Harvey's libc.  `util/arm64/emu/devtab.c`
+  lists the devices; `k9.c` is now only `emu_strdup`.  So Sys->mount,
+  Sys->export and Sys->file2chan are real: `disvm -m addr:mnt` mounts a
+  9P server before the module loads (`test_dis.py --vm-mount` runs test20
+  with /dis mounted by the runner itself), and test27 exports a tree,
+  dials it back, mounts it and reads through it.
+  Two traps there: devmnt's `mntstat` must put back the stat record's
+  size field (it is in canonical-refs.patch), and `#U` must use read(2)
+  rather than pread(2) for sequential access, or a /net ctl file never
+  returns.
 - Sys->dial, announce, listen and stream work (test21/test22, run by
-  `util/arm64/test_disnet.py` with a host peer); kdial/kannounce/klisten
-  in the shim wrap Harvey's libc.
+  `util/arm64/test_disnet.py` with a host peer); emu's `dial.c` does the
+  dialling through the VM's /net, which #U serves.
 - The VM thread works: `release()`/`acquire()` hand the interpreter to
   another thread, `kproc` is `rfork(RFPROC|RFMEM|RFNOWAIT)` (an RFMEM
   child gets a private stack copy, so `up` lives in a stack variable).

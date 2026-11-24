@@ -33,6 +33,8 @@ from test_dis import (HOST9P, IMAGE, ROOT, shell, stage_tree,  # noqa: E402
 GUEST_DIAL_PORT = 7777      # the module dials 192.168.2.2:7777
 GUEST_LISTEN_PORT = 6666    # the module announces tcp!*!6666
 GUEST_LOAD_PORT = 6668      # test24 announces tcp!*!6668
+GUEST_EXPORT_PORT = 6667    # test27 announces tcp!*!6667
+EXPORT_FWD_PORT = 6767      # and dials 192.168.2.2!6767, back to itself
 LOAD_CONNS = 4              # test24 accepts four at once
 LOAD_BODY = 32768           # bytes each peer sends, per test24's Nconn*Body
 STREAM_BODY = 512 * 1024    # test25's Total
@@ -167,7 +169,8 @@ def load_conn(idx: int, port: int, results: dict) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=("dial", "listen", "load", "stream"),
+    ap.add_argument("--mode",
+                    choices=("dial", "listen", "load", "stream", "export"),
                     required=True)
     ap.add_argument("--prog", required=True)
     ap.add_argument("--expect", default="done")
@@ -188,7 +191,9 @@ def main() -> None:
     results: dict = {}
     hostport = free_port()
     peers = []
-    if args.mode == "dial":
+    if args.mode == "export":
+        pass
+    elif args.mode == "dial":
         peer = threading.Thread(target=dial_peer, args=(results,), daemon=True)
         peers.append(peer)
     elif args.mode == "stream":
@@ -216,6 +221,11 @@ def main() -> None:
     elif args.mode == "load":
         netdev += (f",hostfwd=tcp:127.0.0.1:{hostport}"
                    f"-192.168.2.248:{GUEST_LOAD_PORT}")
+    elif args.mode == "export":
+        # the guest dials the host's forwarded port, which comes straight
+        # back to the guest's own listener
+        netdev += (f",hostfwd=tcp:127.0.0.1:{EXPORT_FWD_PORT}"
+                   f"-192.168.2.248:{GUEST_EXPORT_PORT}")
     command = ["qemu-system-aarch64", "-machine", "virt",
                "-cpu", "cortex-a57", "-m", "512M", "-smp", "1",
                "-nographic", "-monitor", "none",
@@ -255,6 +265,9 @@ def main() -> None:
             elif "t21 stream 12" not in module or \
                     "t21 file 12 stream-data" not in module:
                 raise RuntimeError("streamed bytes missing")
+        elif args.mode == "export":
+            if "t27 done" not in module:
+                raise RuntimeError("the export/mount round trip failed")
         elif args.mode == "stream":
             if results.get("sent") != STREAM_BODY:
                 raise RuntimeError("peer did not send the body")

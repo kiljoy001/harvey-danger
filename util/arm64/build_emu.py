@@ -52,12 +52,13 @@ runt stack string validstk xec
 # The parts of emu/port that are not the OS: allocation, errors, the
 # scheduler, the VM glue and printing.
 EMUPORT = """
-alloc cache discall dis env error errstr exception exptab inferno latin1 print
-proc qio random uqid
+alloc cache chan dev devmnt devsrv devpipe devdup dial discall dis env error
+errstr exception exptab exportfs inferno latin1 print proc pgrp qio random
+sysfile uqid
 """.split()
 
 # The Harvey host.
-HOST = ["k9", "stubs", "libcfree", "disvm"]
+HOST = ["devharvey", "devtab", "k9", "stubs", "libcfree", "disvm"]
 
 
 def cflags() -> list[str]:

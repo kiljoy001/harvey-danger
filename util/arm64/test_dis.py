@@ -113,6 +113,9 @@ def main() -> None:
                     help="text the module must print")
     ap.add_argument("--no-mount", action="store_true",
                     help="do not mount /dis (runs the staged /boot modules)")
+    ap.add_argument("--vm-mount", action="store_true",
+                    help="mount /dis from inside disvm (its own 9P client) "
+                         "instead of with the kernel's mount9")
     ap.add_argument("--port", type=int, default=0,
                     help="TCP port for the host 9P server (0: pick one)")
     ap.add_argument("--timeout", type=float, default=180)
@@ -139,15 +142,20 @@ def main() -> None:
         child.expect("HARVEY-ARM64 RC START", timeout=args.timeout)
         child.expect("% ", timeout=args.timeout)
         if not args.no_mount:
-            out = shell(child, f"mount9 -b tcp!{HOST9P}!{port} /dis")
-            if "mount:" in out:
-                raise RuntimeError("/dis mount failed:\n" + out)
-            listing = shell(child, "ls /dis")
-            if "ls.dis" not in listing:
-                raise RuntimeError("mounted /dis does not list ls.dis:\n" + listing)
+            if not args.vm_mount:
+                out = shell(child, f"mount9 -b tcp!{HOST9P}!{port} /dis")
+                if "mount:" in out:
+                    raise RuntimeError("/dis mount failed:\n" + out)
+                listing = shell(child, "ls /dis")
+                if "ls.dis" not in listing:
+                    raise RuntimeError("mounted /dis does not list "
+                                       "ls.dis:\n" + listing)
         for line in args.setup:
             sys.stdout.write(shell(child, line))
-        out = shell(child, f"/boot/disvm {args.prog}")
+        mount = ""
+        if args.vm_mount and not args.no_mount:
+            mount = f"-m tcp!{HOST9P}!{port}:/dis "
+        out = shell(child, f"/boot/disvm {mount}{args.prog}")
         sys.stdout.write(out)
         if args.expect not in out:
             raise RuntimeError(f"module did not print {args.expect!r}")

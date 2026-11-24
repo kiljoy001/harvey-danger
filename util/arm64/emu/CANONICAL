@@ -197,6 +197,50 @@ module").  There are two answers in the tree:
     every module before loading it, which is why a module on /dis could
     be walked and opened but not loaded.
 
+The runner carries Inferno's namespace.  Until now the Sys module was
+written straight onto Harvey's file descriptors (k9.c), which meant
+there was nowhere to mount anything: Sys->mount, export and file2chan
+were error stubs.  They are emu's own code now, unchanged:
+
+    chan.c, dev.c, devmnt.c (9P client), devsrv.c + exportfs.c (9P
+    server), devpipe.c, devdup.c, sysfile.c, pgrp.c and dial.c
+
+with one new device, #U (devharvey.c): the process's own file system,
+reached through Harvey's libc, so the VM sees the namespace of the
+Harvey process it runs in and the kernel goes on enforcing
+permissions.  devtab.c lists the devices; there is deliberately no #c,
+#e, #p or #I, because /dev/cons, /env, /prog and /net come through #U.
+k9.c now holds only emu_strdup.
+
+What that buys, all of it the same protocol as everything else:
+
+  - Sys->mount mounts a 9P channel in the VM's namespace.  disvm grew
+    -m addr:mnt to do it before the module is loaded, so /dis can come
+    from the host without the kernel's mount at all:
+    `disvm -m tcp!192.168.2.2!5650:/dis /dis/test20.dis`.  test_dis.py
+    --vm-mount runs test20 that way (devmnt walks, opens, reads, fstats
+    and lists the tree itself).
+  - Sys->export serves a tree.  test27 is the round trip: a prog
+    announces, listens and exports /mnt/pub (devsrv); the same module
+    dials it back through QEMU's hostfwd, mounts it at /mnt/self
+    (devmnt) and reads a file through the mount.  The guest has no
+    loopback, so the dial goes out to 192.168.2.2 and comes back in.
+  - Sys->file2chan has devsrv's srvf2c under it.
+
+Two things worth knowing, both found by running it:
+
+  - devmnt's mntstat dropped the stat record's leading size field
+    (convM2S hands it back without it, validstat wants it), so every
+    fstat over 9P failed with "malformed stat buffer" and readmod
+    could not load a module from a mounted /dis.  Harvey's devmnt had
+    the identical bug; the fix here is the same two lines.
+  - #U must use read(2)/write(2) when the offset equals c->offset and
+    pread/pwrite only for a real seek: a /net ctl file is a stream
+    with no offsets, and pread on one made listen() wait for ever.
+    Also, devclone aliases aux with the parent chan, so a walk that
+    fails must drop the clone's aux before cclose, or the failed walk
+    frees the directory it walked from.
+
 Also, a command that ends with exit (wc does) ends the prog it runs in,
 so a shell-like driver needs a child process per command (pctl/rfork)
 or a way to wait for a prog death; test17 simply runs such a command

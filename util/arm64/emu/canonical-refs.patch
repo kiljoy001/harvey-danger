@@ -56,6 +56,34 @@ index e845a93..0652421 100644
  }
  
  void
+diff --git a/emu/port/devmnt.c b/emu/port/devmnt.c
+index 327ec67..ad60a33 100644
+--- a/emu/port/devmnt.c
++++ b/emu/port/devmnt.c
+@@ -476,13 +476,20 @@ mntstat(Chan *c, uchar *dp, int n)
+ 	r->request.fid = c->fid;
+ 	mountrpc(m, r);
+ 
+-	if(r->reply.nstat > n){
++	if(r->reply.nstat + BIT16SZ > n){
+ 		/* doesn't fit; just patch the count and return */
+ 		PBIT16((uchar*)dp, r->reply.nstat);
+ 		n = BIT16SZ;
+ 	}else{
+-		n = r->reply.nstat;
+-		memmove(dp, r->reply.stat, n);
++		/*
++		 * convM2S strips the stat record's leading size field
++		 * (reply.stat points past it, reply.nstat is its value)
++		 * while a dev->stat returns the record with the field and
++		 * validstat checks it.  Put it back.
++		 */
++		PBIT16((uchar*)dp, r->reply.nstat);
++		n = r->reply.nstat + BIT16SZ;
++		memmove(dp + BIT16SZ, r->reply.stat, r->reply.nstat);
+ 		validstat(dp, n);
+ 		mntdirfix(dp, c);
+ 	}
 diff --git a/emu/port/dis.c b/emu/port/dis.c
 index 8c474ff..c692f58 100644
 --- a/emu/port/dis.c
