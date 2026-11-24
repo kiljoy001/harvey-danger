@@ -172,8 +172,13 @@ arm32irqhandler(void)
 		else {
 			arm32timerprobe();
 			ticks++;
-			if((ticks % Tickhz) == 0)
-				diag("arm32: tick %d\n", (u32)(ticks / Tickhz));
+			/* Open on goyave: with the timer enabled the main
+			 * thread stops at the first IRQ return; the ISR
+			 * itself runs (these lines print).  Masking the
+			 * IRQ lets the port layer run to splprobe, so the
+			 * fault is in the vector/return path. */
+			if(ticks <= 3)
+				diag("arm32: irq %d\n", ticks);
 		}
 	}
 	gicc(GiccEoir) = id;
@@ -332,11 +337,13 @@ arm32main(u32 dtb)
 
 	__asm__ volatile("cpsie i" ::: "memory");
 	diag("arm32: interrupts on\n");
+	diag("arm32: post-cpsie\n");
 	{
 		char buf[64];
 
 		snprint(buf, sizeof buf, "klibc %d %s %x", 42, "ok", 0xbeef);
 		diag("arm32: snprint '%s'\n", buf);
+		diag("arm32: post-snprint\n");
 	}
 
 	/* The kernel allocator (sys/src/9/arm/qmalloc.c). */

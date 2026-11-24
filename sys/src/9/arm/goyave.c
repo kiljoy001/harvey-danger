@@ -21,6 +21,7 @@
 enum {
 	Fbcols	= 8,
 	Fbrows	= 16,
+	Fbtop	= 340,		/* text area starts below the stripes */
 };
 
 static int fbx, fby;
@@ -51,6 +52,25 @@ fbfill(int x0, int y0, int w, int h, u32 rgb)
 			fbpix(x, y, rgb);
 }
 
+/* Move the text area up one row and clear the new bottom row.  The
+ * framebuffer is device memory, so this is a plain byte copy. */
+static void
+fbscroll(void)
+{
+	u8 *p;
+	int y, x;
+
+	for(y = Fbtop; y + Fbrows < FBH; y++){
+		p = (u8*)(FBASE + (u32)y * FBSTRIDE);
+		for(x = 0; x < FBW * 2; x++)
+			p[x] = p[x + Fbrows * FBSTRIDE];
+	}
+	fbfill(0, FBH - Fbrows, FBW, Fbrows, 0x101010);
+	fby = FBH - Fbrows;
+	if(fby < Fbtop)
+		fby = Fbtop;
+}
+
 void
 fbputc(int c)
 {
@@ -60,7 +80,7 @@ fbputc(int c)
 		fbx = 0;
 		fby += Fbrows;
 		if(fby + Fbrows > FBH)
-			fby = 0;
+			fbscroll();
 		return;
 	}
 	if(c == '\r'){
@@ -77,7 +97,7 @@ fbputc(int c)
 		fbx = 0;
 		fby += Fbrows;
 		if(fby + Fbrows > FBH)
-			fby = 0;
+			fbscroll();
 	}
 	for(i = 0; i < Fbrows; i++){
 		b = font8x16[(c - 32) * 16 + i];
@@ -126,5 +146,5 @@ fbinit(void)
 		fbputs(stripes[i].name);
 	}
 	fbx = 8;
-	fby = 340;
+	fby = Fbtop;
 }

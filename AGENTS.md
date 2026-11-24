@@ -63,9 +63,12 @@ true when written: check the code and `git log` before relying on them.
   (RGB565, stride 2048 - the bootloader's `lcd_base` buffer is a 16-bit
   logo buffer per the vendor kernel's `sprdfb_dispc_logo_proc` - with
   an 8x16 text mirror, so the panel is the first output channel).
-  Verified on the tablet: the kernel boots and draws labelled stripes
-  and the diag console; it stops after the timer line, at the first
-  interrupt (`cpsie i`), which is the next thing to debug.  Link at `0x80008000` and wrap with
+  Verified on the tablet: the kernel boots, the panel shows the right
+  colours and the diag console runs to "kernel malloc ok" when the IRQ
+  is masked.  With the timer enabled the ISR runs (it prints irq 1..3)
+  but the interrupted main thread never continues, so the open bug is
+  in the IRQ return path (`sys/src/9/arm/l.S` and the handler tail),
+  not in the port layer.  Link at `0x80008000` and wrap with
   `util/arm/mkbootimg.py`: the stock boot image's `kernel_addr` is
   `0x8000` from the RAM base and Heimdall takes the result as `KERNEL`.
   Addresses and the boot-image offsets are in
