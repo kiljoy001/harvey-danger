@@ -53,7 +53,26 @@ def stage_tree() -> Path:
         if not src.is_file():
             sys.exit(f"missing {src}")
         shutil.copy(src, TREE / "lib" / (name + ".dis"))
+    # The exercise modules, so a rebuilt test can be run from /dis
+    # without rebuilding the kernel image.
+    for src in sorted((ROOT / "util/arm64/emu/hello").glob("*.dis")):
+        shutil.copy(src, TREE / src.name)
     return TREE
+
+
+def start_host9p(tree: Path, port: int = 0):
+    """Serve the staged tree over plain 9P2000/TCP; return (proc, port, log)."""
+    logfile = open(ROOT / "build/arm64-dis/host9p.log", "w")
+    proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "util/arm64/host9p.py"),
+         "--root", str(tree), "--port", str(port), "--verbose"],
+        stdout=subprocess.PIPE, stderr=logfile, text=True)
+    line = proc.stdout.readline().strip()
+    if "serving" not in line:
+        proc.terminate()
+        sys.exit(f"host9p did not start: {line!r}")
+    print(line, flush=True)
+    return proc, int(line.rsplit(":", 1)[1]), logfile
 
 
 def qemu_command(kernel: Path, mount: bool) -> list[str]:
@@ -107,17 +126,7 @@ def main() -> None:
     server = None
     port = args.port
     if not args.no_mount:
-        serverlog = open(ROOT / "build/arm64-dis/host9p.log", "w")
-        server = subprocess.Popen(
-            [sys.executable, str(ROOT / "util/arm64/host9p.py"),
-             "--root", str(tree), "--port", str(port), "--verbose"],
-            stdout=subprocess.PIPE, stderr=serverlog, text=True)
-        line = server.stdout.readline().strip()
-        if "serving" not in line:
-            server.terminate()
-            sys.exit(f"host9p did not start: {line!r}")
-        port = int(line.rsplit(":", 1)[1])
-        print(line, flush=True)
+        server, port, serverlog = start_host9p(tree, port)
     command = qemu_command(args.kernel, not args.no_mount)
     args.log.parent.mkdir(parents=True, exist_ok=True)
     log = open(args.log, "w")

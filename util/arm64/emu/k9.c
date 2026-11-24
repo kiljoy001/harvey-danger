@@ -12,12 +12,16 @@
 
 extern	void	k9_libcfree(void*);
 
+int k9trace;
+
 int
 kopen(char *s, int mode)
 {
 	int fd;
 
 	fd = open(s, mode);
+	if(k9trace)
+		fprint(2, "K9 open %s %d -> %d\n", s, mode, fd);
 	return fd < 0 ? -1 : fd;
 }
 
@@ -27,6 +31,8 @@ kread(int fd, void *buf, long n)
 	long r;
 
 	r = read(fd, buf, n);
+	if(k9trace)
+		fprint(2, "K9 read %d %ld -> %ld\n", fd, n, r);
 	return r < 0 ? -1 : r;
 }
 
@@ -36,6 +42,8 @@ kwrite(int fd, void *buf, long n)
 	long r;
 
 	r = write(fd, buf, n);
+	if(k9trace)
+		fprint(2, "K9 write %d %ld -> %ld\n", fd, n, r);
 	return r < 0 ? -1 : r;
 }
 
@@ -66,7 +74,12 @@ kseek(int fd, vlong off, int start)
 int
 kclose(int fd)
 {
-	return close(fd);
+	int r;
+
+	if(k9trace)
+		fprint(2, "K9 close %d\n", fd);
+	r = close(fd);
+	return r;
 }
 
 int
@@ -223,7 +236,12 @@ kdirread(int fd, Dir **d)
 int
 kpipe(int *fd)
 {
-	return pipe(fd);
+	int r;
+
+	r = pipe(fd);
+	if(k9trace)
+		fprint(2, "K9 pipe -> %d %d %d\n", r, fd[0], fd[1]);
+	return r;
 }
 
 int

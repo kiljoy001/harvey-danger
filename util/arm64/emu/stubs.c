@@ -94,20 +94,86 @@ oslopri(void)
  * Emu's threads are Harvey processes that share memory (rfork RFMEM):
  * the kernel gives each one a private copy of the stack at the same
  * address, so up (which lives in a stack variable, see disvm.c) is per
- * thread.  osblock/osready are Plan 9 rendezvous on the Proc pointer,
- * which all of them share because no rfork asks for a new group.
+ * thread.
+ *
+ * A blocked VM thread waits on a user-level semaphore of its own
+ * (semacquire/semrelease, which work between RFMEM processes) rather
+ * than on a rendezvous.  A rendezvous can only pair two callers of the
+ * same tag, so it cannot broadcast: when the last Dis prog exits,
+ * cleanexit must wake *every* thread, including one that is waiting to
+ * be handed the interpreter, or the process rc forked would stay alive
+ * and the prompt would never come back.  That is the difference between
+ * one spawned relay (which happened to finish on the leader's thread,
+ * as test23 does) and several (test24).
  */
+enum {
+	Maxvmt = 64,
+};
+
+typedef struct Vmt Vmt;
+struct Vmt {
+	Proc	*p;
+	i32	sem;
+};
+
+static Vmt	vmtab[Maxvmt];
+static Lock	vmtlk;
+static int	vmexiting;
+
+static void	threadexit(void);
+
+static Vmt*
+vmtlookup(Proc *p)
+{
+	Vmt *t, *avail;
+	int i;
+
+	lock(&vmtlk);
+	avail = nil;
+	for(i = 0; i < Maxvmt; i++){
+		t = &vmtab[i];
+		if(t->p == p){
+			unlock(&vmtlk);
+			return t;
+		}
+		if(avail == nil && t->p == nil)
+			avail = t;
+	}
+	if(avail == nil){
+		unlock(&vmtlk);
+		panic("disvm: more than %d VM threads", Maxvmt);
+	}
+	avail->p = p;
+	unlock(&vmtlk);
+	return avail;
+}
+
 void
 osblock(void)
 {
-	rendezvous(up, nil);
+	Vmt *t;
+
+	t = vmtlookup(up);
+	semacquire(&t->sem, 1);
+	if(vmexiting)
+		threadexit();
 }
 
 void
 osready(Proc *p)
 {
-	if(p != nil)
-		rendezvous(p, nil);
+	Vmt *t;
+
+	if(p == nil)
+		return;
+	t = vmtlookup(p);
+	semrelease(&t->sem, 1);
+}
+
+static void
+threadexit(void)
+{
+	pexit(nil, 0);
 }
 
 void
@@ -195,8 +261,25 @@ pexit(char *msg, int freep)
 void
 cleanexit(int x)
 {
+	Vmt *t;
+	int i;
+
 	USED(x);
-	exits(nil);
+	/*
+	 * The VM has no progs left.  Wake every thread so each leaves
+	 * through threadexit(): a kproc thread leaving ends only that
+	 * Harvey process, but the process rc forked is one of them, and
+	 * its exit is what brings the prompt back.
+	 */
+	lock(&vmtlk);
+	vmexiting = 1;
+	unlock(&vmtlk);
+	for(i = 0; i < Maxvmt; i++){
+		t = &vmtab[i];
+		if(t->p != nil)
+			semrelease(&t->sem, 1);
+	}
+	threadexit();
 }
 
 void

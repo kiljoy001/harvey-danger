@@ -193,7 +193,7 @@ index 8808ed5..5a90d65 100644
  	if(m->compiled)
  		R.PC = (Inst*)((ulong)m->prog+newpc);
 diff --git a/emu/port/inferno.c b/emu/port/inferno.c
-index eddacd2..8becf9e 100644
+index eddacd2..c5c99bc 100644
 --- a/emu/port/inferno.c
 +++ b/emu/port/inferno.c
 @@ -148,8 +148,8 @@ void
@@ -238,11 +238,73 @@ index eddacd2..8becf9e 100644
  	*f->ret = 0;
  }
  
+@@ -686,6 +696,27 @@ Sys_sleep(void *fp)
+ 	acquire();
+ }
+ 
++/*
++ * Copy n bytes to fd, as many writes as it takes.  A 9P mount caps a
++ * write at its iounit and a pipe at its queue size, so a write of the
++ * whole stream buffer can come back short; the bytes written so far are
++ * still in the buffer and must go out, not be dropped.
++ */
++static int
++kfullwrite(int fd, uchar *buf, int n)
++{
++	int k, m;
++
++	m = 0;
++	while(m < n) {
++		k = kwrite(fd, buf+m, n-m);
++		if(k <= 0)
++			break;
++		m += k;
++	}
++	return m;
++}
++
+ void
+ Sys_stream(void *fp)
+ {
+@@ -693,7 +724,7 @@ Sys_stream(void *fp)
+ 	uchar *buf;
+ 	int src, dst;
+ 	F_Sys_stream *f;
+-	int nbytes, t, n;
++	int nbytes, t, n, k;
+ 
+ 	f = fp;
+ 	buf = malloc(f->bufsiz);
+@@ -717,19 +748,18 @@ Sys_stream(void *fp)
+ 			break;
+ 		t += n;
+ 		if(t >= f->bufsiz) {
+-			if(kwrite(dst, buf, t) != t) {
++			k = kfullwrite(dst, buf, t);
++			nbytes += k;
++			if(k != t) {
+ 				t = 0;
+ 				break;
+ 			}
+ 
+-			nbytes += t;
+ 			t = 0;
+ 		}
+ 	}
+-	if(t != 0) {
+-		kwrite(dst, buf, t);
+-		nbytes += t;
+-	}
++	if(t != 0)
++		nbytes += kfullwrite(dst, buf, t);
+ 	acquire();
+ 	free(buf);
+ 	*f->ret = nbytes;
 diff --git a/include/interp.h b/include/interp.h
-index 5bfd4e7..cb58b0b 100644
+index 5bfd4e7..56b5b92 100644
 --- a/include/interp.h
 +++ b/include/interp.h
-@@ -7,6 +7,36 @@ typedef double		REAL;		/* 64 double IEEE754 */
+@@ -7,6 +7,58 @@ typedef double		REAL;		/* 64 double IEEE754 */
  typedef short		SHORT;		/* 16 bits */
  typedef float		SREAL;		/* 32 float IEEE754 */
  
@@ -266,20 +328,42 @@ index 5bfd4e7..cb58b0b 100644
 + */
 +extern uchar *refbase;
 +#define Refnil	((Ref32)~0)
-+#define R2P(r)	((void*)(unsigned long)( \
-+		(r) == Refnil ? ~0UL : \
-+		(r) == 0 ? 0UL : \
-+		(unsigned long)(refbase + (r))))
-+#define P2R(p)	((Ref32)( \
-+		(unsigned long)(p) == ~0UL || (p) == nil ? \
-+		Refnil : (Ref32)((uchar*)(p) - refbase)))
++
++/*
++ * These must evaluate their argument exactly once.  A conversion of a
++ * freshly allocated object, P2R(mkfd(fd)) or P2R(slicer(...)), used to
++ * evaluate it three times: it allocated three objects, stored one and
++ * leaked two.  For a Sys->FD the finaliser closes the descriptor, so
++ * the two leaked objects later closed a descriptor number that had been
++ * reused by a live file -- a pipe or socket that died at the next GC.
++ */
++static inline void*
++r2p(Ref32 r)
++{
++	if(r == Refnil)
++		return (void*)~0UL;
++	if(r == 0)
++		return nil;
++	return (void*)(refbase + r);
++}
++
++static inline Ref32
++p2r(void *p)
++{
++	if((unsigned long)p == ~0UL || p == nil)
++		return Refnil;
++	return (Ref32)((uchar*)p - refbase);
++}
++
++#define R2P(r)	r2p(r)
++#define P2R(p)	p2r(p)
 +/* nil in a slot may be 0 or Refnil; the runtime spells it H */
 +#define REFP(r)	((void*)((r) == 0 || (r) == Refnil ? (void*)H : R2P(r)))
 +
  enum ProgState
  {
  	Palt,				/* blocked in alt instruction */
-@@ -78,10 +108,10 @@ struct ILock
+@@ -78,10 +130,10 @@ struct ILock
  
  struct Frame
  {
@@ -294,7 +378,7 @@ index 5bfd4e7..cb58b0b 100644
  };
  
  union Stkext
-@@ -244,6 +274,7 @@ struct Prog
+@@ -244,6 +296,7 @@ struct Prog
  	Prog*		link;		/* Run queue */
  	Channel*		chan;	/* Channel pointer */
  	void*		ptr;		/* Channel data pointer */
@@ -302,7 +386,7 @@ index 5bfd4e7..cb58b0b 100644
  	enum ProgState	state;		/* Scheduler state */
  	char*		kill;		/* Set if prog should error */
  	char*		killstr;	/* kill string buffer when needed */
-@@ -351,6 +382,13 @@ struct Handler
+@@ -351,6 +404,13 @@ struct Handler
  #define H2D(t, x)	((t)(((uchar*)(x))+sizeof(Heap)))
  #define D2H(x)		((Heap*)(((uchar*)(x))-sizeof(Heap)))
  #define H		((void*)(-1))
@@ -316,7 +400,7 @@ index 5bfd4e7..cb58b0b 100644
  #define SEXTYPE(f)	((Stkext*)((uchar*)(f)-OA(Stkext, reg.tos.fu)))
  #define Setmark(h)	if((h)->color!=mutator) { (h)->color = propagator; nprop=1; }
  #define gclock()	gchalt++
-@@ -474,7 +512,7 @@ extern	void		newdyndata(Modlink*);
+@@ -474,7 +534,7 @@ extern	void		newdyndata(Modlink*);
  extern	void	newgrp(Prog*);
  extern	void		newmp(void*, void*, Type*);
  extern	Prog*		newprog(Prog*, Modlink*);
@@ -325,7 +409,7 @@ index 5bfd4e7..cb58b0b 100644
  extern	Heap*		nheap(int);
  extern	void		noptrs(Type*, void*);
  extern	int		nprog(void);
-@@ -502,7 +540,7 @@ extern	void	setdbreg(uchar*);
+@@ -502,7 +562,7 @@ extern	void	setdbreg(uchar*);
  extern	uchar*	setdbloc(uchar*);
  extern	void		seterror(char*, ...);
  extern	void		sethints(String*, int);
@@ -497,10 +581,18 @@ index d816994..3267169 100644
  D00(void)
  {
 diff --git a/libinterp/gc.c b/libinterp/gc.c
-index fd748af..fbd367c 100644
+index fd748af..42a446b 100644
 --- a/libinterp/gc.c
 +++ b/libinterp/gc.c
-@@ -108,22 +108,22 @@ markheap(Type *t, void *vw)
+@@ -101,6 +101,7 @@ noptrs(Type *t, void *vw)
+ 
+ static int markdepth;
+ 
++
+ /* code simpler with a depth search compared to a width search*/
+ void
+ markheap(Type *t, void *vw)
+@@ -108,22 +109,22 @@ markheap(Type *t, void *vw)
  	Heap *h;
  	uchar *p;
  	int i, c, m;
@@ -527,7 +619,7 @@ index fd748af..fbd367c 100644
  					Setmark(h);
  					if(h->color == propagator && --visit >= 0 && markdepth < 64){
  						gce--;
-@@ -140,6 +140,46 @@ markheap(Type *t, void *vw)
+@@ -140,6 +141,46 @@ markheap(Type *t, void *vw)
  	markdepth--;
  }
  
@@ -574,7 +666,7 @@ index fd748af..fbd367c 100644
  /*
   * This routine should be modified to be incremental, but how?
   */
-@@ -228,12 +268,12 @@ rootset(Prog *root)
+@@ -228,12 +269,12 @@ rootset(Prog *root)
  			fp = sx->reg.tos.fu;
  			while(fp != sp) {
  				f = (Frame*)fp;

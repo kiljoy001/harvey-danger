@@ -17,6 +17,9 @@
 /* from the linker script: the image base, which refs are offsets from */
 extern	char	disvmbase[];
 
+/* K9TRACE=1 makes the k* wrappers log every host read and write */
+extern	int	k9trace;
+
 /* emu globals that its runtime expects (usually defined in emu/port/main.c) */
 Procs	procs;
 char	*eve;
@@ -68,6 +71,8 @@ main(int argc, char **argv)
 	}
 
 	Xup = &upstore;
+
+	k9trace = getenv("K9TRACE") != nil;
 
 	/*
 	 * Refs are offsets from the image base (see interp.h), so the

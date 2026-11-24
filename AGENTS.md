@@ -96,14 +96,21 @@ true when written: check the code and `git log` before relying on them.
   in the shim wrap Harvey's libc.
 - The VM thread works: `release()`/`acquire()` hand the interpreter to
   another thread, `kproc` is `rfork(RFPROC|RFMEM|RFNOWAIT)` (an RFMEM
-  child gets a private stack copy, so `up` lives in a stack variable),
-  and `osblock`/`osready` are rendezvous on the Proc pointer.  test23
-  proves it: a spawned relay streams a socket into a pipe while the
-  parent blocks in `read`.  A program whose every prog is blocked now
-  hangs instead of reporting a deadlock.
-- Known gaps: `stream`/`listen` under load, and virtio-9p for /dis
-  (QEMU only speaks 9P2000.L/.u, so the mount needs `host9p.py` over
-  TCP for now).
+  child gets a private stack copy, so `up` lives in a stack variable).
+  A blocked thread waits on its own semaphore (`semacquire`/`semrelease`
+  between RFMEM processes), not a rendezvous, because `cleanexit` has to
+  wake every thread: only the process rc forked can bring the prompt
+  back.  test23 (one relay) and test24 (four connections at once) prove
+  it.
+- `Sys->stream` writes the whole buffer even when the destination takes
+  a short write (test25: 512K through a 512K pipe buffer, pattern
+  checked).  test26: a pipe a Dis reference still holds survives an idle
+  GC.  That last one caught `P2R()`/`R2P()` evaluating their argument
+  three times - `P2R(mkfd(fd))` leaked two FD objects per pipe end, and
+  the collector's finaliser then closed descriptors reused by live
+  files.  They are `static inline` in `include/interp.h` now.
+- Known gaps: virtio-9p for /dis (QEMU only speaks 9P2000.L/.u, so the
+  mount needs `host9p.py` over TCP for now).
 
 ### Bengal phone bring-up
 

@@ -94,10 +94,11 @@ blocks):
   works:      print, open, read, write, seek, stat, fstat, dirread,
               iounit, dup, pread, readn, tokenize, byte2char, char2byte,
               utfbytes, millisec, sleep, werrstr, chdir, pctl, pipe,
-              fildes
+              fildes, dial, announce, listen, stream
   error, no crash: fversion, fd2path, create, remove, wstat, fwstat,
-              mount, unmount, fauth, announce, dial, export, file2chan
-  untested:   stream, listen
+              mount, unmount, fauth, export, file2chan
+  (the list above predates the network and thread tests; test17 and
+  test19-26 cover travel through real commands and load)
 
 pipe was writing host Sys_FD* pointers into an array whose canonic
 elements are Ref32; it now branches on the array's element size.
@@ -192,17 +193,43 @@ are real, so a prog waiting in a host read hands the interpreter to
 another thread.  The shim implements kproc with
 rfork(RFPROC|RFMEM|RFNOWAIT) - Harvey gives an RFMEM child a private
 copy of the stack at the same address, which is also why up lives in a
-stack variable in disvm.c - and osblock/osready are Plan 9 rendezvous
-on the Proc pointer.  Sys->read, write, sleep, dial and listen can all
-block without stopping the other progs.
+stack variable in disvm.c.  Sys->read, write, sleep, dial and listen can
+all block without stopping the other progs.
 
-test23 is the proof: it spawns a relay that streams a socket into a
-pipe with Sys->stream while the parent blocks in read on the pipe, and
-the parent gets the 12 bytes (test21 keeps the no-thread variant that
-streams to a file).  When every prog is blocked and no thread is in a
-system call, vmachine sleeps with nothing to wake it, so a deadlocked
-program hangs; it is no longer reported as a deadlock.
+A blocked thread waits on a semaphore of its own (semacquire/semrelease,
+which work between RFMEM processes), not on a rendezvous: a rendezvous
+pairs exactly two callers of one tag, so it cannot broadcast.  When the
+last prog exits, cleanexit has to wake *every* VM thread so that each
+leaves; the process rc forked is one of them and only its exit brings
+the prompt back.  With a rendezvous, a program whose last prog finished
+on a helper thread stayed alive for ever: test24 (four connections, four
+relays) hung until this was fixed, while test23 (one relay that happened
+to finish on the leader's thread) passed.
 
-Still to do: stream/listen under load, and a virtio-9p client (QEMU's
-9P server only speaks 9P2000.L/.u, so /dis is served over TCP by
-host9p.py).
+test23 is the simple proof: it spawns a relay that streams a socket into
+a pipe with Sys->stream while the parent blocks in read on the pipe.
+test24 is the load proof: four peers connect at once, each accepted
+connection gets its own spawned relay and its own file, and the sum of
+the stream returns and the file sizes must both be 4*32K.  test25
+streams 512K through a pipe with a 512K buffer, so the destination takes
+several writes, and checks every byte of the peer's pattern - a lost
+tail is exactly what Sys->stream used to do (it treated a short write as
+an error and threw the buffer away).  test26 is the GC proof: a pipe
+that a Dis reference still holds must survive an idle garbage
+collection.
+
+That last one found a bug in the reference conversion.  P2R()/R2P() were
+macros that evaluated their argument three times, so P2R(mkfd(fd)) in
+Sys->pipe created three FD objects, stored one and leaked two.  An FD
+object closes its descriptor in its finaliser, so the collector later
+closed descriptor numbers that had since been reused by live files: a
+pipe or socket died at the next idle GC (and P2R(slicer(...)) in runt.c
+and P2R(arraycpy(...)) in heap.c leaked strings and arrays the same
+way).  They are now static inline functions that evaluate once.
+
+When every prog is blocked and no thread is in a system call, vmachine
+sleeps with nothing to wake it, so a deadlocked program hangs; it is no
+longer reported as a deadlock.
+
+Still to do: is 9P over virtio (QEMU's server speaks 9P2000.u/.L only,
+while devmnt speaks 9P2000 - see the section above on /dis).
