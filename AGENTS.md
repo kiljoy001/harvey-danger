@@ -72,10 +72,22 @@ true when written: check the code and `git log` before relying on them.
     0xf5000000 window is mapped the registers work but the AON timer's
     counter (`val`) does not advance - the 32 kHz count clock is off.
   The register bus and CTL/LOAD programming are correct
-  (ctl=0xc0, load=0x147, val frozen), so the next step is enabling the
-  AON timer clock (PMIC/ADI 32 kHz or the SC8830 clock controller), or
-  another always-on counter.  The IRQ return path itself is fine: it
-  was never reached with a real tick.  Link at `0x80008000` and wrap with
+  (ctl=0xc0, load=0x147, val frozen).  What the source and the stock
+  DTB established (see `ports/goyave/docs/timers.md`):
+  - the DTB's first timer register (0xf5204000) is the SYSCNT system
+    counter (count +0x04, ctl +0x08, shadow +0x0c), not a timer; the
+    vendor times boot and wakeups in milliseconds with it;
+  - AON timer 0 (0xf51f4000) is the per-CPU clockevent, timer 1
+    (+0x20, TIMER_NEW bit 8) the clocksource; APTIMER0 (0xf5202000)
+    the broadcast timer;
+  - the APB enable bits are GREG EB0/EB1 (0xf5250000, set alias
+    +0x1000) bits 11/10/12 and 9/10, confirmed sticking;
+  - even the SYSCNT is frozen, so the common cause is a clock the
+    OS is expected to turn on: the 32 kHz / ANA RTC (ADI), or the
+    clock-tree init (clk-sc.c) that only Linux runs.
+  The IRQ return path itself is fine: it was never reached with a
+  real tick.  Next: the ADI controller + ANA RTC 32k enable, or a
+  PMCCNTR software clock as the unblocking fallback.  Link at `0x80008000` and wrap with
   `util/arm/mkbootimg.py`: the stock boot image's `kernel_addr` is
   `0x8000` from the RAM base and Heimdall takes the result as `KERNEL`.
   Addresses and the boot-image offsets are in

@@ -103,46 +103,135 @@ enum {
 	AonEnable	= 1 << 7,
 	AonIntEn	= 1 << 0,
 	AonIntClr	= 1 << 3,
-	AonHz		= 32768,
+	AonHz		= 26000000,	/* ext_26m, the source we select below */
 };
 
 #define TMR(r)	(*(volatile u32*)(AonTmrBase + (r)))
 
+/*
+ * The AON APB clock enables.  The vendor's sci_enable_timer_early()
+ * sets these before touching the timers:
+ *
+ *   sci_glb_set(REG_AON_APB_APB_EB0,
+ *               BIT_AON_TMR_EB | BIT_AP_SYST_EB | BIT_AP_TMR0_EB);
+ *   sci_glb_set(REG_AON_APB_APB_EB1, BIT_AP_TMR2_EB | BIT_AP_TMR1_EB);
+ *
+ * REG_AON_APB_APB_EB0 is 0xf5250000+0x0000, EB1 +0x0004, and the GREG
+ * set alias is +0x1000.  Without them the timer registers read and
+ * write but the counters never advance - the exact symptom on the
+ * tablet.
+ */
+enum {
+	AonApb		= 0xf5250000,
+	AonClk		= 0xf5242000,	/* REG_AON_CLK_BASE */
+	AonApbCfg	= 0x28,		/* REG_AON_CLK_AON_APB_CFG */
+	GlbSet		= 0x1000,
+	Eb0		= 0x00,
+	Eb1		= 0x04,
+	BitAonTmr	= 1 << 11,
+	BitApSyst	= 1 << 10,
+	BitApTmr0	= 1 << 12,
+	BitApTmr1	= 1 << 9,
+	BitApTmr2	= 1 << 10,
+};
+
+/*
+ * The SYSCNT system counter is the only counter on this board that runs
+ * without the clock-tree setup we cannot reproduce: the bootloader and
+ * the vendor kernel both time in milliseconds with it
+ * (SPRD_SYSCNT_BASE = 0xf5204000; +0x00 compare, +0x04 count,
+ * +0x08 control, +0x0c shadow).  pm_debug_set_wakeup_timer() programs
+ * it as: compare = get_sys_cnt() + N; control = 1, and its isr writes
+ * 8 to control to acknowledge.
+ */
+enum {
+	Syscnt		= 0xf5204000,
+	Syscmp		= 0x00,
+	Syscount	= 0x04,
+	Sysctl		= 0x08,
+	Sysack		= 8,
+	Sysevery	= 10,		/* ms per tick, 100 Hz */
+};
+
+#define SYS(r)	(*(volatile u32*)(Syscnt + (r)))
+
+static void
+syscnt_arm(void)
+{
+	SYS(Syscmp) = SYS(Syscount) + Sysevery;
+	SYS(Sysctl) = 1;
+}
+
 void
 arm32timerinit(void)
 {
-	timerfreq = AonHz;
-	probeinterval = AonHz / HZ;
+	timerfreq = 1000;		/* the counter is milliseconds */
+	probeinterval = Sysevery;
 	lastus = 1000000 / HZ;
-	TMR(AonInt) = AonIntEn | AonIntClr;
-	TMR(AonLoad) = probeinterval;
-	TMR(AonCtl) = AonPeriod | AonEnable;
+
+	*(volatile u32*)(AonApb + GlbSet + Eb0) =
+		BitAonTmr | BitApSyst | BitApTmr0;
+	*(volatile u32*)(AonApb + GlbSet + Eb1) = BitApTmr1 | BitApTmr2;
+	microdelay(20);
+	syscnt_arm();
 }
 
 void
 arm32timerprobe(void)
 {
-	lastus = 1000000 / HZ;		/* periodic: no reprogramming */
+	lastus = 1000000 / HZ;
+	syscnt_arm();
+}
+
+void
+arm32timerack(void)
+{
+	SYS(Sysctl) = Sysack;		/* write-1-to-clear, per sys_cnt_isr */
+	syscnt_arm();
 }
 
 /* Read the timer back so a silent (unclocked) block is visible. */
 void
 arm32timerdiag(void)
 {
-	u32 v1, v2;
+	u32 v1, v2, s1, s2;
+
+	/* The SYSCNT (0xf5204000) is the millisecond counter the
+	 * bootloader and the vendor kernel use; it should advance. */
+	s1 = SYS(Syscount);
+	microdelay(2000);
+	s2 = SYS(Syscount);
+	printk("syscnt %s %u->%u ctl %ux\n",
+		s1 != s2 ? "COUNTS" : "FROZEN", s1, s2, SYS(Sysctl));
+
+	/* The vendor's clocksource is AON timer 1 (+0x20) in TIMER_NEW
+	 * (CTL bit 8) mode, read through CNT_RD (+0x10 of that timer):
+	 *
+	 *   ctl = DISABLE|NEW|PERIOD; load = ULONG_MAX;
+	 *   ctl = NEW|PERIOD; ctl = ENABLE|NEW|PERIOD;
+	 *   read ~CNT_RD
+	 */
+	{
+		volatile u32 *t1 = (volatile u32*)(AonTmrBase + 0x20);
+		t1[0x08/4] = 0x40 | 0x100;	/* disable|new|period */
+		t1[0x00/4] = 0xffffffff;
+		t1[0x08/4] = 0x40 | 0x100;
+		t1[0x08/4] = 0x40 | 0x100 | 0x80;
+	}
+	microdelay(2000);
+	v1 = *(volatile u32*)(AonTmrBase + 0x20 + 0x10);
+	microdelay(2000);
+	v2 = *(volatile u32*)(AonTmrBase + 0x20 + 0x10);
+	printk("aon t1 %s cnt %ux->%ux (~%ux)\n",
+		v1 != v2 ? "COUNTS" : "FROZEN", v1, v2, ~v1);
 
 	v1 = TMR(0x10);
 	microdelay(2000);
 	v2 = TMR(0x10);
-	printk("timer ctl %ux load %ux val %ux cnt %ux->%ux int %ux pend %ux\n",
-		TMR(AonCtl), TMR(AonLoad), TMR(0x04), v1, v2, TMR(AonInt),
-		gicd(0x200 + (Timerirq / 32) * 4));
-}
-
-void
-arm32timerack(void)
-{
-	TMR(AonInt) = TMR(AonInt) | AonIntClr;
+	printk("timer %s eb0 %ux eb1 %ux ctl %ux load %ux val %ux cnt %ux->%ux int %ux\n",
+		v1 != v2 ? "COUNTS" : "FROZEN",
+		*(volatile u32*)(AonApb + Eb0), *(volatile u32*)(AonApb + Eb1),
+		TMR(AonCtl), TMR(AonLoad), TMR(0x04), v1, v2, TMR(AonInt));
 }
 
 u32
@@ -166,20 +255,19 @@ arm32timerirq(void)
 void
 timerset(u64 when)
 {
-	u64 hz, now, delta, ticks;
+	u64 hz, now, delta, ms;
 
 	now = fastticks(&hz);
 	if(when <= now)
-		delta = 1;
+		delta = 1000;
 	else
 		delta = when - now;
-	ticks = (delta * AonHz + 999999) / 1000000;
-	if(ticks == 0)
-		ticks = 1;
+	ms = (delta + 999) / 1000;
+	if(ms == 0)
+		ms = 1;
 	lastus = (u32)delta;
-	TMR(AonInt) = AonIntEn | AonIntClr;
-	TMR(AonLoad) = (u32)ticks;
-	TMR(AonCtl) = AonEnable;	/* one-shot for the port clock */
+	SYS(Syscmp) = SYS(Syscount) + (u32)ms;
+	SYS(Sysctl) = 1;
 }
 
 #else /* !BOARD_GOYAVE */
