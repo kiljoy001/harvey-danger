@@ -94,11 +94,16 @@ true when written: check the code and `git log` before relying on them.
 - Sys->dial, announce, listen and stream work (test21/test22, run by
   `util/arm64/test_disnet.py` with a host peer); kdial/kannounce/klisten
   in the shim wrap Harvey's libc.
-- Known gaps: a real VM thread -- a builtin that blocks in a host read
-  (or Sys->sleep) freezes every other prog, so a prog cannot run a
-  spawned relay while it waits, and all-blocked is reported as a
-  deadlock; and virtio-9p for /dis (QEMU only speaks 9P2000.L/.u, so
-  the mount needs `host9p.py` over TCP for now).
+- The VM thread works: `release()`/`acquire()` hand the interpreter to
+  another thread, `kproc` is `rfork(RFPROC|RFMEM|RFNOWAIT)` (an RFMEM
+  child gets a private stack copy, so `up` lives in a stack variable),
+  and `osblock`/`osready` are rendezvous on the Proc pointer.  test23
+  proves it: a spawned relay streams a socket into a pipe while the
+  parent blocks in `read`.  A program whose every prog is blocked now
+  hangs instead of reporting a deadlock.
+- Known gaps: `stream`/`listen` under load, and virtio-9p for /dis
+  (QEMU only speaks 9P2000.L/.u, so the mount needs `host9p.py` over
+  TCP for now).
 
 ### Bengal phone bring-up
 

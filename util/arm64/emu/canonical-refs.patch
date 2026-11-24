@@ -57,7 +57,7 @@ index e845a93..0652421 100644
  
  void
 diff --git a/emu/port/dis.c b/emu/port/dis.c
-index 8c474ff..c6ef530 100644
+index 8c474ff..c692f58 100644
 --- a/emu/port/dis.c
 +++ b/emu/port/dis.c
 @@ -135,6 +135,7 @@ newprog(Prog *p, Modlink *m)
@@ -87,45 +87,6 @@ index 8c474ff..c6ef530 100644
  	initmem(m->entryt, p->R.FP);
  
  	return p;
-@@ -803,6 +805,12 @@ acquire(void)
- 	int empty;
- 	Prog *p;
- 
-+	/*
-+	 * Single-threaded host (disvm): the Sys builtin runs on the same
-+	 * thread as the interpreter, so there is no VM thread to wait for.
-+	 */
-+	return;
-+
- 	lock(&isched.l);
- 	if(isched.idle) {
- 		isched.idle = 0;
-@@ -849,6 +857,9 @@ release(void)
- 	Proc *p, **pq;
- 	int f;
- 
-+	/* Single-threaded host (disvm): see acquire(). */
-+	return;
-+
- 	if(up->type == Interp)
- 		up->iprog = isave();
- 	else
-@@ -1039,6 +1050,15 @@ vmachine(void *a)
- 	for(;;) {
- 		if(tready(nil) == 0) {
- 			execatidle();
-+			if(tready(nil) == 0) {
-+				/*
-+				 * Single-threaded host (see acquire()): no
-+				 * other thread can wake a blocked prog, so
-+				 * every prog is deadlocked.
-+				 */
-+				print("disvm: deadlock: every prog is blocked\n");
-+				cleanexit(1);
-+			}
- 			strcpy(up->text, "idle");
- 			Sleep(&isched.irend, tready, 0);
- 			strcpy(up->text, "dis");
 diff --git a/emu/port/exception.c b/emu/port/exception.c
 index 8808ed5..5a90d65 100644
 --- a/emu/port/exception.c
@@ -629,7 +590,7 @@ index fd748af..fbd367c 100644
  					h = D2H(ml);
  					Setmark(h);
 diff --git a/libinterp/heap.c b/libinterp/heap.c
-index 908a8ef..37e5498 100644
+index 908a8ef..73f9689 100644
 --- a/libinterp/heap.c
 +++ b/libinterp/heap.c
 @@ -12,8 +12,8 @@ void	freechan(Heap*, int);
@@ -745,7 +706,7 @@ index 908a8ef..37e5498 100644
 -			if(BIT(c, 5)) w[2] = H;
 -			if(BIT(c, 6)) w[1] = H;
 -			if(BIT(c, 7)) w[0] = H;
-+ 			if(BIT(c, 0)) w[7] = Refnil;
++			if(BIT(c, 0)) w[7] = Refnil;
 +			if(BIT(c, 1)) w[6] = Refnil;
 +			if(BIT(c, 2)) w[5] = Refnil;
 +			if(BIT(c, 3)) w[4] = Refnil;

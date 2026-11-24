@@ -158,7 +158,10 @@ def main() -> None:
         if args.mode == "dial":
             if b"ping" not in results.get("ping", b""):
                 raise RuntimeError("peer did not receive the guest's write")
-            if "t21 stream 12" not in module or \
+            if args.prog.endswith("test23.dis"):
+                if "t23 pipe 12 stream-data" not in module:
+                    raise RuntimeError("streamed bytes missing")
+            elif "t21 stream 12" not in module or \
                     "t21 file 12 stream-data" not in module:
                 raise RuntimeError("streamed bytes missing")
         else:

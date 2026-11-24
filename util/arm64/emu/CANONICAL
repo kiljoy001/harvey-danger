@@ -187,11 +187,22 @@ tcp!*!6666, listens, reads a line on the new connection's data file and
 replies.  util/arm64/test_disnet.py runs both with a host peer over
 QEMU's user network (hostfwd names the guest's static 192.168.2.248).
 
-The single-threaded VM is now the limiting factor for this kind of
-code: a builtin that blocks in a host read freezes every other prog, so
-a Dis program cannot spawn a relay and then block on a pipe while it
-runs (test21 streams to a file instead).  Sys->sleep has the same
-problem.  Real release()/acquire() with a VM thread is the fix.
+Blocking builtins no longer freeze the VM: emu's release()/acquire()
+are real, so a prog waiting in a host read hands the interpreter to
+another thread.  The shim implements kproc with
+rfork(RFPROC|RFMEM|RFNOWAIT) - Harvey gives an RFMEM child a private
+copy of the stack at the same address, which is also why up lives in a
+stack variable in disvm.c - and osblock/osready are Plan 9 rendezvous
+on the Proc pointer.  Sys->read, write, sleep, dial and listen can all
+block without stopping the other progs.
 
-Still to do: that VM thread.  A prog that blocks with every other prog
-blocked is reported as a deadlock today.
+test23 is the proof: it spawns a relay that streams a socket into a
+pipe with Sys->stream while the parent blocks in read on the pipe, and
+the parent gets the 12 bytes (test21 keeps the no-thread variant that
+streams to a file).  When every prog is blocked and no thread is in a
+system call, vmachine sleeps with nothing to wake it, so a deadlocked
+program hangs; it is no longer reported as a deadlock.
+
+Still to do: stream/listen under load, and a virtio-9p client (QEMU's
+9P server only speaks 9P2000.L/.u, so /dis is served over TCP by
+host9p.py).
