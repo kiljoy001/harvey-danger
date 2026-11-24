@@ -31,6 +31,8 @@ struct Fs
 
 extern void	k9_libcfree(void*);	/* libc's free */
 
+static void	fsremove(Chan*);	/* ORCLOSE: close removes the file */
+
 static char Errmsg[ERRMAX];
 
 /* turn Harvey's %r into an Inferno error */
@@ -235,7 +237,6 @@ fsclose(Chan *c)
 	 */
 	if((c->flag & CRCLOSE) != 0 && !waserror()){
 		fsremove(c);
-		fprint(2, "fsclose: removed\n");
 		poperror();
 	}
 	fsfree(c);
