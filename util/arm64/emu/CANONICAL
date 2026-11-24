@@ -163,11 +163,15 @@ module").  There are two answers in the tree:
     their stock /dis/lib libraries (ls of /dis, a line of echo, cat and
     wc of /boot/rcmain).
 
-    The wire is 9P2000 - Inferno calls the same protocol Styx - and
-    only 9P2000.  There is no 9P2000.u and no 9P2000.L anywhere in the
-    tree, and no translator that would put one on the wire.  Those are
-    QEMU's and Linux's dialects; devmnt and this runner speak 9P2000
-    and that is the end of it.
+    The wire is the current Inferno protocol - VERSION9P "9P2000",
+    which the Inferno man pages call Styx - and only that.  The 1995
+    Styx that Inferno 3rd edition and earlier used is a different
+    protocol (styxconv/converts between them) and is out of scope: it
+    is not included and will not be.  There is no 9P2000.u and no
+    9P2000.L anywhere in the tree, and no translator that would put a
+    dialect on the wire.  Those are QEMU's and Linux's dialects;
+    devmnt and this runner speak the one protocol and that is the end
+    of it.
 
     That is why /dis does not come over QEMU's virtio-9p device.  A
     virtio-9p transport is a byte stream for 9P, and the kernel has one

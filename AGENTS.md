@@ -91,14 +91,18 @@ true when written: check the code and `git log` before relying on them.
   stat record's size field, without which readmod cannot fstat a module
   over 9P.
 
-  **The wire is 9P2000 (Inferno calls it Styx) and nothing else.**  No
-  9P2000.u, no 9P2000.L, and no translator that would put a dialect on
-  the wire.  That is why `/dis` is not mounted from QEMU's virtio-9p
-  device: its server speaks only .u and .L and answers a plain
-  Tversion with "unknown".  The kernel's `#9` (devvirtio9p.c) is a
-  pure 9P2000 transport and stays one; a non-TCP `/dis` needs a
-  byte-stream transport (virtio-serial) with a host server that speaks
-  9P2000, not a converter in the kernel.
+  **The wire is the current Inferno protocol - `VERSION9P "9P2000"`,
+  which the Inferno man pages and headers call Styx - and nothing
+  else.**  The obsolete 1995 Styx (Inferno 3rd edition and earlier, the
+  one `styxconv` converts) is out of scope: it is not included and
+  never will be.  No 9P2000.u, no 9P2000.L, and no translator that
+  would put a dialect on the wire either.  That is why `/dis` is not
+  mounted from QEMU's virtio-9p device: its server speaks only .u and
+  .L and answers a plain Tversion with "unknown".  The kernel's `#9`
+  (devvirtio9p.c) is a pure transport for the current protocol and
+  stays one; a non-TCP `/dis` needs a byte-stream transport
+  (virtio-serial) with a host server that speaks the same protocol,
+  not a converter in the kernel.
 - Sys->dial, announce, listen and stream work (test21/test22, run by
   `util/arm64/test_disnet.py` with a host peer); kdial/kannounce/klisten
   in the shim wrap Harvey's libc.
