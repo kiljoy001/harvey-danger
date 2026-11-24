@@ -463,7 +463,10 @@ kernel's file-backed private mapping then serves lld's input buffers.
 `pack.py` builds the flat tree archive the 9front boot loader unpacks
 into `#P/file` (clang's builtin headers, APEX headers, selected libc
 sources); the 9front test harness imports it after the compiler image
-and compiles real sources from it.
+and compiles real sources from it.  `apex-clang.c` is the small driver
+the harness builds as `/shr/apex-clang`; it supplies the target,
+headers, linker script and on-9front libraries, so a user runs
+`apex-clang hello.c -o hello`.
 
 lld's output is the other half.  By default it writes `<output>.tmpXXXXXX`
 and renames it into place, and its writability probe creates that temp
