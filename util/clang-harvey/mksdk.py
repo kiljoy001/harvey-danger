@@ -50,7 +50,23 @@ def copy_tree(src: Path, dst: Path, skip_suffixes=()) -> None:
         shutil.copy(p, q)
 
 
-def main(out: Path) -> None:
+def add_prebuilt(out: Path) -> None:
+    """Copy the host-built artifacts so the guest can skip the build."""
+    ob = APEX / "src/9front/out"
+    lib = out / "lib"
+    lib.mkdir(parents=True, exist_ok=True)
+    pairs = [("libap.a", "libap-local.a"),
+             ("libbuiltins.a", "libbuiltins-local.a"),
+             ("libcompat.a", "libcompat.a"),
+             ("obj/plan9syscall6.o", "plan9syscall6.o"),
+             ("obj/noteentry.o", "noteentry.o"),
+             ("obj/compat-test.o", "compat-test.o")]
+    for src, dst in pairs:
+        shutil.copy(ob / src, lib / dst)
+    print("prebuilt artifacts staged under lib/")
+
+
+def main(out: Path, prebuilt: bool = False) -> None:
     shutil.rmtree(out, ignore_errors=True)
     for d in ("lib/clang/22/include", "include", "aarch64", "internal",
               "compat", "here", "ap", "rt"):
@@ -122,6 +138,9 @@ GROUP(/shr/libap-local.a
 """
     (out / "hello.ld").write_text(script)
 
+    if prebuilt:
+        add_prebuilt(out)
+
     files = sum(1 for p in out.rglob("*") if p.is_file())
     print(f"{out}: {files} files, {n} libc sources, {len(BUILTINS)} builtins")
     print("load address for the second import: 0x79f9f000 "
@@ -129,6 +148,7 @@ GROUP(/shr/libap-local.a
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit(f"usage: {sys.argv[0]} <out-dir>")
-    main(Path(sys.argv[1]))
+    args = [a for a in sys.argv[1:] if a != "--prebuilt"]
+    if len(args) != 1:
+        raise SystemExit(f"usage: {sys.argv[0]} [--prebuilt] <out-dir>")
+    main(Path(args[0]), "--prebuilt" in sys.argv[1:])
