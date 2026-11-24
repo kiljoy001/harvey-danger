@@ -459,7 +459,12 @@ assembly.
 The SDK predates APEX's kernel-mmap change, so `retarget-9front.py` also
 turns its `mmap` entry into a tail branch to `__sys_mmap`; the 9front
 kernel's file-backed private mapping then serves lld's input buffers.
-With that, lld parses its input object and reaches output creation.
-The remaining step is lld's output path: the prebuilt libc's ftruncate
-fails before issuing a wstat on the 9front `#P` output chunk (the
-compiler's own output and the native ftruncate work).
+
+lld's output is the other half.  By default it writes `<output>.tmpXXXXXX`
+and renames it into place, and its writability probe creates that temp
+file even when the real buffer would be in memory.  `#P` chunks are fixed
+objects with no create or rename, so the tool also forces
+`FileOutputBuffer::create` to its in-memory buffer for regular files;
+`commit()` then opens the destination directly.  With an explicit
+text/data linker script (9front's exec model is text/data/bss), lld links
+a `-cc1` object and the linked freestanding program runs on 9front.

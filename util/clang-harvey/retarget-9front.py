@@ -19,6 +19,13 @@ Two binary edits, both confined to one existing executable segment:
    mmap()'s arguments already match __sys_mmap(), so its entry becomes a
    tail branch to __sys_mmap and the kernel maps the file.
 
+4. Output buffers.  lld's default output is "<path>.tmpXXXXXX" renamed
+   into place, and its "can I write this?" probe creates that temp file
+   even when the real buffer would be in memory.  A #P chunk is a fixed
+   object with no create or rename, so FileOutputBuffer::create is
+   redirected to its in-memory buffer for regular files; commit() then
+   writes straight to the final path.
+
 The trampoline goes in the file gap between the text and data segments;
 the text segment is extended to cover it.  `svc` words inside .rodata are
 ignored because they are not followed by `ret`.
@@ -189,6 +196,55 @@ def patch_mmap(d, text):
     print(f"mmap {mmva:#x} -> __sys_mmap {sysva:#x}")
 
 
+TMP_MODEL = b".tmp%%%%%%%"
+OUTPUT_TBNZ = 0x37080A98  # tbnz w24, #1, in-memory path
+
+
+def patch_output_buffer(d, text):
+    """Write outputs in memory instead of via a temp file and rename.
+
+    lld probes writability by creating "<output>.tmpXXXXXX", which needs
+    create(2) and later rename(2); 9front's #P chunks are fixed objects.
+    The FileOutputBuffer::create branch that tests F_mmap is made
+    unconditional so both the probe and the real buffer are in memory and
+    the commit opens the destination directly.
+    """
+    start = text["offset"]
+    filesz = text["filesz"]
+    i = d.find(TMP_MODEL, start, start + filesz)
+    if i < 0:
+        print("warning: output temp-file model not found; skipping")
+        return
+    sva = text["vaddr"] + (i - start)
+    page, off12 = sva & ~0xFFF, sva & 0xFFF
+    ref = None
+    for o in range(start, start + filesz - 8, 4):
+        w0 = u32(d, o)
+        if (w0 & 0x9F000000) != 0x90000000:
+            continue
+        rd = w0 & 0x1F
+        imm = ((w0 >> 5) & 0x7FFFF) << 2 | ((w0 >> 29) & 3)
+        if imm & (1 << 20):
+            imm -= 1 << 21
+        pcva = text["vaddr"] + (o - start)
+        w1 = u32(d, o + 4)
+        if ((pcva & ~0xFFF) + (imm << 12) == page and
+            (w1 & 0xFFC00000) == 0x91000000 and (w1 & 0x1F) == rd and
+            ((w1 >> 5) & 0x1F) == rd and ((w1 >> 10) & 0xFFF) == off12):
+            ref = o
+            break
+    if ref is None or u32(d, ref - 0x14) != OUTPUT_TBNZ:
+        print("warning: output-buffer branch not found; skipping")
+        return
+    o = ref - 0x14
+    imm = (OUTPUT_TBNZ >> 5) & 0x3FFF
+    if imm & 0x2000:
+        imm -= 0x4000
+    tgt = o + imm * 4
+    put32(d, o, B | (((tgt - o) >> 2) & 0x03FFFFFF))
+    print(f"output buffer: {text['vaddr'] + o - start:#x} -> in-memory")
+
+
 def patch_syscalls(d, text, tramp_va, check=False):
     start = text["offset"]
     end = start + text["filesz"]
@@ -216,6 +272,7 @@ def patch(path, check=False):
     # phdrs reads the extended sizes now; use the original end for the scan
     n = patch_syscalls(d, text, tramp_va, check)
     patch_mmap(d, text)
+    patch_output_buffer(d, text)
     if not check:
         open(path, "wb").write(d)
     print(f"{path}: trampoline at {tramp_va:#x} ({tramp_off:#x}), "
