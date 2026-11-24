@@ -85,12 +85,17 @@ true when written: check the code and `git log` before relying on them.
   test17, test18 and test20 load real purgatorio command modules; see
   `util/arm64/emu/cmd/README`.  test18 runs the staged `/boot/boot-*.dis`
   copies (their `/dis/...` PATH constants rewritten to `/boot/...`);
-  test20 runs the stock modules from a real `/dis`:
-  `util/arm64/host9p.py` serves them over plain 9P2000/TCP and
-  `util/arm64/test_dis.py` mounts them with `mount9`.  QEMU's
-  virtio-9p server cannot be used (it only speaks 9P2000.L/.u), and
-  devmnt's mntstat needed a fix to put back the stat record's size
-  field, without which readmod cannot fstat a module over 9P.
+  test20 runs the stock modules from a real `/dis`.  `test_dis.py` now
+  uses a QEMU virtio-9p device by default: `-fsdev`/`virtio-9p-device`
+  on virtio-mmio, the kernel's `#9` (devvirtio9p.c) as the transport,
+  and `mount9 -a /dis` for the first free controller (the kernel's init
+  already mounts `#9/0` at /mnt/host).  `#9` converts between devmnt's
+  9P2000 and the server's 9P2000.u; QEMU writes Rstat as a zero 2-byte
+  count followed by the record, and directory reads as bare records, so
+  the decoder knows which fids are directories.  `--tcp` keeps the old
+  `util/arm64/host9p.py` route, which still works.  devmnt's mntstat
+  needed a fix to put back the stat record's size field, without which
+  readmod cannot fstat a module over 9P.
 - Sys->dial, announce, listen and stream work (test21/test22, run by
   `util/arm64/test_disnet.py` with a host peer); kdial/kannounce/klisten
   in the shim wrap Harvey's libc.

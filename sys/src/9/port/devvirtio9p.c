@@ -29,6 +29,7 @@ typedef struct Vused Vused;
 typedef struct Vqueue Vqueue;
 typedef struct V9cfg V9cfg;
 typedef struct Slot Slot;
+typedef struct Fid Fid;
 typedef struct Ctlr Ctlr;
 
 enum {
@@ -126,6 +127,12 @@ struct Vqueue {
 	void   *rock[];         /* head index -> Slot* in flight */
 };
 
+struct Fid {
+	u32	fid;
+	int	isdir;
+	Fid	*next;
+};
+
 struct Slot {
 	u8     *out;            /* device-readable: T-message */
 	u8     *in;             /* device-writable: R-message */
@@ -133,6 +140,9 @@ struct Slot {
 	u32    rp;              /* read-serve offset within in */
 	int    op;
 	u32    fid;
+	u32    newfid;
+	int    hasfid;
+	int    decoded;         /* reply already turned back into 9P2000 */
 	Slot   *next;           /* free list / done FIFO link */
 };
 
@@ -164,6 +174,9 @@ struct Ctlr {
 
 	int     started;
 	int     failed;
+	int     unix;           /* server agreed to 9P2000.u */
+	Fid     *fidtab[32];    /* which fids are directories */
+	Lock    fidlk;
 	Ref     inuse;
 
 	Ctlr    *next;
@@ -735,6 +748,7 @@ getslot(Ctlr *c)
 	s = c->sfree;
 	c->sfree = s->next;
 	s->next = nil;
+	s->decoded = 0;
 	iunlock(&q->l);
 	return s;
 }
@@ -864,7 +878,7 @@ static int
 v9gen(Chan *c, char *unused, Dirtab *dt, int ndt, int s, Dir *dp)
 {
 	Qid q;
-	char buf[16];
+	char *buf;
 	USED(unused);
 	USED(dt);
 	USED(ndt);
@@ -878,7 +892,13 @@ v9gen(Chan *c, char *unused, Dirtab *dt, int ndt, int s, Dir *dp)
 	}
 	if(ctlrindex(s) == nil)
 		return -1;
-	snprint(buf, sizeof buf, "%d", s);
+	/*
+	 * devdir stores the pointer, and devdirread converts the Dir after
+	 * this function has returned, so the name cannot live in a local
+	 * frame: every driver uses up->genbuf for it.
+	 */
+	buf = externup()->genbuf;
+	snprint(buf, sizeof externup()->genbuf, "%d", s);
 	mkqid(&q, s + 1, 0, QTFILE);
 	devdir(c, q, buf, 0, eve, 0660, dp);
 	return 1;
@@ -926,6 +946,7 @@ v9open(Chan *c, int omode)
 		error(Einuse);
 	}
 	c->aux = cl;
+	cl->unix = 0;
 	c->mode = openmode(omode);
 	c->flag |= COPEN;
 	c->offset = 0;
@@ -943,8 +964,315 @@ v9close(Chan *c)
 		return;
 	cl = c->aux;
 	if(cl != nil){
+		Fid *f;
+		int i;
+
 		v9flush(cl);
+		lock(&cl->fidlk);
+		for(i = 0; i < nelem(cl->fidtab); i++){
+			while((f = cl->fidtab[i]) != nil){
+				cl->fidtab[i] = f->next;
+				free(f);
+			}
+		}
+		unlock(&cl->fidlk);
 		decref(&cl->inuse);
+	}
+}
+
+/*
+ * A directory read comes back as a sequence of stat records, and under
+ * .u each record carries the extension and the numeric ids.  The device
+ * has to know which fids are directories to know when to cut those off,
+ * so it remembers what the walks and opens said.
+ */
+static Fid*
+v9fid(Ctlr *c, u32 fid, int create)
+{
+	Fid *f, **l;
+	int h;
+
+	h = (int)((fid * 2654435761u) % nelem(c->fidtab));
+	lock(&c->fidlk);
+	for(l = &c->fidtab[h]; (f = *l) != nil; l = &f->next)
+		if(f->fid == fid)
+			break;
+	if(f == nil && create){
+		f = malloc(sizeof *f);
+		if(f != nil){
+			f->fid = fid;
+			f->isdir = 0;
+			f->next = c->fidtab[h];
+			c->fidtab[h] = f;
+		}
+	}
+	unlock(&c->fidlk);
+	return f;
+}
+
+static void
+v9fidset(Ctlr *c, u32 fid, int isdir)
+{
+	Fid *f;
+
+	f = v9fid(c, fid, 1);
+	if(f != nil)
+		f->isdir = isdir;
+}
+
+static int
+v9fidisdir(Ctlr *c, u32 fid)
+{
+	Fid *f;
+
+	f = v9fid(c, fid, 0);
+	return f != nil && f->isdir;
+}
+
+static void
+v9fiddel(Ctlr *c, u32 fid)
+{
+	Fid *f, **l;
+	int h;
+
+	h = (int)((fid * 2654435761u) % nelem(c->fidtab));
+	lock(&c->fidlk);
+	for(l = &c->fidtab[h]; (f = *l) != nil; l = &f->next)
+		if(f->fid == fid){
+			*l = f->next;
+			free(f);
+			break;
+		}
+	unlock(&c->fidlk);
+}
+
+/* where the 9P2000 stat record of length rl ends and .u's tail begins */
+static int
+v9uend(u8 *p, int rl)
+{
+	int o, i;
+
+	o = BIT16SZ + 2 + 4 + QIDSZ + 4 + 4 + 4 + 8;
+	for(i = 0; i < 4; i++){
+		if(o + BIT16SZ > rl)
+			return -1;
+		o += BIT16SZ + GBIT16(p+o);
+		if(o > rl)
+			return -1;
+	}
+	return o;
+}
+
+/* cut the .u tail off one stat record, writing it at q (q <= p) */
+static int
+v9ustat(u8 *q, u8 *p, int rl)
+{
+	int e;
+
+	e = v9uend(p, rl);
+	if(e < 0)
+		return 0;
+	memmove(q, p, e);
+	PBIT16(q, e - BIT16SZ);
+	return e;
+}
+
+/*
+ * The server behind virtio speaks 9P2000.u or 9P2000.L; devmnt speaks
+ * 9P2000.  The device is the only place that knows what is on the other
+ * end of the virtqueue, so the dialect is converted here: T-messages are
+ * re-encoded into .u on the way out and R-messages are turned back into
+ * 9P2000 on the way in.
+ *
+ * The .u delta from 9P2000 is small:
+ *
+ *	Tversion	ask for "9P2000.u"; drop the suffix from the reply
+ *			so devmnt still sees the version it asked for
+ *	Tauth/Tattach	n_uname[4] appended (~0: prefer the name)
+ *	Tcreate		extension[s] appended (empty for a plain file)
+ *	Twstat		the stat grows extension[s] + n_uid/n_gid/n_muid
+ *	Rstat		the same fields are cut off again
+ *	Rerror		errno[4] appended by the server, cut off
+ *
+ * Twalk, Topen, Tread, Twrite, Tclunk, Tremove and Tflush are identical
+ * in both dialects.  A server that answers plain "9P2000" is spoken to
+ * in plain 9P2000 from then on.
+ */
+static int
+v9enc(Ctlr *c, u8 *m, int n)
+{
+	int op, o, l;
+
+	if(n < BIT32SZ + BIT8SZ + BIT16SZ || GBIT32(m) != n)
+		return n;
+	op = m[BIT32SZ];
+	if(op == Tversion){
+		o = BIT32SZ + BIT8SZ + BIT16SZ + BIT32SZ;
+		if(o + BIT16SZ > n)
+			return n;
+		l = GBIT16(m+o);
+		if(l == 6 && memcmp(m+o+BIT16SZ, "9P2000", 6) == 0){
+			if(n + 2 > Msize + 64)
+				return -1;
+			m[o+BIT16SZ+l] = '.';
+			m[o+BIT16SZ+l+1] = 'u';
+			PBIT16(m+o, l+2);
+			n += 2;
+			PBIT32(m, n);
+		}
+		return n;
+	}
+	if(c->unix == 0)
+		return n;
+	switch(op){
+	case Tauth:
+	case Tattach:
+		if(n + BIT32SZ > Msize + 64)
+			return -1;
+		/* n_uname = ~0: let the server use the name */
+		memset(m+n, 0xff, BIT32SZ);
+		n += BIT32SZ;
+		break;
+	case Tcreate:
+		if(n + BIT16SZ > Msize + 64)
+			return -1;
+		PBIT16(m+n, 0);
+		n += BIT16SZ;
+		break;
+	case Twstat:
+		if(n + BIT16SZ + 3*BIT32SZ > Msize + 64)
+			return -1;
+		o = BIT32SZ + BIT8SZ + BIT16SZ + BIT32SZ;
+		if(o + BIT16SZ > n)
+			return n;
+		memset(m+n, 0, BIT16SZ + 3*BIT32SZ);
+		PBIT16(m+o, GBIT16(m+o) + BIT16SZ + 3*BIT32SZ);
+		n += BIT16SZ + 3*BIT32SZ;
+		break;
+	}
+	PBIT32(m, n);
+	return n;
+}
+
+static void
+v9dec(Ctlr *c, Slot *s)
+{
+	u8 *m;
+	int n, op, o, p, l, i;
+
+	if(s->decoded)
+		return;
+	s->decoded = 1;
+	m = s->in;
+	n = s->inlen;
+	if(n < BIT32SZ + BIT8SZ + BIT16SZ)
+		return;
+	op = m[BIT32SZ];
+	switch(op){
+	case Rversion:
+		o = BIT32SZ + BIT8SZ + BIT16SZ + BIT32SZ;
+		if(o + BIT16SZ > n)
+			break;
+		l = GBIT16(m+o);
+		if(l < 2 || o + BIT16SZ + l > n)
+			break;
+		if(memcmp(m+o+BIT16SZ+l-2, ".u", 2) != 0)
+			break;
+		c->unix = 1;
+		/* version[s] is the last field of the reply */
+		PBIT16(m+o, l-2);
+		n -= 2;
+		PBIT32(m, n);
+		s->inlen = n;
+		break;
+	case Rerror:
+		if(c->unix == 0 || n < BIT32SZ + BIT8SZ + BIT16SZ + BIT32SZ)
+			break;
+		n -= BIT32SZ;
+		PBIT32(m, n);
+		s->inlen = n;
+		break;
+	case Rstat: {
+		int base, len;
+
+		if(c->unix == 0)
+			break;
+		base = BIT32SZ + BIT8SZ + BIT16SZ;
+		o = base;
+		/*
+		 * QEMU marshals Rstat as "wS": a zero 2-byte count and then
+		 * the stat record, which carries its own size field.  Skip
+		 * the count when it is there; a server that writes only the
+		 * record is recognised by the record length matching.
+		 */
+		if(n - o >= 2*BIT16SZ && GBIT16(m+o) == 0 &&
+		   GBIT16(m+o+BIT16SZ) + BIT16SZ == (u32)(n - (o+BIT16SZ)))
+			o += BIT16SZ;
+		len = v9uend(m+o, n-o);
+		if(len < 0)
+			break;
+		PBIT16(m+o, len - BIT16SZ);
+		memmove(m+base, m+o, len);
+		n = base + len;
+		PBIT32(m, n);
+		s->inlen = n;
+		break;
+	}
+	case Rattach:
+	case Ropen:
+	case Rcreate:
+		/* qid[13] follows the header */
+		if(s->hasfid && n >= BIT32SZ + BIT8SZ + BIT16SZ + QIDSZ)
+			v9fidset(c, s->fid, (m[7] & QTDIR) != 0);
+		break;
+	case Rwalk:
+		if(s->hasfid && n >= BIT32SZ + BIT8SZ + BIT16SZ + BIT16SZ){
+			int nq;
+
+			nq = GBIT16(m+7);
+			if(nq > 0 && n >= 9 + nq*QIDSZ)
+				v9fidset(c, s->newfid,
+					(m[9 + (nq-1)*QIDSZ] & QTDIR) != 0);
+			else if(nq == 0)
+				v9fidset(c, s->newfid, v9fidisdir(c, s->fid));
+		}
+		break;
+	case Rclunk:
+	case Rremove:
+		if(s->hasfid)
+			v9fiddel(c, s->fid);
+		break;
+	case Rread:
+		if(c->unix && s->op == Tread &&
+		   v9fidisdir(c, s->fid) && n >= 11){
+			int cnt, rl, e;
+			u8 *p, *end, *q;
+
+			cnt = GBIT32(m+7);
+			if(cnt > n - 11)
+				cnt = n - 11;
+			p = m + 11;
+			end = p + cnt;
+			q = p;
+			while(p + BIT16SZ <= end){
+				rl = BIT16SZ + GBIT16(p);
+				if(p + rl > end)
+					break;
+				e = v9ustat(q, p, rl);
+				if(e == 0)
+					break;
+				q += e;
+				p += rl;
+			}
+			if(p == end){
+				cnt = q - (m + 11);
+				PBIT32(m+7, cnt);
+				n = 11 + cnt;
+				PBIT32(m, n);
+				s->inlen = n;
+			}
+		}
+		break;
 	}
 }
 
@@ -963,6 +1291,7 @@ v9read(Chan *c, void *a, i32 n, i64 off)
 	if(s == nil){
 		s = getreply(cl);
 		s->rp = 0;
+		v9dec(cl, s);
 		cl->cur = s;
 	}
 	k = s->inlen - s->rp;
@@ -983,6 +1312,7 @@ v9write(Chan *c, void *a, i32 n, i64 off)
 	Ctlr *cl;
 	Slot *s;
 	u8 *m;
+	i32 k;
 	USED(off);
 
 	if(c->qid.type & QTDIR)
@@ -993,21 +1323,44 @@ v9write(Chan *c, void *a, i32 n, i64 off)
 	cl = c->aux;
 	m = a;
 	s = getslot(cl);
+	k = n;
 
 	s->op = m[BIT32SZ];
-	switch(s->op){
-	case Topen:
-	case Tcreate:
-	case Tread:
-	case Tclunk:
-	case Tremove:
-		s->fid = GBIT32(m + BIT32SZ + BIT8SZ + BIT16SZ);
-		break;
+	s->fid = 0;
+	s->newfid = 0;
+	s->hasfid = 0;
+	if(n >= BIT32SZ + BIT8SZ + BIT16SZ + BIT32SZ){
+		switch(s->op){
+		case Tattach:
+		case Topen:
+		case Tcreate:
+		case Tread:
+		case Twrite:
+		case Tclunk:
+		case Tremove:
+		case Tstat:
+		case Twstat:
+			s->fid = GBIT32(m + BIT32SZ + BIT8SZ + BIT16SZ);
+			s->hasfid = 1;
+			break;
+		case Twalk:
+			if(n >= BIT32SZ + BIT8SZ + BIT16SZ + 2*BIT32SZ){
+				s->fid = GBIT32(m + BIT32SZ + BIT8SZ + BIT16SZ);
+				s->newfid = GBIT32(m + BIT32SZ + BIT8SZ + BIT16SZ + BIT32SZ);
+				s->hasfid = 1;
+			}
+			break;
+		}
 	}
 
 	memmove(s->out, m, n);
+	n = v9enc(cl, s->out, n);
+	if(n < 0){
+		putslot(cl, s);
+		error("virtio9p: message too large");
+	}
 	submit(cl, s, n);
-	return n;
+	return k;
 }
 
 Dev virtio9pdevtab = {

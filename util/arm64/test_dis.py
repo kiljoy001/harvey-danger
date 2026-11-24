@@ -75,12 +75,20 @@ def start_host9p(tree: Path, port: int = 0):
     return proc, int(line.rsplit(":", 1)[1]), logfile
 
 
-def qemu_command(kernel: Path, mount: bool) -> list[str]:
+def qemu_command(kernel: Path, tree: Path, virtfs: bool) -> list[str]:
     command = ["qemu-system-aarch64", "-machine", "virt",
                "-cpu", "cortex-a57", "-m", "512M", "-smp", "1",
                "-nographic", "-monitor", "none"]
-    if mount:
-        command += NET
+    command += NET
+    if virtfs:
+        # The kernel's init mounts the first controller at /n/host, so
+        # the test gets a second one and lets mount9 -a pick a free one.
+        command += ["-fsdev", f"local,id=host0,path={tree},"
+                               "security_model=none",
+                    "-device", "virtio-9p-device,fsdev=host0,mount_tag=host",
+                    "-fsdev", f"local,id=dis0,path={tree},"
+                              "security_model=none",
+                    "-device", "virtio-9p-device,fsdev=dis0,mount_tag=dis"]
     command += ["-kernel", str(kernel)]
     return command
 
@@ -113,9 +121,14 @@ def main() -> None:
                     help="text the module must print")
     ap.add_argument("--no-mount", action="store_true",
                     help="do not mount /dis (runs the staged /boot modules)")
+    ap.add_argument("--tcp", action="store_true",
+                    help="mount /dis from host9p.py over TCP instead of "
+                         "the virtio-9p device")
     ap.add_argument("--port", type=int, default=0,
                     help="TCP port for the host 9P server (0: pick one)")
     ap.add_argument("--timeout", type=float, default=180)
+    ap.add_argument("--setup", action="append", default=[],
+                    help="rc command to run after the mount (repeatable)")
     ap.add_argument("--log", type=Path, default=Path("/tmp/opencode/dis-qemu.log"))
     args = ap.parse_args()
 
@@ -125,9 +138,10 @@ def main() -> None:
     tree = stage_tree()
     server = None
     port = args.port
-    if not args.no_mount:
+    if args.tcp and not args.no_mount:
         server, port, serverlog = start_host9p(tree, port)
-    command = qemu_command(args.kernel, not args.no_mount)
+    command = qemu_command(args.kernel, tree,
+                           not args.no_mount and not args.tcp)
     args.log.parent.mkdir(parents=True, exist_ok=True)
     log = open(args.log, "w")
     child = pexpect.spawn(" ".join(command), encoding="utf-8",
@@ -137,14 +151,20 @@ def main() -> None:
         child.expect("HARVEY-ARM64 RC START", timeout=args.timeout)
         child.expect("% ", timeout=args.timeout)
         if not args.no_mount:
-            # QEMU's virtio-9p server only speaks 9P2000.L/.u, which
-            # devmnt does not, so the tree comes over TCP from host9p.py.
-            out = shell(child, f"mount9 -b tcp!{HOST9P}!{port} /dis")
+            # QEMU's server speaks 9P2000.L/.u; #9 converts to what
+            # devmnt speaks (9P2000).  --tcp goes to host9p.py instead.
+            if args.tcp:
+                line = f"mount9 -b tcp!{HOST9P}!{port} /dis"
+            else:
+                line = "mount9 -a /dis"
+            out = shell(child, line)
             if "mount:" in out:
                 raise RuntimeError("/dis mount failed:\n" + out)
             listing = shell(child, "ls /dis")
             if "ls.dis" not in listing:
                 raise RuntimeError("mounted /dis does not list ls.dis:\n" + listing)
+        for line in args.setup:
+            sys.stdout.write(shell(child, line))
         out = shell(child, f"/boot/disvm {args.prog}")
         sys.stdout.write(out)
         if args.expect not in out:
