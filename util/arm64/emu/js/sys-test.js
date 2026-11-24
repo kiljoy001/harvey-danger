@@ -22,4 +22,29 @@ print("remove", sys.remove("/mnt/js.txt") == 0);
 print("mkdir", sys.mkdir("/mnt/jsd", 0777) == 0);
 print("isdir", sys.stat("/mnt/jsd").dir == true);
 sys.remove("/mnt/jsd");
+
+// create(2) with DMDIR makes a directory, no mkdir dance needed.
+let dd = sys.create("/mnt/jsd2", sys.OREAD, sys.DMDIR | 0777);
+sys.close(dd);
+print("createdir", sys.stat("/mnt/jsd2").dir == true);
+sys.remove("/mnt/jsd2");
+
+// seek is Plan 9's seek: an explicit offset on the channel.
+let sf = sys.open("/boot/rcmain", sys.OREAD);
+sys.seek(sf, 2, 0);
+print("seek", sys.read(sf, 8) == "rcmain: ");
+sys.close(sf);
+
+// ORCLOSE: the file is removed when the last descriptor closes.
+let oc = sys.create("/mnt/orclose.txt", sys.ORDWR | sys.ORCLOSE, 0666);
+sys.write(oc, "scratch\n");
+print("orclose there", sys.stat("/mnt/orclose.txt").size == 8);
+sys.close(oc);
+let gone = false;
+try {
+  sys.stat("/mnt/orclose.txt");
+} catch (e) {
+  gone = true;
+}
+print("orclose gone", gone);
 print("done");

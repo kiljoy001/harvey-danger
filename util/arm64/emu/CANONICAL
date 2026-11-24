@@ -293,8 +293,28 @@ operation.  util/arm64/test_js.py runs emu/js/sys-test.js in QEMU and
 checks dirread, stat, read, create/write, read back, remove and mkdir -
 nine lines of `true`, from a 9P-mounted d8.
 
-Two small mismatches to know: ORCLOSE is accepted and ignored (this
-libc's open has no such flag), and dirread skips . and .. .
+The modes go to the kernel unchanged, which is why sys.open is the
+Plan 9 open and sys.create is create(2): the C library's POSIX open
+forwards only the access mode and O_TRUNC, and that is how ORCLOSE came
+to be dropped.  ORCLOSE is real now - "remove the file when it is
+closed (by everyone who has a copy of the file descriptor)" - and it is
+implemented where Plan 9 puts it, by the device that owns the file:
+
+  - devramfs marks the file delete-on-close when ramopen or ramcreate
+    see ORCLOSE, and ramclose deletes it.  That covers every native
+    process, d8 included.  (ramremove also had a use-after-free: it
+    deleted the file and then wrote the deferred-delete flag into it.
+    The flag is set first now.)
+  - #U does the same for its own chans (fsclose), which is what a Dis
+    program's Sys->create reaches, so a file behind another device is
+    removed too.
+  - a 9P mount already sends the mode in Topen, so removal is the
+    server's business there, as the protocol says.
+
+A Dis program has no close - the collector closes a Sys->FD - so
+test26 checks ORCLOSE by dropping the descriptor and forcing a
+collection; sys-test.js checks it with an explicit sys.close.  Only
+dirread skips . and .., which is a choice, not a limit.
 
 Also, a command that ends with exit (wc does) ends the prog it runs in,
 so a shell-like driver needs a child process per command (pctl/rfork)

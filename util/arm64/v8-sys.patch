@@ -1,5 +1,5 @@
 diff --git a/src/d8/d8.cc b/src/d8/d8.cc
-index 3a2f5694..73cb6c49 100644
+index 3a2f5694..d5f64071 100644
 --- a/src/d8/d8.cc
 +++ b/src/d8/d8.cc
 @@ -2,6 +2,7 @@
@@ -10,7 +10,7 @@ index 3a2f5694..73cb6c49 100644
  #include <errno.h>
  #include <fcntl.h>
  #include <stdlib.h>
-@@ -4825,6 +4826,499 @@ Local<FunctionTemplate> Shell::CreateNodeTemplates(
+@@ -4825,6 +4826,479 @@ Local<FunctionTemplate> Shell::CreateNodeTemplates(
  
  // Note: the result is cached per isolate (see GetOrCreateGlobalTemplate), so
  // it must not depend on the context or on state that changes after startup.
@@ -37,17 +37,29 @@ index 3a2f5694..73cb6c49 100644
 +//   sys.remove(path)
 +//   sys.mkdir(path, perm)
 +//
-+// Modes are Plan 9's: sys.OREAD, OWRITE, ORDWR, OEXEC, OTRUNC, ORCLOSE;
-+// perms are sys.DMDIR | 0777 and the like.  ORCLOSE is not honoured by
-+// this libc's open, so it is accepted and ignored.
++// The modes are Plan 9's, exactly as Sys->open takes them: OREAD,
++// OWRITE, ORDWR, OEXEC, OTRUNC and ORCLOSE, and perms are DMDIR | 0777
++// and the like.  They go to the kernel unchanged - these are the Plan 9
++// primitives, not a translation of POSIX flags - so OTRUNC truncates,
++// ORCLOSE removes the file when the last descriptor for it closes, and
++// a DMDIR perm makes a directory.  That is why the open is __sys_open
++// and the create is create(2) rather than the C library's open(2): the
++// POSIX one forwards only the access mode and O_TRUNC, which is how
++// ORCLOSE came to be ignored.
 +
 +namespace {
 +
-+// This libc has Plan 9's pread and pwrite (the offset is a vlong); APEX's
-+// headers do not declare them.
++// Plan 9 file primitives, as Harvey's kernel and libc define them.
 +extern "C" {
-+ssize_t pread(int fd, void* buf, size_t n, off_t off);
-+ssize_t pwrite(int fd, const void* buf, size_t n, off_t off);
++int __sys_open(const char* path, int mode);
++int __sys_close(int fd);
++int32_t __sys_read(int fd, void* buf, int32_t n);
++int32_t __sys_write(int fd, const void* buf, int32_t n);
++int __sys_remove(const char* path);
++int create(const char* path, int mode, unsigned long perm);
++int64_t seek(int fd, int64_t off, int whence);
++int64_t pread(int fd, void* buf, int64_t n, int64_t off);
++int64_t pwrite(int fd, const void* buf, int64_t n, int64_t off);
 +}
 +
 +// Plan 9 open modes and permission bits, the numbers Sys->open takes.
@@ -60,25 +72,6 @@ index 3a2f5694..73cb6c49 100644
 +  kSysOrclose = 64,
 +  kSysDmdir = static_cast<int>(0x80000000u),
 +};
-+
-+// A Plan 9 mode, as the flags this libc's open(2) takes.
-+int SysFlags(int mode) {
-+  int flags;
-+  switch (mode & 3) {
-+    case kSysOwrite:
-+      flags = O_WRONLY;
-+      break;
-+    case kSysOrdwr:
-+    case kSysOexec:
-+      flags = O_RDWR;
-+      break;
-+    default:
-+      flags = O_RDONLY;
-+      break;
-+  }
-+  if (mode & kSysOtrunc) flags |= O_TRUNC;
-+  return flags;
-+}
 +
 +// The last element of a path, which is the name a stat record carries.
 +const char* SysBase(const char* path) {
@@ -93,6 +86,15 @@ index 3a2f5694..73cb6c49 100644
 +  std::string msg = std::string("sys.") + what + ": " +
 +                    (e != 0 ? strerror(e) : "failed");
 +  ThrowError(isolate, msg);
++}
++
++int Shell::SysFd(Isolate* isolate, const FunctionCallbackInfo<Value>& info,
++                 int index) {
++  if (index >= info.Length() || !info[index]->IsInt32()) {
++    ThrowError(isolate, "sys: file descriptor expected");
++    return -1;
++  }
++  return info[index].As<Int32>()->Value();
 +}
 +
 +Local<Object> Shell::SysStatObject(Isolate* isolate, Local<Context> context,
@@ -112,15 +114,6 @@ index 3a2f5694..73cb6c49 100644
 +  return o;
 +}
 +
-+int Shell::SysFd(Isolate* isolate,
-+                 const FunctionCallbackInfo<Value>& info, int index) {
-+  if (index >= info.Length() || !info[index]->IsInt32()) {
-+    ThrowError(isolate, "sys: file descriptor expected");
-+    return -1;
-+  }
-+  return info[index].As<Int32>()->Value();
-+}
-+
 +void Shell::SysOpen(const FunctionCallbackInfo<Value>& info) {
 +  DCHECK(i::ValidateCallbackInfo(info));
 +  Isolate* isolate = info.GetIsolate();
@@ -134,8 +127,7 @@ index 3a2f5694..73cb6c49 100644
 +  if (info.Length() > 1 && info[1]->IsInt32()) {
 +    mode = info[1].As<Int32>()->Value();
 +  }
-+  // O_CREAT is not in the Plan 9 mode set: sys.create does that.
-+  int fd = open(*path, SysFlags(mode));
++  int fd = __sys_open(*path, mode);
 +  if (fd < 0) {
 +    SysThrow(isolate, "open");
 +    return;
@@ -156,23 +148,13 @@ index 3a2f5694..73cb6c49 100644
 +  if (info.Length() > 1 && info[1]->IsInt32()) {
 +    mode = info[1].As<Int32>()->Value();
 +  }
-+  uint32_t perm = 0666;
-+  if (info.Length() > 2 && info[2]->IsUint32()) {
-+    perm = info[2].As<Uint32>()->Value();
++  // A JS bitwise OR of DMDIR is a signed Int32, so accept both.
++  unsigned long perm = 0666;
++  if (info.Length() > 2 && info[2]->IsNumber()) {
++    perm = static_cast<unsigned long>(
++        info[2]->Uint32Value(isolate->GetCurrentContext()).FromMaybe(0666));
 +  }
-+  int fd;
-+  if ((perm & static_cast<uint32_t>(kSysDmdir)) != 0) {
-+    // This libc's open(2) drops DMDIR when it makes a file, so a
-+    // directory goes through mkdir and is then opened.
-+    if (mkdir(*path, perm & 0777) < 0) {
-+      SysThrow(isolate, "create");
-+      return;
-+    }
-+    fd = open(*path, O_RDONLY);
-+  } else {
-+    fd = open(*path, SysFlags(mode) | O_CREAT | O_TRUNC,
-+              static_cast<int>(perm & 0777));
-+  }
++  int fd = create(*path, mode, perm);
 +  if (fd < 0) {
 +    SysThrow(isolate, "create");
 +    return;
@@ -185,7 +167,7 @@ index 3a2f5694..73cb6c49 100644
 +  Isolate* isolate = info.GetIsolate();
 +  int fd = SysFd(isolate, info, 0);
 +  if (fd < 0) return;
-+  if (close(fd) < 0) {
++  if (__sys_close(fd) < 0) {
 +    SysThrow(isolate, "close");
 +    return;
 +  }
@@ -206,17 +188,16 @@ index 3a2f5694..73cb6c49 100644
 +    return;
 +  }
 +  std::vector<char> buf(n);
-+  ssize_t r;
++  int32_t r;
 +  do {
-+    r = read(fd, buf.data(), n);
++    r = __sys_read(fd, buf.data(), n);
 +  } while (r < 0 && errno == EINTR);
 +  if (r < 0) {
 +    SysThrow(isolate, "read");
 +    return;
 +  }
 +  Local<String> s;
-+  if (!String::NewFromUtf8(isolate, buf.data(), NewStringType::kNormal,
-+                           static_cast<int>(r))
++  if (!String::NewFromUtf8(isolate, buf.data(), NewStringType::kNormal, r)
 +           .ToLocal(&s)) {
 +    ThrowError(isolate, "sys.read: not UTF-8; use sys.readbuffer");
 +    return;
@@ -238,9 +219,9 @@ index 3a2f5694..73cb6c49 100644
 +    return;
 +  }
 +  std::vector<char> buf(n);
-+  ssize_t r;
++  int32_t r;
 +  do {
-+    r = read(fd, buf.data(), n);
++    r = __sys_read(fd, buf.data(), n);
 +  } while (r < 0 && errno == EINTR);
 +  if (r < 0) {
 +    SysThrow(isolate, "readbuffer");
@@ -260,27 +241,27 @@ index 3a2f5694..73cb6c49 100644
 +    ThrowError(isolate, "sys.write(fd, data)");
 +    return;
 +  }
-+  ssize_t r;
++  int32_t r;
 +  if (info[1]->IsArrayBufferView()) {
 +    Local<ArrayBufferView> view = info[1].As<ArrayBufferView>();
 +    const char* data = static_cast<const char*>(
 +        view->GetBuffer()->GetBackingStore()->Data()) + view->ByteOffset();
 +    size_t len = view->ByteLength();
 +    do {
-+      r = write(fd, data, len);
++      r = __sys_write(fd, data, static_cast<int32_t>(len));
 +    } while (r < 0 && errno == EINTR);
 +  } else {
 +    SafeUtf8Value data(isolate, info[1]);
 +    if (!data) return;
 +    do {
-+      r = write(fd, *data, data.length());
++      r = __sys_write(fd, *data, static_cast<int32_t>(data.length()));
 +    } while (r < 0 && errno == EINTR);
 +  }
 +  if (r < 0) {
 +    SysThrow(isolate, "write");
 +    return;
 +  }
-+  info.GetReturnValue().Set(static_cast<int>(r));
++  info.GetReturnValue().Set(r);
 +}
 +
 +void Shell::SysPRead(const FunctionCallbackInfo<Value>& info) {
@@ -300,10 +281,9 @@ index 3a2f5694..73cb6c49 100644
 +    info.GetReturnValue().Set(String::Empty(isolate));
 +    return;
 +  }
-+  off_t off = static_cast<off_t>(
-+      info[2].As<Number>()->Value());
++  int64_t off = static_cast<int64_t>(info[2].As<Number>()->Value());
 +  std::vector<char> buf(n);
-+  ssize_t r;
++  int64_t r;
 +  do {
 +    r = pread(fd, buf.data(), n, off);
 +  } while (r < 0 && errno == EINTR);
@@ -330,28 +310,28 @@ index 3a2f5694..73cb6c49 100644
 +    ThrowError(isolate, "sys.pwrite(fd, data, off)");
 +    return;
 +  }
-+  off_t off = static_cast<off_t>(info[2].As<Number>()->Value());
-+  ssize_t r;
++  int64_t off = static_cast<int64_t>(info[2].As<Number>()->Value());
++  int64_t r;
 +  if (info[1]->IsArrayBufferView()) {
 +    Local<ArrayBufferView> view = info[1].As<ArrayBufferView>();
 +    const char* data = static_cast<const char*>(
 +        view->GetBuffer()->GetBackingStore()->Data()) + view->ByteOffset();
 +    size_t len = view->ByteLength();
 +    do {
-+      r = pwrite(fd, data, len, off);
++      r = pwrite(fd, data, static_cast<int64_t>(len), off);
 +    } while (r < 0 && errno == EINTR);
 +  } else {
 +    SafeUtf8Value data(isolate, info[1]);
 +    if (!data) return;
 +    do {
-+      r = pwrite(fd, *data, data.length(), off);
++      r = pwrite(fd, *data, static_cast<int64_t>(data.length()), off);
 +    } while (r < 0 && errno == EINTR);
 +  }
 +  if (r < 0) {
 +    SysThrow(isolate, "pwrite");
 +    return;
 +  }
-+  info.GetReturnValue().Set(static_cast<int>(r));
++  info.GetReturnValue().Set(static_cast<double>(r));
 +}
 +
 +void Shell::SysSeek(const FunctionCallbackInfo<Value>& info) {
@@ -363,12 +343,12 @@ index 3a2f5694..73cb6c49 100644
 +    ThrowError(isolate, "sys.seek(fd, off[, whence])");
 +    return;
 +  }
-+  off_t off = static_cast<off_t>(info[1].As<Number>()->Value());
++  int64_t off = static_cast<int64_t>(info[1].As<Number>()->Value());
 +  int whence = 0;
 +  if (info.Length() > 2 && info[2]->IsInt32()) {
 +    whence = info[2].As<Int32>()->Value();
 +  }
-+  off_t r = lseek(fd, off, whence);
++  int64_t r = seek(fd, off, whence);
 +  if (r < 0) {
 +    SysThrow(isolate, "seek");
 +    return;
@@ -447,7 +427,7 @@ index 3a2f5694..73cb6c49 100644
 +  }
 +  SafeUtf8Value path(isolate, info[0]);
 +  if (!path) return;
-+  if (remove(*path) < 0) {
++  if (__sys_remove(*path) < 0) {
 +    SysThrow(isolate, "remove");
 +    return;
 +  }
@@ -464,8 +444,8 @@ index 3a2f5694..73cb6c49 100644
 +  SafeUtf8Value path(isolate, info[0]);
 +  if (!path) return;
 +  uint32_t perm = 0777;
-+  if (info.Length() > 1 && info[1]->IsUint32()) {
-+    perm = info[1].As<Uint32>()->Value();
++  if (info.Length() > 1 && info[1]->IsNumber()) {
++    perm = info[1]->Uint32Value(isolate->GetCurrentContext()).FromMaybe(0777);
 +  }
 +  if (mkdir(*path, perm & 0777) < 0) {
 +    SysThrow(isolate, "mkdir");
@@ -510,7 +490,7 @@ index 3a2f5694..73cb6c49 100644
  Local<ObjectTemplate> Shell::CreateGlobalTemplate(Isolate* isolate) {
    Local<ObjectTemplate> global_template = ObjectTemplate::New(isolate);
    global_template->Set(Symbol::GetToStringTag(isolate),
-@@ -4869,6 +5363,9 @@ Local<ObjectTemplate> Shell::CreateGlobalTemplate(Isolate* isolate) {
+@@ -4869,6 +5343,9 @@ Local<ObjectTemplate> Shell::CreateGlobalTemplate(Isolate* isolate) {
    if (!i::v8_flags.fuzzing) {
      global_template->Set(isolate, "os", Shell::CreateOSTemplate(isolate));
    }

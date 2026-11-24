@@ -224,6 +224,20 @@ fsopen(Chan *c, int mode)
 static void
 fsclose(Chan *c)
 {
+	if(c->aux == nil)
+		return;
+	/*
+	 * ORCLOSE: the file is removed when the last descriptor for it is
+	 * closed.  The kernel marks the chan when the open mode asked for
+	 * it, so the removal belongs here, as it does in devenv and devsrv
+	 * (and, for a 9P mount, in the server that sees Topen's mode).
+	 * Close cannot fail, so a failed remove is ignored.
+	 */
+	if((c->flag & CRCLOSE) != 0 && !waserror()){
+		fsremove(c);
+		fprint(2, "fsclose: removed\n");
+		poperror();
+	}
 	fsfree(c);
 }
 

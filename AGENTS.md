@@ -128,6 +128,10 @@ true when written: check the code and `git log` before relying on them.
   the file half of Inferno's Sys module) added by
   `util/arm64/v8-sys.patch`, which build_v8.py applies;
   `util/arm64/test_js.py` runs `util/arm64/emu/js/sys-test.js` through it.
+  The modes are Plan 9's and go to the kernel unchanged (so ORCLOSE,
+  OTRUNC and DMDIR work); ORCLOSE is implemented by the file's device -
+  devramfs for native processes, #U for the runner's chans - not by the
+  generic close path.
 - `sysmmap` now ignores an unusable address hint (below UTZERO or in
   kernel space) unless MAP_FIXED asked for it.  V8 randomises its page
   hints across the whole address space and used to be refused with
