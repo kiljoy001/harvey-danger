@@ -25,25 +25,37 @@ import sys
 PT_LOAD, PT_TLS, PT_GNU_STACK = 1, 7, 0x6474e551
 PF_X, PF_W = 1, 2
 PAGE = 0x1000
+APEXMAGIC = 0x41504558   # e_flags: image expects the Harvey syscall ABI
 
 
 def align(n, a=PAGE):
     return (n + a - 1) & ~(a - 1)
 
 
-def find_sites(text):
+def find_sites(text, start, end):
     """Yield (offset, number) of syscall wrapper number loads."""
-    i, n = 0, len(text)
-    while i + 9 <= n:
-        if text[i:i+3] == b"\x48\xc7\xc0" and text[i+7:i+9] == b"\x0f\x05":
+    i, n = start, end
+    while i + 10 <= n:
+        if (text[i:i+3] == b"\x48\xc7\xc0" and text[i+7:i+9] == b"\x0f\x05"
+                and text[i+9:i+10] == b"\xc3"):
             yield i, struct.unpack_from("<I", text, i + 3)[0]
             i += 9
             continue
-        if text[i] == 0xB8 and text[i+5:i+7] == b"\x0f\x05":
+        if (text[i] == 0xB8 and text[i+5:i+7] == b"\x0f\x05"
+                and text[i+7:i+8] == b"\xc3"):
             yield i, struct.unpack_from("<I", text, i + 1)[0]
             i += 7
             continue
         i += 1
+
+
+# Plan 9 syscalls whose APEX wrapper passes fewer arguments than the
+# kernel validates.  seek(2) takes an optional result pointer as its
+# fourth argument; APEX's three-argument wrapper leaves r10 as whatever
+# the C caller had.
+ZERO_ARG = {
+    39: 3,      # SEEK: a4 = nil
+}
 
 
 def trampoline(number):
@@ -60,6 +72,10 @@ def trampoline(number):
                       (0x28, b"\x4c\x89\x44\x24"),   # r8
                       (0x30, b"\x4c\x89\x4c\x24")):  # r9
         t += reg + bytes([disp])
+    if number in ZERO_ARG:
+        # clear the argument registers the wrapper does not set
+        for reg in (b"\x45\x31\xd2", b"\x45\x31\xc0", b"\x45\x31\xc9")[ZERO_ARG[number]-3:]:
+            t += reg
     t += b"\xbd" + struct.pack("<I", number & 0xffffffff)   # mov $n,%ebp
     t += b"\x0f\x05"                # syscall
     t += b"\x48\x83\xc4\x40"        # add $0x40,%rsp
@@ -68,11 +84,11 @@ def trampoline(number):
     t += b"\x5d"                    # pop %rbp
     t += b"\x5b"                    # pop %rbx
     t += b"\xc3"                    # ret
-    assert len(t) == 58, len(t)
+    assert len(t) == 58 + (9 if number in ZERO_ARG else 0), len(t)
     return bytes(t)
 
 
-def main(src, dst):
+def main(src, dst, merge=False):
     data = open(src, "rb").read()
     (ident, etype, machine, version, entry, phoff, shoff, flags,
      ehsize, phentsize, phnum, shentsize, shnum, shstrndx) = \
@@ -112,7 +128,17 @@ def main(src, dst):
         dbuf = bytearray()
 
     # Append one trampoline per distinct syscall number.
-    sites = list(find_sites(tbuf))
+    # Only scan executable segments: read-only data in the merged text can
+    # contain the same byte pattern and must not be rewritten.  In merge
+    # mode the kernel dispatches the Harvey ABI itself (e_flags marks it).
+    sites = []
+    if not merge:
+        for p in text:
+            if not (p[1] & PF_X):
+                continue
+            lo = p[3] - tva
+            hi = lo + p[5]
+            sites += list(find_sites(tbuf, lo, hi))
     tramps = {}
     for _, number in sites:
         if number in tramps:
@@ -150,7 +176,8 @@ def main(src, dst):
         out_ph.append(p)
 
     ehdr = struct.pack("<16sHHIQQQIHHHHHH", ident, etype, machine, version,
-                       entry, phoff, 0, 0, 64, 56, len(out_ph), 0, 0, 0)
+                       entry, phoff, 0, APEXMAGIC if merge else 0,
+                       64, 56, len(out_ph), 0, 0, 0)
     phdrs = b"".join(struct.pack("<IIQQQQQQ", *p) for p in out_ph)
     out = bytearray(ehdr) + phdrs
     out += b"\0" * (text_off - len(out))
@@ -159,12 +186,14 @@ def main(src, dst):
         out += b"\0" * (data_off - len(out))
         out += dbuf
     open(dst, "wb").write(out)
-    print(f"{dst}: {len(sites)} syscall sites, {len(tramps)} trampolines, "
+    print(f"{dst}: {'merge only' if merge else str(len(sites)) + ' syscall sites, ' + str(len(tramps)) + ' trampolines'}, "
           f"text {len(tbuf):#x} at {text_off:#x}, data {dend-dva:#x} at "
           f"{data_off:#x}, entry {entry:#x}, {len(out)} bytes")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        raise SystemExit(f"usage: {sys.argv[0]} in.elf out.elf")
-    main(sys.argv[1], sys.argv[2])
+    merge = "--merge" in sys.argv[1:]
+    args = [a for a in sys.argv[1:] if a != "--merge"]
+    if len(args) != 2:
+        raise SystemExit(f"usage: {sys.argv[0]} [--merge] in.elf out.elf")
+    main(args[0], args[1], merge)
