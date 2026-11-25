@@ -88,6 +88,56 @@ def trampoline(number):
     return bytes(t)
 
 
+def symbols(data):
+    """Return {name: value} from .symtab, if the file has one."""
+    (ident, etype, machine, version, entry, phoff, shoff, flags,
+     ehsize, phentsize, phnum, shentsize, shnum, shstrndx) = \
+        struct.unpack_from("<16sHHIQQQIHHHHHH", data, 0)
+    if shoff == 0 or shnum == 0:
+        return {}
+    secs = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shentsize)
+            for i in range(shnum)]
+    out = {}
+    for sh in secs:
+        if sh[1] != 2:                  # SHT_SYMTAB
+            continue
+        strtab = secs[sh[6]]
+        base, size = strtab[4], strtab[5]
+        for off in range(sh[4], sh[4] + sh[5], 24):
+            name, info, other, shndx, value, sz = \
+                struct.unpack_from("<IBBHQQ", data, off)
+            if name == 0:
+                continue
+            end = data.index(b"\0", base + name)
+            out[data[base + name:end].decode("latin-1")] = value
+    return out
+
+
+def drop_atexit_on_note(data, buf, tva):
+    """NOP the call to _doatexits in _notehandler.
+
+    APEX runs the atexit handlers before taking a fatal note's default
+    action.  They are not async-signal-safe: a note that interrupts a
+    process holding one of their locks deadlocks it in semacquire.  POSIX
+    terminates on a fatal signal without running them, and the libc here
+    no longer emits the call; patch images built before that.
+    """
+    sym = symbols(data)
+    nh, da = sym.get("_notehandler"), sym.get("_doatexits")
+    if nh is None or da is None or not (tva <= nh < tva + len(buf)):
+        return None
+    lo = nh - tva
+    hi = min(lo + 0x200, len(buf) - 5)
+    for i in range(lo, hi):
+        if buf[i] != 0xE8:
+            continue
+        target = nh + (i - lo) + 5 + struct.unpack_from("<i", buf, i + 1)[0]
+        if target == da:
+            buf[i:i+5] = b"\x90" * 5
+            return nh + (i - lo)
+    return None
+
+
 def main(src, dst, merge=False):
     data = open(src, "rb").read()
     (ident, etype, machine, version, entry, phoff, shoff, flags,
@@ -151,6 +201,8 @@ def main(src, dst, merge=False):
         assert -0x80000000 <= rel < 0x80000000
         tbuf[off:off + 5] = b"\xe9" + struct.pack("<i", rel)
 
+    note = drop_atexit_on_note(data, tbuf, tva)
+
     keep = [p for p in ph if p[0] in (PT_TLS, PT_GNU_STACK)]
     nph = (2 if wrmem else 1) + len(keep)
     text_off = align(64 + nph * 56)
@@ -186,7 +238,8 @@ def main(src, dst, merge=False):
         out += b"\0" * (data_off - len(out))
         out += dbuf
     open(dst, "wb").write(out)
-    print(f"{dst}: {'merge only' if merge else str(len(sites)) + ' syscall sites, ' + str(len(tramps)) + ' trampolines'}, "
+    print(f"{dst}: {'merge only' if merge else str(len(sites)) + ' syscall sites, ' + str(len(tramps)) + ' trampolines'}"
+          f"{', note handler fixed at ' + hex(note) if note else ''}, "
           f"text {len(tbuf):#x} at {text_off:#x}, data {dend-dva:#x} at "
           f"{data_off:#x}, entry {entry:#x}, {len(out)} bytes")
 
