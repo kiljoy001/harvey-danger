@@ -427,6 +427,12 @@ arm32main(u32 dtb)
 	diag("arm32: timer %d Hz, probe %d, tick %d Hz\n",
 		arm32timerfreq(), arm32timerprobeinterval(), Tickhz);
 	arm32timerdiag();
+#ifdef GOYAVE_CLOCKDIAG
+	/* Clock measurement build: stop here so the four verdict lines
+	 * stay on the 16-line panel. */
+	for(;;)
+		__asm__ volatile("wfi");
+#endif
 
 	__asm__ volatile("cpsie i" ::: "memory");
 	diag("arm32: interrupts on\n");

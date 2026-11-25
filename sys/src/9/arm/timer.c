@@ -168,6 +168,104 @@ enum {
 #define SYS(r)	(*(volatile u32*)(Syscnt + (r)))
 
 /*
+ * The ANA/ADI block, from the vendor's chip_x35 headers (the SC8830
+ * maps).  The ADI controller is at 0x40030000; the ANA slave window at
+ * 0x40038000 accepts plain writes, while reads go through the
+ * controller's command/data registers (write the physical address to
+ * RD_CMD, poll RD_DATA bit 31, take the low 16 bits).  The ANA GLB
+ * registers are at window+0x800 and the RTC counters at window+0x80;
+ * the PMU APB, which holds the CGM clock gates, is at 0x402b0000.
+ */
+enum {
+	AdiCtl		= 0x40030000,
+	AdiChnlPri	= 0x08,
+	AdiRdCmd	= 0x24,
+	AdiRdData	= 0x28,
+	AdiFifoSts	= 0x2c,
+	AdiChnlEn	= 0x3c,
+	AdiFifoEmpty	= 1 << 10,
+	AdiReadBusy	= 1u << 31,
+
+	AnaWin		= 0x40038000,
+	AnaGlb		= AnaWin + 0x800,
+	AnaRtcClkEn	= 0x008,
+	AnaRtcCtrl	= 0x018,
+	AnaRtcSec	= 0x080,
+
+	PmuApb		= 0x402b0000,
+	PmuCgmApEn	= 0x110,
+
+	BitRtcArch	= 1 << 0,	/* ANA_REG_GLB_RTC_CLK_EN */
+	BitRtcRtc	= 1 << 1,
+	BitCgm26m	= 1 << 0,	/* REG_PMU_APB_CGM_AP_EN */
+};
+
+static u32
+adi_read(u32 pa)
+{
+	u32 v;
+	int i;
+
+	*(volatile u32*)(AdiCtl + AdiRdCmd) = pa;
+	for(i = 0; i < 2000; i++){
+		v = *(volatile u32*)(AdiCtl + AdiRdData);
+		if((v & AdiReadBusy) == 0)
+			return v & 0xffff;
+		microdelay(1);
+	}
+	return 0xffff;
+}
+
+static void
+adi_write(u32 pa, u32 v)
+{
+	int i;
+
+	*(volatile u32*)pa = v & 0xffff;
+	for(i = 0; i < 1000; i++){
+		if(*(volatile u32*)(AdiCtl + AdiFifoSts) & AdiFifoEmpty)
+			break;
+		microdelay(1);
+	}
+}
+
+/*
+ * The state the vendor leaves to its clock init: the AP-domain gates in
+ * the PMU CGM and the RTC block's clocks in the ANA.  Read them back so
+ * one boot says what the bootloader left on.
+ */
+static void
+anaclockinit(void)
+{
+	u32 cgm, clken, ctl, s1, s2;
+
+	cgm = *(volatile u32*)(PmuApb + PmuCgmApEn);
+	clken = adi_read(AnaGlb + AnaRtcClkEn);
+	ctl = adi_read(AnaGlb + AnaRtcCtrl);
+
+	/* __adi_init() for ADI v1 (sc8830): priority 0, VBC channels. */
+	*(volatile u32*)(AdiCtl + AdiChnlPri) = 0;
+	*(volatile u32*)(AdiCtl + AdiChnlEn) |= (1 << 2) | (1 << 3);
+
+	if((cgm & BitCgm26m) == 0){
+		*(volatile u32*)(PmuApb + PmuCgmApEn) = cgm | BitCgm26m;
+		microdelay(10);
+	}
+	if((clken & (BitRtcArch | BitRtcRtc)) != (BitRtcArch | BitRtcRtc)){
+		adi_write(AnaGlb + AnaRtcClkEn, clken | BitRtcArch | BitRtcRtc);
+		microdelay(10);
+	}
+
+	s1 = adi_read(AnaWin + AnaRtcSec);
+	microdelay(2000);
+	s2 = adi_read(AnaWin + AnaRtcSec);
+	printk("CLK %d%d%d\n", (cgm & BitCgm26m) != 0,
+		(clken & (BitRtcArch | BitRtcRtc)) == (BitRtcArch | BitRtcRtc),
+		s1 != s2);
+	USED(ctl);
+}
+
+/*
  * The cycle counter.  PmcHz is nominal: we have no clocked reference to
  * calibrate against yet, so time may run a little fast or slow.  It is
  * divisible by 1000000, so the conversion is a 32-bit divide.
@@ -284,56 +382,37 @@ arm32timerack(void)
 {
 }
 
-/* Read the hardware counters back so a silent block is visible. */
+/*
+ * One digit per clock, so a single line off the panel settles each
+ * question: CLK <cgm26m><rtcclk><rtc-counts>, PMC (cycle counter),
+ * AON (timer 0 counts), SYS (the millisecond counter).
+ */
 void
 arm32timerdiag(void)
 {
-	u32 v1, v2, s1, s2, p1, p2;
+	u32 p1, p2, t1, t2, y1, y2;
 
-	/* The cycle counter is the clock we now run on: prove it moves. */
+	anaclockinit();
+
 	p1 = arm32pmcread();
 	microdelay(2000);
 	p2 = arm32pmcread();
-	printk("pmccntr %s %ux->%ux pmcr %ux perus %ud\n",
-		p1 != p2 ? "COUNTS" : "FROZEN", p1, p2, arm32pmcrread(),
-		pmcperus);
+	printk("PMC %d\n", p1 != p2);
 
-	/* The SYSCNT (0xf5204000) is the millisecond counter the
-	 * bootloader and the vendor kernel use. */
-	s1 = SYS(Syscount);
+	/* Program AON timer 0 the vendor way, then read its counter. */
+	TMR(AonInt) = AonIntClr;
+	TMR(AonCtl) = AonPeriod;
+	TMR(AonLoad) = 0x8000;
+	TMR(AonCtl) = AonPeriod | AonEnable;
+	t1 = TMR(0x10);
 	microdelay(2000);
-	s2 = SYS(Syscount);
-	printk("syscnt %s %u->%u ctl %ux\n",
-		s1 != s2 ? "COUNTS" : "FROZEN", s1, s2, SYS(Sysctl));
+	t2 = TMR(0x10);
+	printk("AON %d\n", t1 != t2);
 
-	/* The vendor's clocksource is AON timer 1 (+0x20) in TIMER_NEW
-	 * (CTL bit 8) mode, read through CNT_RD (+0x10 of that timer):
-	 *
-	 *   ctl = DISABLE|NEW|PERIOD; load = ULONG_MAX;
-	 *   ctl = NEW|PERIOD; ctl = ENABLE|NEW|PERIOD;
-	 *   read ~CNT_RD
-	 */
-	{
-		volatile u32 *t1 = (volatile u32*)(AonTmrBase + 0x20);
-		t1[0x08/4] = 0x40 | 0x100;	/* disable|new|period */
-		t1[0x00/4] = 0xffffffff;
-		t1[0x08/4] = 0x40 | 0x100;
-		t1[0x08/4] = 0x40 | 0x100 | 0x80;
-	}
+	y1 = SYS(Syscount);
 	microdelay(2000);
-	v1 = *(volatile u32*)(AonTmrBase + 0x20 + 0x10);
-	microdelay(2000);
-	v2 = *(volatile u32*)(AonTmrBase + 0x20 + 0x10);
-	printk("aon t1 %s cnt %ux->%ux (~%ux)\n",
-		v1 != v2 ? "COUNTS" : "FROZEN", v1, v2, ~v1);
-
-	v1 = TMR(0x10);
-	microdelay(2000);
-	v2 = TMR(0x10);
-	printk("timer %s eb0 %ux eb1 %ux ctl %ux load %ux val %ux cnt %ux->%ux int %ux\n",
-		v1 != v2 ? "COUNTS" : "FROZEN",
-		*(volatile u32*)(AonApb + Eb0), *(volatile u32*)(AonApb + Eb1),
-		TMR(AonCtl), TMR(AonLoad), TMR(0x04), v1, v2, TMR(AonInt));
+	y2 = SYS(Syscount);
+	printk("SYS %d\n", y1 != y2);
 }
 
 u32

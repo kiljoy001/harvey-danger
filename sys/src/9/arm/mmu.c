@@ -77,6 +77,11 @@ arm32mmuinit(void)
 	 * data abort, not a bus stall. */
 	for(pa = 0xf5000000; pa < 0xf6000000; pa += MiB)
 		arm32l1[pa >> 20] = section(pa, AttrDevice);
+	/* The ADI controller (0x40030000), the ANA slave window
+	 * (0x40038000) and the PMU APB (0x402b0000): the clock gates and
+	 * the 32 kHz live here. */
+	for(pa = 0x40000000; pa < 0x40300000; pa += MiB)
+		arm32l1[pa >> 20] = section(pa, AttrDevice);
 	arm32l1[UARTBASE >> 20] = section(UARTBASE & ~(MiB-1), AttrDevice);
 	/* The inherited framebuffer: normal non-cacheable, so the LCDC
 	 * sees every write and the console's copies do not stall. */
@@ -163,6 +168,8 @@ kernmap(u32 *l1)
 	for(i = (FBASE & ~(MiB-1)) >> 20; i < ((FBASE + FBH * FBSTRIDE + MiB-1) >> 20); i++)
 		l1[i] = arm32l1[i];
 	for(i = 0xf5000000 >> 20; i < 0xf6000000 >> 20; i++)
+		l1[i] = arm32l1[i];
+	for(i = 0x40000000 >> 20; i < 0x40300000 >> 20; i++)
 		l1[i] = arm32l1[i];
 #endif
 }
