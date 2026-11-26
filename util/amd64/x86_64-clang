@@ -75,7 +75,7 @@ exec "$CC" $FLAGS -fuse-ld=lld -nostdlib -static -no-pie \
 	-Wl,--allow-multiple-definition \
 	"$@" -fno-stack-protector \
 	-Wl,--start-group \
-	"$LIBCXX/lib/libc++.a" "$APEXINC/amd64/lib/libcxxabi.a" \
+	"$LIBCXX/lib/libc++.9front.a" "$APEXINC/amd64/lib/libcxxabi.a" \
 	"$LIBCXX/lib/libunwind.a" \
 	"$APEXLIB/libap.a" "$APEXLIB/libcompat.a" \
 	"$APEXLIB/obj/plan9syscall6.o" "$APEXLIB/obj/noteentry.o" \
