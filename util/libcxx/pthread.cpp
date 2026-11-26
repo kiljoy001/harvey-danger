@@ -22,6 +22,12 @@
 #include <unistd.h>
 
 extern "C" {
+#if defined(PLAN9FRONT) && defined(__x86_64__)
+/* 9front: the member's stack must be installed before the rfork, or its
+ * syscall frame lands on the creator's shared stack (see
+ * apex/src/9front/threadspawn.S). */
+int __apex_rfork_stack(int, void *, void (*)(void *), void *);
+#endif
 int semacquire(int32_t *, int);
 int32_t semrelease(int32_t *, int32_t);
 int tsemacquire(int32_t *, uint32_t);
@@ -484,7 +490,12 @@ int pthread_create(pthread_t *out, const pthread_attr_t *attr,
     t->done = 0;
 
     char *top = (char *)((uintptr_t)(t->stack + t->stack_size) & ~(uintptr_t)15);
+#if defined(PLAN9FRONT) && defined(__x86_64__)
+    int pid = __apex_rfork_stack(RFPROC | RFMEM | RFNOWAIT, top,
+                                 (void (*)(void *))thread_body, t);
+#else
     int pid = thread_spawn(RFPROC | RFMEM | RFNOWAIT, top, (void (*)(void *))thread_body, t);
+#endif
     if (pid < 0) {
         free(t->stack);
         free(t);
