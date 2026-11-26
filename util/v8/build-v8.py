@@ -21,36 +21,54 @@ import sys
 HERE = Path(__file__).resolve().parent
 HARVEY = HERE.parents[1]
 
+ARCHS = {
+    # arch: (gn target_cpu, GN toolchain name, extra args)
+    "arm64": ("arm64", "harvey_arm64", 'arm_control_flow_integrity = "none"\n'),
+    "x64": ("x64", "harvey_amd64", ""),
+}
+
 ARGS = """\
-is_debug=false
-target_cpu="arm64"
-target_os="linux"
-is_clang=true
-custom_toolchain="//harvey:harvey_arm64"
-use_custom_libcxx=false
-use_custom_libcxx_for_host=true
-use_sysroot=false
-v8_enable_lite_mode=true
-v8_enable_webassembly=false
-v8_enable_i18n_support=false
-v8_enable_temporal_support=false
-is_component_build=false
-v8_enable_sandbox=false
-cppgc_enable_caged_heap=false
-v8_enable_pointer_compression=false
-v8_enable_pointer_compression_shared_cage=false
-v8_enable_external_code_space=false
-v8_use_metagen=false
-v8_use_external_startup_data=false
-clang_use_chrome_plugins=false
-use_cppgc_clang_plugin=false
-arm_control_flow_integrity="none"
-v8_control_flow_integrity=false
-is_ubsan=false
-is_asan=false
-is_tsan=false
-is_msan=false
-"""
+is_debug = false
+target_cpu = "{cpu}"
+target_os = "linux"
+is_clang = true
+custom_toolchain = "//harvey:{toolchain}"
+# Host tools must run on the build machine, not on 9front.  An x64 target
+# on an x64 host would otherwise use the APEX toolchain for them.
+host_toolchain = "//build/toolchain/linux:clang_x64"
+# The same reasoning for mksnapshot and the other generators: x64-on-x64
+# would otherwise pick the APEX toolchain for them.
+v8_snapshot_toolchain = "//build/toolchain/linux:clang_x64"
+use_custom_libcxx = false
+use_custom_libcxx_for_host = true
+use_sysroot = false
+v8_enable_lite_mode = true
+v8_enable_webassembly = false
+v8_enable_i18n_support = false
+is_component_build = false
+v8_enable_sandbox = false
+# cppgc's caged heap reserves 4 GB of address space with a guard and relies
+# on munmap/MAP_FIXED semantics the target does not have; d8 needs no Oilpan.
+cppgc_enable_caged_heap = false
+v8_enable_pointer_compression = false
+v8_enable_pointer_compression_shared_cage = false
+v8_enable_external_code_space = false
+clang_use_chrome_plugins = false
+use_cppgc_clang_plugin = false
+v8_control_flow_integrity = false
+is_ubsan = false
+is_asan = false
+is_tsan = false
+is_msan = false
+v8_use_metagen = false
+v8_enable_temporal_support = false
+v8_use_external_startup_data = false
+{extra}"""
+
+
+def args_text(arch: str) -> str:
+    cpu, toolchain, extra = ARCHS[arch]
+    return ARGS.format(cpu=cpu, toolchain=toolchain, extra=extra)
 
 
 def run(cmd, cwd=None):
@@ -77,7 +95,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--v8", type=Path,
                     default=Path(os.environ.get("V8", HARVEY.parent / "v8")))
-    ap.add_argument("--out", default="out/harvey")
+    ap.add_argument("--arch", choices=sorted(ARCHS), default="arm64")
+    ap.add_argument("--out", default=None)
     ap.add_argument("--target", default="d8")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--force", action="store_true",
@@ -95,15 +114,18 @@ def main() -> None:
     dest.mkdir(exist_ok=True)
     shutil.copy2(HERE / "harvey" / "BUILD.gn", dest / "BUILD.gn")
     apply_patch(v8, HERE / "patches" / "v8-simd-harvey.patch")
+    apply_patch(v8, HERE / "patches" / "v8-x64-harvey.patch")
     apply_patch(v8, HERE / "patches" / "v8-readonly-harvey.patch")
     apply_patch(v8 / "third_party" / "abseil-cpp",
                 HERE / "patches" / "absl-harvey.patch")
 
-    out = v8 / args.out
+    outname = args.out or ("out/harvey" if args.arch == "arm64"
+                           else "out/harvey-" + args.arch)
+    out = v8 / outname
     out.mkdir(parents=True, exist_ok=True)
     argsfile = out / "args.gn"
     if args.force or not argsfile.exists():
-        argsfile.write_text(ARGS)
+        argsfile.write_text(args_text(args.arch))
 
     env = os.environ.copy()
     env["HARVEY"] = str(HARVEY)
