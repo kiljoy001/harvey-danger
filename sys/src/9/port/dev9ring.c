@@ -21,11 +21,20 @@
 #include "dat.h"
 #include "fns.h"
 #include "../port/error.h"
-#include "9ring.h"
+#include "hostring.h"
+#include "9ring_conn.h"
 
 typedef struct RingDev RingDev;
 typedef struct RingService RingService;
 typedef struct RingConn RingConn;
+typedef struct RingShared RingShared;
+
+/* A local connection needs one channel and its buffers, not the host
+ * region's ns half. */
+struct RingShared {
+	P9Channel channel;
+	P9HostBuffer buffer[P9_HOST_SLOTS];
+};
 
 struct RingConn {
 	QLock clienttx;
@@ -37,7 +46,7 @@ struct RingConn {
 	Rendez rserver;
 	Rendez rfree;
 	RingConn *next;
-	P9HostShared *shared;
+	RingShared *shared;
 	u64 id;
 	u32 free;
 	u16 tag[P9_HOST_SLOTS];
@@ -103,10 +112,8 @@ static RingDev hostdev;
 static QLock hosttxql;
 static QLock hostrxql;
 static Lock hostslotlock;
-static u32 hostfree = (1U << P9_HOST_SLOTS) - 1;
+static P9Conn hostconn;
 static int hostopen;
-static int hostcur = -1;
-static u32 hostrp, hostlen;
 
 static int
 hosthasrequest(void *unused)
@@ -115,7 +122,7 @@ hosthasrequest(void *unused)
 
 	USED(unused);
 	lock(&hostslotlock);
-	pending = hostfree != (1U << P9_HOST_SLOTS) - 1;
+	pending = hostconn.free != (1U << P9_HOST_SLOTS) - 1;
 	unlock(&hostslotlock);
 	return pending;
 }
@@ -372,8 +379,8 @@ ringhasrequest(void *v)
 	RingConn *r;
 
 	r = v;
-	return r->shared->channel.t_ring.head !=
-		r->shared->channel.t_ring.tail || !r->clientopen;
+	return r->shared->channel.t.head !=
+		r->shared->channel.t.tail || !r->clientopen;
 }
 
 static int
@@ -382,8 +389,8 @@ ringhasreply(void *v)
 	RingConn *r;
 
 	r = v;
-	return r->shared->channel.r_ring.head !=
-		r->shared->channel.r_ring.tail || !r->serveropen;
+	return r->shared->channel.r.head !=
+		r->shared->channel.r.tail || !r->serveropen;
 }
 
 static i32
@@ -413,7 +420,7 @@ ringconnread(RingConn *r, int client, void *va, i32 n)
 	}
 	while(*cur < 0){
 		if(client){
-			if(p9_rring_poll(&r->shared->channel.r_ring, &comp)){
+			if(p9_rring_poll(&r->shared->channel.r, &comp)){
 				if(comp.result >= P9_HOST_SLOTS ||
 				   comp.count < 7 || comp.count > P9_HOST_MSIZE ||
 				   comp.status != 0 || r->state[comp.result] != Slotreplied ||
@@ -430,7 +437,7 @@ ringconnread(RingConn *r, int client, void *va, i32 n)
 			}
 			sleep(ready, ringhasreply, r);
 		}else{
-			if(p9_tring_consume(&r->shared->channel.t_ring, &slot)){
+			if(p9_tring_consume(&r->shared->channel.t, &slot)){
 				if(slot.buf_addr >= P9_HOST_SLOTS ||
 				   slot.count < 7 || slot.count > P9_HOST_MSIZE ||
 				   r->state[slot.buf_addr] != Slotsubmitted ||
@@ -551,7 +558,7 @@ ringconnwrite(RingConn *r, int client, void *va, i32 n)
 		slot.type = m[4];
 		slot.count = n;
 		slot.buf_addr = i;
-		if(p9_tring_submit(&r->shared->channel.t_ring, &slot) < 0)
+		if(p9_tring_submit(&r->shared->channel.t, &slot) < 0)
 			error("9ring: service request ring full");
 		wakeup(&r->rserver);
 	}else{
@@ -571,7 +578,7 @@ ringconnwrite(RingConn *r, int client, void *va, i32 n)
 		comp.type = m[4];
 		comp.count = n;
 		comp.result = i;
-		if(p9_rring_complete(&r->shared->channel.r_ring, &comp) < 0)
+		if(p9_rring_complete(&r->shared->channel.r, &comp) < 0)
 			error("9ring: service reply ring full");
 		wakeup(&r->rclient);
 	}
@@ -589,8 +596,10 @@ ringinit(void)
 		   hostshared->version != P9_HOST_VERSION){
 			print("9ring: invalid host shared memory header\n");
 			hostshared = nil;
-		}else
+		}else{
+			p9conn_init(&hostconn, &hostshared->channel, hostshared->buffer);
 			print("9ring: host transport ready at %#llx\n", ringhostpa);
+		}
 	}
 }
 
@@ -963,6 +972,9 @@ ringclose(Chan *c)
 		if(c->flag & COPEN){
 			lock(&hostslotlock);
 			hostopen = 0;
+			if(hostshared != nil)
+				p9conn_init(&hostconn, &hostshared->channel,
+					hostshared->buffer);
 			unlock(&hostslotlock);
 		}
 	}
@@ -989,8 +1001,8 @@ static int
 tring_has_data(void *v)
 {
 	RingDev *r = v;
-	u32 head = __atomic_load_n(&r->chan->t_ring.head, __ATOMIC_ACQUIRE);
-	u32 tail = __atomic_load_n(&r->chan->t_ring.tail, __ATOMIC_RELAXED);
+	u32 head = __atomic_load_n(&r->chan->t.head, __ATOMIC_ACQUIRE);
+	u32 tail = __atomic_load_n(&r->chan->t.tail, __ATOMIC_RELAXED);
 	return (head != tail) || (r->client_open == 0);
 }
 
@@ -998,8 +1010,8 @@ static int
 rring_has_data(void *v)
 {
 	RingDev *r = v;
-	u32 head = __atomic_load_n(&r->chan->r_ring.head, __ATOMIC_ACQUIRE);
-	u32 tail = __atomic_load_n(&r->chan->r_ring.tail, __ATOMIC_RELAXED);
+	u32 head = __atomic_load_n(&r->chan->r.head, __ATOMIC_ACQUIRE);
+	u32 tail = __atomic_load_n(&r->chan->r.tail, __ATOMIC_RELAXED);
 	return (head != tail) || (r->server_open == 0);
 }
 
@@ -1008,10 +1020,8 @@ hostread(void *va, i32 n)
 {
 	Proc *up = externup();
 	P9Comp comp;
-	P9HostBuffer *b;
-	u32 wirelen;
 	i32 count;
-	int spins;
+	int rc, spins;
 
 	if(n <= 0)
 		return 0;
@@ -1021,31 +1031,14 @@ hostread(void *va, i32 n)
 		nexterror();
 	}
 	spins = 0;
-	while(hostcur < 0){
-		if(p9_rring_poll(&hostshared->channel.r_ring, &comp)){
-			if(comp.result >= P9_HOST_SLOTS)
-				error("9ring: invalid host completion slot");
-			if(comp.status != 0 || comp.count < 7 ||
-			   comp.count > P9_HOST_MSIZE){
-				lock(&hostslotlock);
-				hostfree |= 1U << comp.result;
-				unlock(&hostslotlock);
-				error("9ring: host request failed");
-			}
-			b = &hostshared->buffer[comp.result];
-			memmove(&wirelen, b->response, sizeof(wirelen));
-			if(wirelen != comp.count || b->response[5] != (u8)comp.tag ||
-			   b->response[6] != (u8)(comp.tag >> 8)){
-				lock(&hostslotlock);
-				hostfree |= 1U << comp.result;
-				unlock(&hostslotlock);
-				error("9ring: invalid host response");
-			}
-			hostcur = comp.result;
-			hostlen = comp.count;
-			hostrp = 0;
+	for(;;){
+		lock(&hostslotlock);
+		rc = p9conn_poll(&hostconn, &comp);
+		unlock(&hostslotlock);
+		if(rc > 0)
 			break;
-		}
+		if(rc < 0)
+			error("9ring: invalid host completion");
 		if(!hosthasrequest(nil)){
 			sleep(&hostdev.r_client, hosthasrequest, nil);
 			spins = 0;
@@ -1054,17 +1047,12 @@ hostread(void *va, i32 n)
 		/* The host cannot wake a guest Rendez without an interrupt. */
 		hostpause(&hostdev.r_client, spins++);
 	}
-	count = hostlen - hostrp;
-	if(count > n)
-		count = n;
-	memmove(va, hostshared->buffer[hostcur].response + hostrp, count);
-	hostrp += count;
-	if(hostrp == hostlen){
-		lock(&hostslotlock);
-		hostfree |= 1U << hostcur;
-		unlock(&hostslotlock);
-		hostcur = -1;
-	}
+	lock(&hostslotlock);
+	count = p9conn_read_response(&hostconn, va, n);
+	unlock(&hostslotlock);
+	if(count <= 0)
+		error("9ring: no host response");
+	wakeup(&hostdev.r_server);
 	poperror();
 	qunlock(&hostrxql);
 	return count;
@@ -1074,11 +1062,11 @@ static i32
 hostwrite(void *va, i32 n)
 {
 	Proc *up = externup();
-	P9Slot slot;
 	u8 *m;
-	int i;
+	u32 slot;
+	u16 tag;
 	u32 wirelen;
-	int spins;
+	int rc, spins;
 
 	if(n < 7 || n > P9_HOST_MSIZE)
 		error("9ring: invalid 9P message length");
@@ -1086,6 +1074,7 @@ hostwrite(void *va, i32 n)
 	memmove(&wirelen, m, sizeof(wirelen));
 	if(wirelen != n)
 		error("9ring: 9P length does not match write");
+	tag = m[5] | (m[6] << 8);
 	qlock(&hosttxql);
 	if(waserror()){
 		qunlock(&hosttxql);
@@ -1094,27 +1083,18 @@ hostwrite(void *va, i32 n)
 	spins = 0;
 	for(;;){
 		lock(&hostslotlock);
-		for(i = 0; i < P9_HOST_SLOTS; i++)
-			if(hostfree & (1U << i))
-				break;
-		if(i < P9_HOST_SLOTS)
-			hostfree &= ~(1U << i);
+		rc = p9conn_alloc(&hostconn, tag, m[4], &slot);
+		if(rc == P9AllocOk)
+			rc = p9conn_submit(&hostconn, slot, tag, m[4], m, n);
 		unlock(&hostslotlock);
-		if(i < P9_HOST_SLOTS)
+		if(rc == 0)
 			break;
+		if(rc == P9AllocDupTag)
+			error("9ring: tag already in flight");
 		hostpause(&hostdev.r_server, spins++);
 	}
-	memmove(hostshared->buffer[i].request, m, n);
-	memset(&slot, 0, sizeof(slot));
-	slot.tag = m[5] | (m[6] << 8);
-	slot.type = m[4];
-	slot.count = n;
-	slot.buf_addr = i;
-	spins = 0;
-	while(p9_tring_submit(&hostshared->channel.t_ring, &slot) < 0)
-		hostpause(&hostdev.r_server, spins++);
 #if defined(__x86_64__) || defined(__i386__)
-	outb(P9_HOST_DOORBELL_PORT, i);
+	outb(P9_HOST_DOORBELL_PORT, slot);
 #endif
 	wakeup(&hostdev.r_client);
 	poperror();
@@ -1148,8 +1128,8 @@ ringread(Chan *c, void *va, i32 n, i64 offset)
 			"path %llud t_head %ud t_tail %ud r_head %ud r_tail %ud "
 			"t_sub %llud t_con %llud r_comp %llud r_poll %llud\n",
 			r->path,
-			r->chan->t_ring.head, r->chan->t_ring.tail,
-			r->chan->r_ring.head, r->chan->r_ring.tail,
+			r->chan->t.head, r->chan->t.tail,
+			r->chan->r.head, r->chan->r.tail,
 			r->t_submitted, r->t_consumed,
 			r->r_completed, r->r_polled);
 		return readstr(offset, va, n, buf);
@@ -1158,7 +1138,7 @@ ringread(Chan *c, void *va, i32 n, i64 offset)
 		/* Client reads completions from R-Ring */
 		if(n < (i32)sizeof(P9Comp))
 			error(Etoosmall);
-		while(!p9_rring_poll(&r->chan->r_ring, &comp)){
+		while(!p9_rring_poll(&r->chan->r, &comp)){
 			if(r->server_open == 0)
 				return 0; /* EOF: server closed */
 			sleep(&r->r_client, rring_has_data, r);
@@ -1171,7 +1151,7 @@ ringread(Chan *c, void *va, i32 n, i64 offset)
 		/* Server reads submissions from T-Ring */
 		if(n < (i32)sizeof(P9Slot))
 			error(Etoosmall);
-		while(!p9_tring_consume(&r->chan->t_ring, &slot)){
+		while(!p9_tring_consume(&r->chan->t, &slot)){
 			if(r->client_open == 0)
 				return 0; /* EOF: client closed */
 			sleep(&r->r_server, tring_has_data, r);
@@ -1219,7 +1199,7 @@ ringwrite(Chan *c, void *va, i32 n, i64 offset)
 		if(n < (i32)sizeof(P9Slot))
 			error(Etoosmall);
 		memmove(&slot, va, sizeof(P9Slot));
-		if(p9_tring_submit(&r->chan->t_ring, &slot) < 0)
+		if(p9_tring_submit(&r->chan->t, &slot) < 0)
 			error("ring full");
 		r->t_submitted++;
 		wakeup(&r->r_server);
@@ -1230,7 +1210,7 @@ ringwrite(Chan *c, void *va, i32 n, i64 offset)
 		if(n < (i32)sizeof(P9Comp))
 			error(Etoosmall);
 		memmove(&comp, va, sizeof(P9Comp));
-		if(p9_rring_complete(&r->chan->r_ring, &comp) < 0)
+		if(p9_rring_complete(&r->chan->r, &comp) < 0)
 			error("ring full");
 		r->r_completed++;
 		wakeup(&r->r_client);
