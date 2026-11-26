@@ -48,22 +48,12 @@ def main() -> None:
     v8 = Path(args.v8).resolve()
     modes = set(args.args)
     tree = stage / "tree" / "js"
+    shutil.rmtree(stage / "tree", ignore_errors=True)
     tree.mkdir(parents=True, exist_ok=True)
-    if "hello" in modes:
-        hello = ROOT / "build" / "arm64-apex" / "hello.elf"
-        if not hello.exists():
-            sys.exit(f"missing {hello}")
-        shutil.copy2(hello, tree / "hello")
-    elif "v8hello" in modes:
-        v8hello = v8 / "out" / "harvey" / "v8_hello_world"
-        if not v8hello.exists():
-            sys.exit(f"missing {v8hello}; ninja -C {v8}/out/harvey v8_hello_world")
-        subprocess.run(["llvm-strip", "--strip-all", str(v8hello), "-o",
-                        str(tree / "v8hello")], check=True)
-    elif "apexfree" in modes:
-        af = Path("/tmp/opencode/apexfree")
+    if "apexfree" in modes:
+        af = ROOT / "build" / "arm64-browser" / "apexfree"
         if not af.exists():
-            sys.exit(f"missing {af}")
+            sys.exit(f"missing {af}; run util/browser/build-browser.py")
         shutil.copy2(af, tree / "apexfree")
     else:
         d8 = v8 / "out" / "harvey" / "d8"

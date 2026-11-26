@@ -109,7 +109,7 @@ slurpfile(char *path, char **out)
 	return tot;
 }
 
-int
+static int
 jsrun(char *code, char **out)
 {
 	int fd, n;

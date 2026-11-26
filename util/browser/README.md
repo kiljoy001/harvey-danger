@@ -121,15 +121,22 @@ until the controller publishes.
 * `gen` is a blocking stream.  `paintfs` is the first raster terminal; the
   next stages are `cssfs` (style before layout) and `jsfs` (a DOM/JS
   writer that bumps the generation stream).
-* `jsfs` runs `d8` as a normal child process.  The hang was never "d8 must
-  be init": the APEX `hello` child execs and is reaped, and `d8` prints its
-  result then wedges in `OnExit(isolate, true)` — V8's global dispose path
-  (`V8::Dispose` / `V8::DisposePlatform` / `isolate->Dispose`).
-  `patches/v8-exit-harvey.patch` changes normal exit to
-  `OnExit(isolate, false)`, which is what d8's own `quit()` does, so d8
-  exits cleanly and the parent reaps it.  `--single-threaded` does not
-  change the behaviour; the fault is the global dispose, not worker
-  threads.
+* `jsfs` runs `d8` as a normal child process.  The teardown hang was not an
+  exit-path bug in d8: `util/libcxx/compat.cpp`'s `posix_memalign` returned
+  an interior pointer for alignments above 16 and stored only the malloc
+  base at `p[-1]`.  `free()` (APEX's allocator) therefore read a bogus
+  `Bucket` header, so releasing the isolate block hung or faulted.  POSIX
+  requires a `posix_memalign` result to be freeable.
+  - Fix: `compat.cpp` stores a magic word plus the base 16 bytes before
+    the aligned pointer and starts the alignment window at `base+48`, so
+    the marker can never land on the 32-byte `Bucket` header; APEX
+    `free()` recovers the base when it sees the magic
+    (`util/libcxx/compat.cpp`, `apex/src/ap/plan9/malloc.c`).
+  - Regression probe: `util/browser/apexfree.cc` via
+    `python3 util/browser/test-browser.py apexfree 64 65536`.  It faulted
+    before the fix and reaches `apexfree freed` after it.
+  - `d8` now runs its normal `OnExit(isolate, true)` teardown; the
+    temporary exit patch was removed.
 * One full run showed an intermittent `fault fail, no segment ... pc 0x0`
   in a stage process; the same binary passed on re-run, so it looks like
   the kernel's demand-load race rather than an application fault.

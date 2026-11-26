@@ -8,6 +8,8 @@ filesystem servers use.  The harness is util/browser/test-browser.py.
 """
 
 from pathlib import Path
+import os
+import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -53,6 +55,14 @@ def main() -> None:
         cflags=["-D__HARVEY__"],
     )
     print(f"built {out / 'browsertest'} ({len(image)} bytes, entry {entry:#x})")
+
+    # Aligned-allocation regression probe (APEX + libc++ driver).
+    env = os.environ.copy()
+    env["HARVEY"] = str(ROOT)
+    subprocess.run([str(ROOT / "util" / "arm64" / "aarch64-clang++"),
+                    "-o", str(out / "apexfree"),
+                    str(HERE / "apexfree.cc")], env=env, check=True)
+    print(f"built {out / 'apexfree'}")
 
 
 if __name__ == "__main__":
