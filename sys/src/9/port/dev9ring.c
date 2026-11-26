@@ -1033,6 +1033,10 @@ hostread(void *va, i32 n)
 	spins = 0;
 	for(;;){
 		lock(&hostslotlock);
+		if(hostconn.rcur >= 0){
+			unlock(&hostslotlock);
+			break;
+		}
 		rc = p9conn_poll(&hostconn, &comp);
 		unlock(&hostslotlock);
 		if(rc > 0)
