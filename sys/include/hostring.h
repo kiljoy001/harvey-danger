@@ -15,7 +15,6 @@
 #define P9RING_NO_OFFSET_CHECKS
 #define P9RING_FENCE() coherence()
 
-extern void coherence(void);
 extern void *memcpy(void *, const void *, usize);
 
 #include <9ring.h>
