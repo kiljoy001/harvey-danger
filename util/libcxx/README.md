@@ -18,6 +18,16 @@ libc++ smoke test passed
 
 It is deliberately not a full libc++ port yet.
 
+## Rebuilding the archive
+
+`build/libcxx/lib/libc++.a` embeds `compat.o`.  Rebuild that member from
+the current `compat.cpp` whenever the compat layer changes; an archive
+carried forward from an older tree can shadow the runtime.  One such
+stale `compat.o` still defined `syscall` as an ENOSYS stub, which
+prevented abseil from seeing APEX's real futex and write syscalls (V8's
+worker threads aborted in `Mutex`/`FutexWaiter`).  `compat.cpp` no longer
+defines `syscall`; libap's implementation must win.
+
 ## What the build does
 
 - copies the libc++ headers into `build/libcxx/include/c++/v1` (API version 1,
