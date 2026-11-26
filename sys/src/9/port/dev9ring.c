@@ -114,6 +114,7 @@ static QLock hostrxql;
 static Lock hostslotlock;
 static P9Conn hostconn;
 static int hostopen;
+static int hostdead;	/* a close left requests unanswered */
 
 static int
 hosthasrequest(void *unused)
@@ -888,6 +889,10 @@ ringopen(Chan *c, int omode)
 		if(hostshared == nil)
 			error(Enonexist);
 		lock(&hostslotlock);
+		if(hostdead){
+			unlock(&hostslotlock);
+			error("9ring: channel has unreaped requests");
+		}
 		if(hostopen){
 			unlock(&hostslotlock);
 			error(Einuse);
@@ -972,9 +977,14 @@ ringclose(Chan *c)
 		if(c->flag & COPEN){
 			lock(&hostslotlock);
 			hostopen = 0;
-			if(hostshared != nil)
-				p9conn_init(&hostconn, &hostshared->channel,
-					hostshared->buffer);
+			/*
+			 * Retire replies the client never read.  A request
+			 * the host has not answered keeps its buffer: a
+			 * later open would accept a stale reply, so leave
+			 * the channel closed.
+			 */
+			if(hostshared != nil && p9conn_reap(&hostconn) != 0)
+				hostdead = 1;
 			unlock(&hostslotlock);
 		}
 	}
