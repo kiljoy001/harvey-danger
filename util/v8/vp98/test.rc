@@ -1,0 +1,166 @@
+#!/bin/rc
+# vp98 regression test on 9front.  Run from a shell whose namespace can
+# create /srv entries and mount:
+#
+#   rc /usr/scott/bin/vp98test.rc [/path/to/vp98]
+#
+# It publishes a server, mounts it, and drives the files with ordinary
+# shell commands.  Exits non-zero if any check fails.
+
+vp98=/usr/scott/bin/vp98
+if(! ~ $#* 0)
+	vp98=$1
+
+name=vp98test
+mnt=/n/$name
+fail=0
+
+fn expect_file {
+	# expect_file <file> <want> <label>
+	got=`{cat $1}
+	if(~ $"got $"2)
+		echo 'ok   ' $3
+	if(! ~ $"got $"2){
+		echo 'FAIL ' $3': got ['$"got'] want ['$"2']'
+		fail=1
+	}
+}
+
+fn empty_file {
+	# empty_file <file> <label>
+	v=`{cat $1}
+	if(~ $#v 0)
+		echo 'ok   ' $2
+	if(! ~ $#v 0){
+		echo 'FAIL ' $2': got ['$"v']'
+		fail=1
+	}
+}
+
+fn status_is {
+	# status_is <job> <first word> <label>
+	st=`{cat $mnt/$1/status}
+	if(~ $st(1) $2)
+		echo 'ok   ' $3
+	if(! ~ $st(1) $2){
+		echo 'FAIL ' $3': status ['$"st']'
+		fail=1
+	}
+}
+
+mkdir -p $mnt
+unmount $mnt >[2]/dev/null
+$vp98 -s $name -t 2000 >[2]/tmp/vp98.log &
+srvpid=$apid
+sleep 1
+if(! mount -n /srv/$name $mnt){
+	echo 'FAIL mount'
+	cat /tmp/vp98.log
+	echo kill >/proc/$srvpid/note
+	exit mount
+}
+echo 'ok    mounted'
+
+found=0
+for(i in `{ls $mnt})
+	if(~ $i */clone)
+		found=1
+if(~ $found 1)
+	echo 'ok    root lists clone'
+if(! ~ $found 1){
+	echo 'FAIL root lists clone'
+	fail=1
+}
+
+# --- print output -----------------------------------------------------
+id=`{cat $mnt/clone}
+echo 'print(6*7)' > $mnt/$id/src
+expect_file $mnt/$id/src 'print(6*7)' 'src readback'
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 42 'print output'
+empty_file $mnt/$id/val 'print leaves no value'
+status_is $id ok 'status ok'
+
+# --- completion value and multiple arguments --------------------------
+id=`{cat $mnt/clone}
+echo 'print(1, 2, 3)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out '1 2 3' 'print multiple arguments'
+
+id=`{cat $mnt/clone}
+echo '40+2' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/val 42 'completion value'
+empty_file $mnt/$id/out 'value-only script has no output'
+
+# --- each run gets a fresh context ------------------------------------
+id=`{cat $mnt/clone}
+echo 'var leak = 1' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+id=`{cat $mnt/clone}
+echo 'typeof leak' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/val undefined 'fresh context per run'
+
+# --- exceptions -------------------------------------------------------
+id=`{cat $mnt/clone}
+echo 'throw new Error("boom")' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+status_is $id error 'exception status'
+e=`{cat $mnt/$id/err}
+if(~ $"e *boom*)
+	echo 'ok    exception text'
+if(! ~ $"e *boom*){
+	echo 'FAIL exception text: '$"e
+	fail=1
+}
+
+# --- builtins V8 is expected to have ----------------------------------
+id=`{cat $mnt/clone}
+echo 'JSON.stringify({a:[1,2,3], b:"x"})' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/val '{"a":[1,2,3],"b":"x"}' 'JSON'
+
+id=`{cat $mnt/clone}
+echo 'BigInt(2)**BigInt(64)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/val 18446744073709551616 'BigInt'
+
+# --- timeout and recovery ---------------------------------------------
+id=`{cat $mnt/clone}
+echo 'while(1){}' > $mnt/$id/src
+echo 'timeout 300' > $mnt/$id/ctl
+echo run > $mnt/$id/ctl
+status_is $id error 'timeout status'
+e=`{cat $mnt/$id/err}
+if(~ $"e *timeout*)
+	echo 'ok    timeout text'
+if(! ~ $"e *timeout*){
+	echo 'FAIL timeout text: '$"e
+	fail=1
+}
+
+id=`{cat $mnt/clone}
+echo '6*7' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/val 42 'server survives a timeout'
+
+# --- remove -----------------------------------------------------------
+id=`{cat $mnt/clone}
+echo remove > $mnt/$id/ctl
+if(! test -d $mnt/$id)
+	echo 'ok    removed job'
+if(test -d $mnt/$id){
+	echo 'FAIL removed job still visible'
+	fail=1
+}
+
+# --- cleanup ----------------------------------------------------------
+unmount $mnt
+echo kill >/proc/$srvpid/note
+
+if(~ $fail 0)
+	echo PASS
+if(! ~ $fail 0)
+	echo FAIL
+exit $fail

@@ -63,6 +63,9 @@ is_msan = false
 v8_use_metagen = false
 v8_enable_temporal_support = false
 v8_use_external_startup_data = false
+# Also produce libv8_monolith.a, which is what embedders (util/v8/vp98)
+# link.  It archives the same objects d8 links, so it costs no recompiles.
+v8_monolithic = true
 {extra}"""
 
 
