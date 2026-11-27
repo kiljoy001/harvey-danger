@@ -42,7 +42,7 @@ v8_snapshot_toolchain = "//build/toolchain/linux:clang_x64"
 use_custom_libcxx = false
 use_custom_libcxx_for_host = true
 use_sysroot = false
-v8_enable_lite_mode = true
+v8_enable_lite_mode = {lite}
 v8_enable_webassembly = false
 v8_enable_i18n_support = false
 is_component_build = false
@@ -69,9 +69,10 @@ v8_monolithic = true
 {extra}"""
 
 
-def args_text(arch: str) -> str:
+def args_text(arch: str, full: bool = False) -> str:
     cpu, toolchain, extra = ARCHS[arch]
-    return ARGS.format(cpu=cpu, toolchain=toolchain, extra=extra)
+    return ARGS.format(cpu=cpu, toolchain=toolchain, extra=extra,
+                       lite="false" if full else "true")
 
 
 def run(cmd, cwd=None):
@@ -104,6 +105,9 @@ def main() -> None:
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--force", action="store_true",
                     help="regenerate args.gn even if it exists")
+    ap.add_argument("--full", action="store_true",
+                    help="build with the JIT (Sparkplug, Maglev, Turbofan) "
+                         "instead of lite/jitless mode")
     args = ap.parse_args()
 
     v8 = args.v8.resolve()
@@ -122,13 +126,15 @@ def main() -> None:
     apply_patch(v8 / "third_party" / "abseil-cpp",
                 HERE / "patches" / "absl-harvey.patch")
 
-    outname = args.out or ("out/harvey" if args.arch == "arm64"
-                           else "out/harvey-" + args.arch)
+    base = "out/harvey" if args.arch == "arm64" else "out/harvey-" + args.arch
+    if args.full:
+        base += "-full"
+    outname = args.out or base
     out = v8 / outname
     out.mkdir(parents=True, exist_ok=True)
     argsfile = out / "args.gn"
     if args.force or not argsfile.exists():
-        argsfile.write_text(args_text(args.arch))
+        argsfile.write_text(args_text(args.arch, args.full))
 
     env = os.environ.copy()
     env["HARVEY"] = str(HARVEY)

@@ -65,6 +65,8 @@ def main() -> None:
     ap.add_argument("--v8", default=str(DEFAULT_V8))
     ap.add_argument("--out", default=None, help="V8 out directory")
     ap.add_argument("--cc", default=None, help="x86_64-clang++ driver")
+    ap.add_argument("-o", "--output", default=None,
+                    help="ELF path (default build/vp98/vp98.elf)")
     args = ap.parse_args()
 
     v8 = Path(args.v8).resolve()
@@ -76,7 +78,8 @@ def main() -> None:
 
     build = HARVEY / "build/vp98"
     build.mkdir(parents=True, exist_ok=True)
-    elf = build / "vp98.elf"
+    elf = Path(args.output) if args.output else build / "vp98.elf"
+    elf.parent.mkdir(parents=True, exist_ok=True)
 
     flags = d8_compile_flags(out_dir)
     cmd = [str(cc), *flags, str(HERE / "vp98.cc"),

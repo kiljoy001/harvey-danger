@@ -48,9 +48,11 @@ fn status_is {
 	}
 }
 
-mkdir -p $mnt
 unmount $mnt >[2]/dev/null
-$vp98 -s $name -t 2000 >[2]/tmp/vp98.log &
+if(! test -d $mnt)
+	mkdir -p $mnt
+rm -rf /tmp/vp98test.ws >[2]/dev/null
+$vp98 -s $name -t 2000 -r /tmp/vp98test.ws >[2]/tmp/vp98.log &
 srvpid=$apid
 sleep 1
 if(! mount -n /srv/$name $mnt){
@@ -144,6 +146,65 @@ id=`{cat $mnt/clone}
 echo '6*7' > $mnt/$id/src
 echo run > $mnt/$id/ctl
 expect_file $mnt/$id/val 42 'server survives a timeout'
+
+# --- fs API and workspace sandbox ------------------------------------
+id=`{cat $mnt/clone}
+echo 'fs.write("a.txt","hello"); fs.mkdir("d"); fs.write("d/n","12345"); var st=fs.stat("d/n"); var names=fs.list("d").join(","); fs.remove("d/n"); print(fs.read("a.txt"), names, st.size, st.isdir, fs.exists("d/n"))' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'hello n 5 false false' 'fs write/read/list/stat/remove'
+
+id=`{cat $mnt/clone}
+echo 'try { fs.read("../etc/passwd") } catch(e) { print("rel:" + e.message) } try { fs.read("/etc/passwd") } catch(e) { print("abs:" + e.message) }' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'rel:fs: path escapes the workspace abs:fs: absolute paths are not allowed' 'fs sandbox'
+
+# --- timers and the scheduler ----------------------------------------
+id=`{cat $mnt/clone}
+echo 'var o=[]; setTimeout(()=>o.push(1),30); setTimeout(()=>o.push(2),0); Promise.resolve().then(()=>o.push(0)); setTimeout(()=>print(o.join("")),60)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 021 'timer order'
+status_is $id ok 'timer status'
+
+id=`{cat $mnt/clone}
+echo 'var n=0; var t=setInterval(()=>{n++; if(n==3){clearInterval(t); print("n="+n)}},10)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'n=3' 'setInterval and clearInterval'
+
+id=`{cat $mnt/clone}
+echo 'var o=[]; setImmediate(()=>o.push("i")); queueMicrotask(()=>o.push("m")); setTimeout(()=>o.push("t"),0); setTimeout(()=>{print(o.join("")); print(typeof sched.stats().tasks)},10)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'mit number' 'setImmediate, microtask, sched.stats'
+
+id=`{cat $mnt/clone}
+echo 'setInterval(()=>{},10)' > $mnt/$id/src
+echo 'timeout 300' > $mnt/$id/ctl
+echo run > $mnt/$id/ctl
+status_is $id error 'timer job timeout'
+
+# --- bundler output (optional file supplied by the harness) ----------
+if(test -f /tmp/vp98-testproj.js){
+	id=`{cat $mnt/clone}
+	cat /tmp/vp98-testproj.js > $mnt/$id/src
+	echo run > $mnt/$id/ctl
+	o=`{cat $mnt/$id/out}
+	if(~ $"o 'sum=5 math OK! 8 pow=1024')
+		echo 'ok    bundled project'
+	if(! ~ $"o 'sum=5 math OK! 8 pow=1024'){
+		echo 'FAIL bundled project: '$"o
+		fail=1
+	}
+}
+
+# --- file modes -------------------------------------------------------
+id=`{cat $mnt/clone}
+echo '1' > $mnt/$id/src
+m=`{ls -l $mnt/$id/out}
+if(~ $"m --r*)
+	echo 'ok    out is read-only'
+if(! ~ $"m --r*){
+	echo 'FAIL out mode: '$"m
+	fail=1
+}
 
 # --- remove -----------------------------------------------------------
 id=`{cat $mnt/clone}

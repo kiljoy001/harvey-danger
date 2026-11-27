@@ -29,8 +29,14 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
+#include <climits>
 #include <cstring>
 #include <ctime>
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -129,7 +135,7 @@ enum {
 static const uint32_t kMsize = 8192;
 static const size_t kMaxSrc = 1u << 20;
 static const size_t kMaxOut = 1u << 20;
-static const size_t kMaxJobs = 16;
+static const size_t kMaxJobs = 64;
 
 struct In {
 	const uint8_t *b;
@@ -230,6 +236,8 @@ struct Job {
 	uint32_t id = 0;
 	std::string src, out, err, val;
 	std::string status = "idle";
+	std::string owner;		/* attach uname */
+	std::string root;		/* workspace directory */
 	int timeout = 5000;
 	bool removed = false;
 	bool outTruncated = false;
@@ -239,6 +247,63 @@ struct Job {
 static std::map<uint32_t, std::unique_ptr<Job>> g_jobs;
 static uint32_t g_nextJob = 1;
 static int g_defaultTimeout = 5000;
+static std::string g_baseRoot = "/tmp/vp98";
+static std::string g_serverUser;	/* attach must name this user */
+
+static std::string
+currentUser()
+{
+	char buf[64];
+	long n;
+	int fd;
+
+	fd = (int)plan9syscall6(SysOpen, (long)"/dev/user", 0, 0, 0, 0, 0);
+	if(fd < 0)
+		return std::string();
+	n = plan9syscall6(SysRead, fd, (long)buf, sizeof buf - 1, 0, 0, 0);
+	plan9syscall6(SysClose, fd, 0, 0, 0, 0, 0);
+	if(n <= 0)
+		return std::string();
+	std::string s(buf, (size_t)n);
+	while(!s.empty() && (s.back() == '\n' || s.back() == ' ' ||
+	    s.back() == '\t'))
+		s.pop_back();
+	return s;
+}
+
+static bool
+ensureDir(const std::string &path)
+{
+	if(mkdir(path.c_str(), 0700) == 0)
+		return true;
+	return errno == EEXIST;
+}
+
+static void
+rmtree(const std::string &path)
+{
+	DIR *d = opendir(path.c_str());
+	struct dirent *de;
+
+	if(d == nullptr){
+		remove(path.c_str());
+		return;
+	}
+	while((de = readdir(d)) != nullptr){
+		std::string p;
+		struct stat st;
+
+		if(strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
+			continue;
+		p = path + "/" + de->d_name;
+		if(stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
+			rmtree(p);
+		else
+			remove(p.c_str());
+	}
+	closedir(d);
+	remove(path.c_str());
+}
 
 static Job *
 jobById(uint32_t id)
@@ -248,15 +313,26 @@ jobById(uint32_t id)
 }
 
 static int
-newJob()
+newJob(const std::string &owner)
 {
+	uint32_t id;
+	std::string root;
+
 	if(g_jobs.size() >= kMaxJobs)
 		return -1;
-	uint32_t id = g_nextJob++;
-	g_jobs[id] = std::make_unique<Job>();
-	g_jobs[id]->id = id;
-	g_jobs[id]->timeout = g_defaultTimeout;
-	g_jobs[id]->mtime = time(nullptr);
+	if(!ensureDir(g_baseRoot))
+		return -1;
+	id = g_nextJob++;
+	root = g_baseRoot + "/" + std::to_string(id);
+	if(!ensureDir(root))
+		return -1;
+	auto j = std::make_unique<Job>();
+	j->id = id;
+	j->owner = owner;
+	j->root = root;
+	j->timeout = g_defaultTimeout;
+	j->mtime = time(nullptr);
+	g_jobs[id] = std::move(j);
 	return (int)id;
 }
 
@@ -279,6 +355,634 @@ static std::unique_ptr<v8::Platform> g_platform;
 static v8::Isolate *g_iso;
 static v8::ArrayBuffer::Allocator *g_allocator;
 static Job *g_cur;
+
+static std::string exceptionText(v8::Isolate *, v8::Local<v8::Context>,
+    v8::TryCatch &);
+
+/* ------------------------------------------------------------------ */
+/* Workspace sandbox                                                  */
+
+static bool
+resolveJobPath(const std::string &rel, std::string &out, std::string &err)
+{
+	if(g_cur == nullptr){
+		err = "no current job";
+		return false;
+	}
+	out = g_cur->root;
+	if(rel.empty())
+		return true;
+	if(rel[0] == '/'){
+		err = "absolute paths are not allowed";
+		return false;
+	}
+	size_t i = 0;
+	while(i < rel.size()){
+		while(i < rel.size() && rel[i] == '/')
+			i++;
+		size_t start = i;
+		while(i < rel.size() && rel[i] != '/')
+			i++;
+		std::string c = rel.substr(start, i - start);
+		if(c.empty() || c == ".")
+			continue;
+		if(c == ".."){
+			if(out == g_cur->root){
+				err = "path escapes the workspace";
+				return false;
+			}
+			out.erase(out.rfind('/'));
+			continue;
+		}
+		out += "/";
+		out += c;
+	}
+	return true;
+}
+
+static void
+throwErr(v8::Isolate *iso, const std::string &msg)
+{
+	iso->ThrowException(v8::Exception::Error(
+	    v8::String::NewFromUtf8(iso, msg.data(), v8::NewStringType::kNormal,
+	    (int)msg.size()).ToLocalChecked()));
+}
+
+static void
+setProp(v8::Isolate *iso, v8::Local<v8::Context> ctx, v8::Local<v8::Object> o,
+    const char *key, v8::Local<v8::Value> value)
+{
+	o->Set(ctx, v8::String::NewFromUtf8(iso, key).ToLocalChecked(),
+	    value).Check();
+}
+
+static bool
+argString(v8::Isolate *iso, v8::Local<v8::Value> v, std::string &out)
+{
+	v8::String::Utf8Value u(iso, v);
+
+	if(!v->IsString() || *u == nullptr)
+		return false;
+	out.assign(*u, u.length());
+	return true;
+}
+
+static bool
+fsPath(const v8::FunctionCallbackInfo<v8::Value> &info, std::string &path)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	std::string rel, err;
+
+	if(info.Length() < 1 || !argString(iso, info[0], rel)){
+		throwErr(iso, "fs: path must be a string");
+		return false;
+	}
+	if(!resolveJobPath(rel, path, err)){
+		throwErr(iso, "fs: " + err);
+		return false;
+	}
+	return true;
+}
+
+static std::string
+baseName(const std::string &path)
+{
+	size_t slash = path.rfind('/');
+
+	return slash == std::string::npos ? path : path.substr(slash + 1);
+}
+
+static void
+fsReadCommon(const v8::FunctionCallbackInfo<v8::Value> &info, bool bytes)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	std::string path, data;
+	char buf[65536];
+
+	if(!fsPath(info, path))
+		return;
+	int fd = open(path.c_str(), O_RDONLY);
+	if(fd < 0){
+		throwErr(iso, "fs: " + path + ": " + strerror(errno));
+		return;
+	}
+	for(;;){
+		ssize_t n = read(fd, buf, sizeof buf);
+		if(n < 0){
+			int e = errno;
+			close(fd);
+			throwErr(iso, "fs: " + path + ": " + strerror(e));
+			return;
+		}
+		if(n == 0)
+			break;
+		if(data.size() + (size_t)n > 64u * 1024 * 1024){
+			close(fd);
+			throwErr(iso, "fs: file too large (64 MiB limit)");
+			return;
+		}
+		data.append(buf, (size_t)n);
+	}
+	close(fd);
+
+	if(bytes){
+		v8::Local<v8::ArrayBuffer> ab = v8::ArrayBuffer::New(iso,
+		    data.size());
+		if(!data.empty())
+			memcpy(ab->Data(), data.data(), data.size());
+		info.GetReturnValue().Set(ab);
+		return;
+	}
+	info.GetReturnValue().Set(v8::String::NewFromUtf8(iso, data.data(),
+	    v8::NewStringType::kNormal, (int)data.size()).ToLocalChecked());
+}
+
+static void
+fsRead(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	fsReadCommon(info, false);
+}
+
+static void
+fsReadBytes(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	fsReadCommon(info, true);
+}
+
+static void
+fsWriteCommon(const v8::FunctionCallbackInfo<v8::Value> &info, bool append)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	std::string path;
+	const char *p = nullptr;
+	size_t n = 0;
+	ssize_t total = 0;
+	int flags, fd;
+
+	if(!fsPath(info, path))
+		return;
+	if(info.Length() < 2){
+		throwErr(iso, "fs: write needs data");
+		return;
+	}
+	if(info[1]->IsString()){
+		v8::String::Utf8Value u(iso, info[1]);
+		if(*u == nullptr){
+			throwErr(iso, "fs: cannot encode string");
+			return;
+		}
+		p = *u;
+		n = u.length();
+	}else if(info[1]->IsArrayBuffer()){
+		v8::Local<v8::ArrayBuffer> ab = info[1].As<v8::ArrayBuffer>();
+		p = (const char *)ab->Data();
+		n = ab->ByteLength();
+	}else if(info[1]->IsArrayBufferView()){
+		v8::Local<v8::ArrayBufferView> av =
+		    info[1].As<v8::ArrayBufferView>();
+		v8::Local<v8::ArrayBufferBase> ab = av->GetBuffer();
+		p = (const char *)ab->Data() + av->ByteOffset();
+		n = av->ByteLength();
+	}else{
+		throwErr(iso, "fs: data must be a string, ArrayBuffer or view");
+		return;
+	}
+	flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC);
+	fd = open(path.c_str(), flags, 0600);
+	if(fd < 0){
+		throwErr(iso, "fs: " + path + ": " + strerror(errno));
+		return;
+	}
+	while(n > 0){
+		ssize_t w = write(fd, p, n);
+		if(w <= 0){
+			int e = errno;
+			close(fd);
+			throwErr(iso, "fs: " + path + ": " + strerror(e));
+			return;
+		}
+		p += w;
+		n -= (size_t)w;
+		total += w;
+	}
+	close(fd);
+	info.GetReturnValue().Set((double)total);
+}
+
+static void
+fsWrite(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	fsWriteCommon(info, false);
+}
+
+static void
+fsAppend(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	fsWriteCommon(info, true);
+}
+
+static void
+fsList(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	v8::Local<v8::Context> ctx = iso->GetCurrentContext();
+	std::string path;
+	std::vector<std::string> names;
+	struct dirent *de;
+	DIR *d;
+
+	if(!fsPath(info, path))
+		return;
+	d = opendir(path.c_str());
+	if(d == nullptr){
+		throwErr(iso, "fs: " + path + ": " + strerror(errno));
+		return;
+	}
+	while((de = readdir(d)) != nullptr){
+		if(strcmp(de->d_name, ".") == 0 || strcmp(de->d_name, "..") == 0)
+			continue;
+		names.push_back(de->d_name);
+	}
+	closedir(d);
+	v8::Local<v8::Array> arr = v8::Array::New(iso, names.size());
+	for(size_t i = 0; i < names.size(); i++)
+		arr->Set(ctx, (uint32_t)i, v8::String::NewFromUtf8(iso,
+		    names[i].c_str()).ToLocalChecked()).Check();
+	info.GetReturnValue().Set(arr);
+}
+
+static void
+fsStat(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	v8::Local<v8::Context> ctx = iso->GetCurrentContext();
+	std::string path;
+	struct stat st;
+
+	if(!fsPath(info, path))
+		return;
+	if(stat(path.c_str(), &st) < 0){
+		throwErr(iso, "fs: " + path + ": " + strerror(errno));
+		return;
+	}
+	v8::Local<v8::Object> o = v8::Object::New(iso);
+	setProp(iso, ctx, o, "name", v8::String::NewFromUtf8(iso,
+	    baseName(path).c_str()).ToLocalChecked());
+	setProp(iso, ctx, o, "path", v8::String::NewFromUtf8(iso,
+	    path.c_str()).ToLocalChecked());
+	setProp(iso, ctx, o, "size", v8::Number::New(iso, (double)st.st_size));
+	setProp(iso, ctx, o, "mode",
+	    v8::Integer::New(iso, st.st_mode & 07777));
+	setProp(iso, ctx, o, "isdir",
+	    v8::Boolean::New(iso, S_ISDIR(st.st_mode)));
+	setProp(iso, ctx, o, "mtime",
+	    v8::Number::New(iso, (double)st.st_mtime));
+	info.GetReturnValue().Set(o);
+}
+
+static void
+fsExists(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	std::string path;
+	struct stat st;
+
+	if(!fsPath(info, path))
+		return;
+	info.GetReturnValue().Set(stat(path.c_str(), &st) == 0);
+}
+
+static void
+fsMkdir(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	std::string path;
+
+	if(!fsPath(info, path))
+		return;
+	if(mkdir(path.c_str(), 0700) < 0)
+		throwErr(iso, "fs: " + path + ": " + strerror(errno));
+}
+
+static void
+fsRemove(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	std::string path;
+
+	if(!fsPath(info, path))
+		return;
+	if(remove(path.c_str()) < 0)
+		throwErr(iso, "fs: " + path + ": " + strerror(errno));
+}
+
+static void
+fsRoot(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+
+	info.GetReturnValue().Set(v8::String::NewFromUtf8(iso,
+	    g_cur == nullptr ? "" : g_cur->root.c_str()).ToLocalChecked());
+}
+
+/* ------------------------------------------------------------------ */
+/* ULE-inspired timer/task scheduler                                  */
+/*
+ * Timers are runnable at their deadline.  ULE's idea that matters here
+ * is scoring a task by how much it sleeps versus how much CPU it uses:
+ * a task that mostly sleeps (a short timer, an interval that yields) is
+ * interactive and outranks a task that keeps burning its quantum, which
+ * decays to batch.  There is one run queue (the server is single
+ * threaded); realtime covers 0-1 ms timers and setImmediate.
+ */
+
+enum TaskClass {
+	TCRealtime = 0,
+	TCInteractive = 1,
+	TCNormal = 2,
+	TCBatch = 3,
+};
+
+struct Task {
+	int id = 0;
+	int64_t deadline = 0;		/* ns, monotonic */
+	int64_t period = 0;		/* ns, 0 = one shot */
+	int64_t lastWake = 0;
+	double interactivity = 0.5;
+	TaskClass cls = TCNormal;
+	bool alive = true;
+	v8::Global<v8::Function> fn;
+	std::vector<v8::Global<v8::Value>> args;
+};
+
+static std::vector<std::unique_ptr<Task>> g_tasks;
+static int g_nextTask = 1;
+
+static int64_t
+nowNs()
+{
+	return std::chrono::duration_cast<std::chrono::nanoseconds>(
+	    std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+static void
+clearTasks()
+{
+	for(auto &t : g_tasks){
+		if(!t->fn.IsEmpty())
+			t->fn.Reset();
+		for(auto &a : t->args)
+			a.Reset();
+	}
+	g_tasks.clear();
+}
+
+static int
+effectiveClass(const Task &t)
+{
+	if(t.cls != TCNormal)
+		return (int)t.cls;
+	if(t.interactivity > 0.75)
+		return TCInteractive;
+	if(t.interactivity < 0.25)
+		return TCBatch;
+	return TCNormal;
+}
+
+static Task *
+pickReady(int64_t now)
+{
+	Task *best = nullptr;
+	int bestClass = 99;
+
+	for(auto &tp : g_tasks){
+		Task &t = *tp;
+		int c;
+
+		if(!t.alive || t.deadline > now)
+			continue;
+		c = effectiveClass(t);
+		if(best == nullptr || c < bestClass ||
+		    (c == bestClass && t.deadline < best->deadline) ||
+		    (c == bestClass && t.deadline == best->deadline &&
+		    t.id < best->id)){
+			best = &t;
+			bestClass = c;
+		}
+	}
+	return best;
+}
+
+static bool
+haveTasks()
+{
+	for(auto &t : g_tasks)
+		if(t->alive)
+			return true;
+	return false;
+}
+
+static int64_t
+nextDeadline()
+{
+	int64_t best = INT64_MAX;
+
+	for(auto &t : g_tasks)
+		if(t->alive && t->deadline < best)
+			best = t->deadline;
+	return best;
+}
+
+static void
+timerNew(const v8::FunctionCallbackInfo<v8::Value> &info, bool interval)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	v8::Local<v8::Context> ctx = iso->GetCurrentContext();
+	double ms = 0;
+
+	if(info.Length() < 1 || !info[0]->IsFunction()){
+		throwErr(iso, "timer: first argument must be a function");
+		return;
+	}
+	if(info.Length() > 1 && info[1]->IsNumber())
+		ms = info[1]->NumberValue(ctx).FromMaybe(0);
+	if(ms < 0)
+		ms = 0;
+	if(ms > 3600000)
+		ms = 3600000;
+
+	auto t = std::make_unique<Task>();
+	t->id = g_nextTask++;
+	t->deadline = nowNs() + (int64_t)(ms * 1000000.0);
+	t->lastWake = t->deadline;
+	t->period = interval ? (int64_t)(std::max(1.0, ms) * 1000000.0) : 0;
+	t->cls = ms <= 1 ? TCRealtime : ms < 50 ? TCInteractive : TCNormal;
+	t->fn.Reset(iso, info[0].As<v8::Function>());
+	for(int i = 2; i < info.Length(); i++)
+		t->args.emplace_back(iso, info[i]);
+	g_tasks.push_back(std::move(t));
+	info.GetReturnValue().Set(g_tasks.back()->id);
+}
+
+static void
+jsSetTimeout(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	timerNew(info, false);
+}
+
+static void
+jsSetInterval(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	timerNew(info, true);
+}
+
+static void
+jsSetImmediate(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	timerNew(info, false);
+}
+
+static void
+jsClearTimer(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	int id;
+
+	if(info.Length() < 1 || !info[0]->IsNumber()){
+		throwErr(info.GetIsolate(), "clearTimeout: need a timer id");
+		return;
+	}
+	id = (int)info[0]->Int32Value(info.GetIsolate()->GetCurrentContext())
+	    .FromMaybe(0);
+	for(auto &t : g_tasks){
+		if(t->id != id || !t->alive)
+			continue;
+		t->alive = false;
+		t->fn.Reset();
+		for(auto &a : t->args)
+			a.Reset();
+	}
+}
+
+static void
+jsQueueMicrotask(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+
+	if(info.Length() < 1 || !info[0]->IsFunction()){
+		throwErr(iso, "queueMicrotask: need a function");
+		return;
+	}
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+	iso->EnqueueMicrotask(info[0].As<v8::Function>());
+#pragma clang diagnostic pop
+}
+
+static void
+jsSchedStats(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	v8::Local<v8::Context> ctx = iso->GetCurrentContext();
+	int counts[4] = { 0, 0, 0, 0 };
+
+	for(auto &t : g_tasks){
+		if(t->alive)
+			counts[effectiveClass(*t)]++;
+	}
+	v8::Local<v8::Object> o = v8::Object::New(iso);
+	setProp(iso, ctx, o, "tasks", v8::Integer::New(iso,
+	    counts[0] + counts[1] + counts[2] + counts[3]));
+	setProp(iso, ctx, o, "realtime", v8::Integer::New(iso, counts[0]));
+	setProp(iso, ctx, o, "interactive",
+	    v8::Integer::New(iso, counts[1]));
+	setProp(iso, ctx, o, "normal", v8::Integer::New(iso, counts[2]));
+	setProp(iso, ctx, o, "batch", v8::Integer::New(iso, counts[3]));
+	info.GetReturnValue().Set(o);
+}
+
+static void
+jsSchedNow(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	info.GetReturnValue().Set(v8::Number::New(info.GetIsolate(),
+	    (double)(nowNs() / 1000000)));
+}
+
+static std::string
+runTimers(v8::Local<v8::Context> ctx, int64_t startNs, int timeout)
+{
+	int64_t budget = (int64_t)timeout * 1000000;
+
+	for(;;){
+		g_iso->PerformMicrotaskCheckpoint();
+		if(g_iso->IsExecutionTerminating()){
+			g_iso->CancelTerminateExecution();
+			return "timeout after " + std::to_string(timeout) + "ms\n";
+		}
+		int64_t now = nowNs();
+		if(now - startNs >= budget)
+			return "timeout after " + std::to_string(timeout) + "ms\n";
+		if(!haveTasks())
+			return std::string();
+		Task *t = pickReady(now);
+		if(t == nullptr){
+			int64_t next = nextDeadline();
+			int64_t sleep = next > now ? next - now : 0;
+			if(sleep > 20000000)
+				sleep = 20000000;
+			if(sleep > 0)
+				std::this_thread::sleep_for(
+				    std::chrono::nanoseconds(sleep));
+			continue;
+		}
+
+		v8::TryCatch tryc(g_iso);
+		v8::Local<v8::Function> fn = t->fn.Get(g_iso);
+		std::vector<v8::Local<v8::Value>> argv;
+		for(auto &a : t->args)
+			argv.push_back(a.Get(g_iso));
+		int64_t before = nowNs();
+		v8::MaybeLocal<v8::Value> r = fn->Call(ctx,
+		    v8::Undefined(g_iso), (int)argv.size(),
+		    argv.empty() ? nullptr : argv.data());
+		int64_t after = nowNs();
+
+		double slept = (double)(before - t->lastWake);
+		double ran = (double)(after - before);
+		double score;
+
+		if(slept < 0)
+			slept = 0;
+		score = slept / (slept + ran + 1.0);
+		t->interactivity = 0.7 * t->interactivity + 0.3 * score;
+
+		if(r.IsEmpty() || tryc.HasCaught()){
+			std::string e;
+			if(g_iso->IsExecutionTerminating()){
+				g_iso->CancelTerminateExecution();
+				tryc.Reset();
+				return "timeout after " +
+				    std::to_string(timeout) + "ms\n";
+			}
+			e = exceptionText(g_iso, ctx, tryc);
+			tryc.Reset();
+			return e;
+		}
+		tryc.Reset();
+
+		if(t->period > 0){
+			t->deadline += t->period;
+			int64_t n2 = nowNs();
+			if(t->deadline <= n2)
+				t->deadline = n2 + t->period;
+			t->lastWake = n2;
+		}else{
+			t->alive = false;
+			t->fn.Reset();
+			for(auto &a : t->args)
+				a.Reset();
+		}
+	}
+}
+
 
 static void
 printCallback(const v8::FunctionCallbackInfo<v8::Value> &info)
@@ -310,7 +1014,39 @@ static v8::Local<v8::Context>
 makeContext(v8::Isolate *iso)
 {
 	v8::Local<v8::ObjectTemplate> global = v8::ObjectTemplate::New(iso);
+	v8::Local<v8::ObjectTemplate> fs = v8::ObjectTemplate::New(iso);
+	v8::Local<v8::ObjectTemplate> sched = v8::ObjectTemplate::New(iso);
+
 	global->Set(iso, "print", v8::FunctionTemplate::New(iso, printCallback));
+	global->Set(iso, "setTimeout",
+	    v8::FunctionTemplate::New(iso, jsSetTimeout));
+	global->Set(iso, "setInterval",
+	    v8::FunctionTemplate::New(iso, jsSetInterval));
+	global->Set(iso, "setImmediate",
+	    v8::FunctionTemplate::New(iso, jsSetImmediate));
+	global->Set(iso, "clearTimeout",
+	    v8::FunctionTemplate::New(iso, jsClearTimer));
+	global->Set(iso, "clearInterval",
+	    v8::FunctionTemplate::New(iso, jsClearTimer));
+	global->Set(iso, "queueMicrotask",
+	    v8::FunctionTemplate::New(iso, jsQueueMicrotask));
+
+	fs->Set(iso, "read", v8::FunctionTemplate::New(iso, fsRead));
+	fs->Set(iso, "readbytes", v8::FunctionTemplate::New(iso, fsReadBytes));
+	fs->Set(iso, "write", v8::FunctionTemplate::New(iso, fsWrite));
+	fs->Set(iso, "append", v8::FunctionTemplate::New(iso, fsAppend));
+	fs->Set(iso, "list", v8::FunctionTemplate::New(iso, fsList));
+	fs->Set(iso, "stat", v8::FunctionTemplate::New(iso, fsStat));
+	fs->Set(iso, "exists", v8::FunctionTemplate::New(iso, fsExists));
+	fs->Set(iso, "mkdir", v8::FunctionTemplate::New(iso, fsMkdir));
+	fs->Set(iso, "remove", v8::FunctionTemplate::New(iso, fsRemove));
+	fs->Set(iso, "root", v8::FunctionTemplate::New(iso, fsRoot));
+	global->Set(iso, "fs", fs);
+
+	sched->Set(iso, "stats", v8::FunctionTemplate::New(iso, jsSchedStats));
+	sched->Set(iso, "now", v8::FunctionTemplate::New(iso, jsSchedNow));
+	global->Set(iso, "sched", sched);
+
 	return v8::Context::New(iso, nullptr, global);
 }
 
@@ -372,6 +1108,8 @@ static void
 runJob(Job &j)
 {
 	auto start = std::chrono::steady_clock::now();
+	int64_t startNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+	    start.time_since_epoch()).count();
 	bool timedout = false;
 
 	j.out.clear();
@@ -380,6 +1118,9 @@ runJob(Job &j)
 	j.outTruncated = false;
 	j.status = "running";
 	g_cur = &j;
+	/* A previous job may have been terminated by its watchdog; the
+	 * request must not leak into this execution. */
+	g_iso->CancelTerminateExecution();
 
 	std::mutex mu;
 	std::condition_variable cv;
@@ -439,6 +1180,12 @@ runJob(Job &j)
 			else
 				j.err = "script failed\n";
 		}
+		if(ok && j.err.empty()){
+			std::string terr = runTimers(ctx, startNs, timeout);
+			if(!terr.empty())
+				j.err = terr;
+		}
+		clearTasks();
 		tryc.Reset();
 	}
 
@@ -465,6 +1212,7 @@ struct Fid {
 	int kind = KRoot;
 	bool open = false;
 	int mode = 0;
+	std::string user;
 };
 
 static std::map<uint32_t, Fid> g_fids;
@@ -511,6 +1259,23 @@ fileContent(Job &j, int kind)
 	return std::string();
 }
 
+static uint32_t
+fileMode(int kind)
+{
+	switch(kind){
+	case KRoot:
+	case KJobDir:
+		return DMDIR | 0700;
+	case KCtl:
+	case KSrc:
+		return 0600;
+	case KClone:
+		return 0444;
+	default:			/* out, err, val, status */
+		return 0400;
+	}
+}
+
 static std::string
 dirListing(const Fid &f, const std::string &uid)
 {
@@ -524,8 +1289,10 @@ dirListing(const Fid &f, const std::string &uid)
 			Job &j = *kv.second;
 			if(j.removed)
 				continue;
+			if(!f.user.empty() && j.owner != f.user)
+				continue;
 			putstat(o, std::to_string(j.id), dirPath(j.id),
-			    DMDIR | 0755, 0, uid, j.mtime);
+			    fileMode(KJobDir), 0, uid, j.mtime);
 		}
 		return std::string((const char *)o.b.data(), o.b.size());
 	}
@@ -536,8 +1303,8 @@ dirListing(const Fid &f, const std::string &uid)
 		o.b.clear();
 		for(int k = KCtl; k <= KStatus; k++){
 			std::string body = fileContent(*j, k);
-			putstat(o, kFileNames[k], filePath(j->id, k), 0666,
-			    body.size(), uid, j->mtime);
+			putstat(o, kFileNames[k], filePath(j->id, k),
+			    fileMode(k), body.size(), uid, j->mtime);
 		}
 		return std::string((const char *)o.b.data(), o.b.size());
 	}
@@ -559,7 +1326,10 @@ resolveName(const Fid &f, const std::string &name, Fid &nf)
 			if(c < '0' || c > '9')
 				return false;
 		uint32_t id = (uint32_t)strtoul(name.c_str(), nullptr, 10);
-		if(jobById(id) == nullptr)
+		Job *j = jobById(id);
+		if(j == nullptr)
+			return false;
+		if(!f.user.empty() && j->owner != f.user)
 			return false;
 		nf.job = id;
 		nf.kind = KJobDir;
@@ -597,20 +1367,25 @@ doRead(In &in, Out &out)
 		return Rerror;
 	}
 	Fid &f = it->second;
+	if(!f.open){
+		out.str("fid not open");
+		return Rerror;
+	}
 	if(f.kind == KRoot || f.kind == KJobDir){
-		data = dirListing(f, g_user);
+		data = dirListing(f, f.user.empty() ? g_user : f.user);
 	}else if(f.kind == KClone){
 		if(off == 0){
-			int id = newJob();
+			int id = newJob(f.user);
 			if(id < 0){
-				out.str("too many jobs");
+				out.str("too many jobs or cannot create workspace");
 				return Rerror;
 			}
 			data = std::to_string(id) + "\n";
 		}
 	}else{
 		Job *j = jobById(f.job);
-		if(j == nullptr || j->removed){
+		if(j == nullptr || j->removed ||
+		    (!f.user.empty() && j->owner != f.user)){
 			out.str("no such job");
 			return Rerror;
 		}
@@ -645,6 +1420,18 @@ doWrite(In &in, Out &out)
 	const char *data = (const char *)in.b + in.i;
 	in.i += cnt;
 
+	if(!f.open || (f.mode & 3) == 0){
+		out.str("fid not open for writing");
+		return Rerror;
+	}
+	{
+		Job *oj = jobById(f.job);
+		if(oj != nullptr && !f.user.empty() && oj->owner != f.user){
+			out.str("permission denied");
+			return Rerror;
+		}
+	}
+
 	if(f.kind == KCtl){
 		if(off != 0){
 			out.str("ctl takes one write");
@@ -670,6 +1457,7 @@ doWrite(In &in, Out &out)
 			j->mtime = time(nullptr);
 		}else if(cmd == "remove"){
 			j->removed = true;
+			rmtree(j->root);
 			g_jobs.erase(j->id);
 		}else if(cmd.compare(0, 8, "timeout ") == 0){
 			long ms = strtol(cmd.c_str() + 8, nullptr, 10);
@@ -759,10 +1547,16 @@ dispatch(uint8_t type, In &in, Out &out)
 			out.str("bad attach");
 			return Rerror;
 		}
+		if(!g_serverUser.empty() && uname != g_serverUser){
+			out.str("permission denied: this server serves " +
+			    g_serverUser);
+			return Rerror;
+		}
 		if(!uname.empty())
 			g_user = uname;
 		Fid f;
 		f.kind = KRoot;
+		f.user = uname;
 		g_fids[fid] = f;
 		out.u8(QTDIR);
 		out.u32(0);
@@ -807,10 +1601,6 @@ dispatch(uint8_t type, In &in, Out &out)
 			out.str("file does not exist");
 			return Rerror;
 		}
-		if(newfid != fid && g_fids.count(newfid) != 0){
-			out.str("fid already in use");
-			return Rerror;
-		}
 		g_fids[newfid] = cur;
 		out.u16((uint16_t)qids.size());
 		for(size_t i = 0; i < qids.size(); i++){
@@ -829,13 +1619,28 @@ dispatch(uint8_t type, In &in, Out &out)
 			return Rerror;
 		}
 		Fid &f = it->second;
+		uint32_t perm = fileMode(f.kind);
+		Job *j = jobById(f.job);
+
+		if(j != nullptr && !f.user.empty() && j->owner != f.user){
+			out.str("permission denied");
+			return Rerror;
+		}
 		if((f.kind == KRoot || f.kind == KJobDir) &&
 		    (mode & 3) != 0){
 			out.str("directories are read-only");
 			return Rerror;
 		}
+		if((mode & 3) == 1 && (perm & 0200) == 0){
+			out.str("permission denied");
+			return Rerror;
+		}
+		if((mode & 3) == 2 &&
+		    ((perm & 0200) == 0 || (perm & 0400) == 0)){
+			out.str("permission denied");
+			return Rerror;
+		}
 		if(mode & P9OTRUNC){
-			Job *j = jobById(f.job);
 			if(j != nullptr){
 				switch(f.kind){
 				case KSrc: j->src.clear(); break;
@@ -858,9 +1663,56 @@ dispatch(uint8_t type, In &in, Out &out)
 		out.u32(0);
 		return Ropen;
 	}
-	case Tcreate:
+	case Tcreate: {
+		uint32_t fid = in.u32();
+		std::string name = in.str();
+		uint32_t perm = in.u32();
+		uint8_t mode = in.u8();
+		auto it = g_fids.find(fid);
+
+		if(it == g_fids.end() || !in.ok){
+			out.str("bad create");
+			return Rerror;
+		}
+		Fid &f = it->second;
+		if(f.kind == KJobDir){
+			Job *j = jobById(f.job);
+			for(int k = KCtl; k <= KStatus; k++){
+				if(name != kFileNames[k])
+					continue;
+				if(j == nullptr || j->removed){
+					out.str("no such job");
+					return Rerror;
+				}
+				if(!f.user.empty() && j->owner != f.user){
+					out.str("permission denied");
+					return Rerror;
+				}
+				if(((fileMode(k) & 0200) == 0) &&
+				    ((mode & 3) == 1 || (mode & 3) == 2)){
+					out.str("permission denied");
+					return Rerror;
+				}
+				switch(k){
+				case KSrc: j->src.clear(); break;
+				case KOut: j->out.clear(); break;
+				case KErr: j->err.clear(); break;
+				case KVal: j->val.clear(); break;
+				}
+				f.kind = k;
+				f.open = true;
+				f.mode = mode;
+				out.u8(QTFILE);
+				out.u32(0);
+				out.u64(filePath(f.job, k));
+				out.u32(0);
+				(void)perm;
+				return Rcreate;
+			}
+		}
 		out.str("create not supported; use clone");
 		return Rerror;
+	}
 	case Tread:
 		return doRead(in, out);
 	case Twrite:
@@ -890,7 +1742,12 @@ dispatch(uint8_t type, In &in, Out &out)
 			out.str("no such job");
 			return Rerror;
 		}
+		if(!it->second.user.empty() && j->owner != it->second.user){
+			out.str("permission denied");
+			return Rerror;
+		}
 		j->removed = true;
+		rmtree(j->root);
 		g_jobs.erase(j->id);
 		clunkFid(fid);
 		return Rremove;
@@ -903,12 +1760,14 @@ dispatch(uint8_t type, In &in, Out &out)
 			return Rerror;
 		}
 		Fid &f = it->second;
+		std::string uid = f.user.empty() ? g_user : f.user;
 		Out st;
 		st.b.clear();		/* no reply header in the stat bytes */
 		if(f.kind == KRoot){
-			putstat(st, "/", 1, DMDIR | 0555, 0, g_user, time(nullptr));
+			putstat(st, "/", 1, fileMode(KRoot), 0, uid, time(nullptr));
 		}else if(f.kind == KClone){
-			putstat(st, "clone", 2, 0444, 0, g_user, time(nullptr));
+			putstat(st, "clone", 2, fileMode(KClone), 0, uid,
+			    time(nullptr));
 		}else if(f.kind == KJobDir){
 			Job *j = jobById(f.job);
 			if(j == nullptr){
@@ -916,7 +1775,7 @@ dispatch(uint8_t type, In &in, Out &out)
 				return Rerror;
 			}
 			putstat(st, std::to_string(j->id), dirPath(j->id),
-			    DMDIR | 0755, 0, g_user, j->mtime);
+			    fileMode(KJobDir), 0, uid, j->mtime);
 		}else{
 			Job *j = jobById(f.job);
 			if(j == nullptr){
@@ -924,7 +1783,8 @@ dispatch(uint8_t type, In &in, Out &out)
 				return Rerror;
 			}
 			putstat(st, kFileNames[f.kind], filePath(f.job, f.kind),
-			    0666, fileContent(*j, f.kind).size(), g_user, j->mtime);
+			    fileMode(f.kind), fileContent(*j, f.kind).size(),
+			    uid, j->mtime);
 		}
 		out.u16((uint16_t)st.b.size());
 		out.data(st.b.data(), st.b.size());
@@ -983,7 +1843,7 @@ publish(const std::string &name, int *servefd)
 	}
 	plan9syscall6(SysRemove, (long)path.c_str(), 0, 0, 0, 0, 0);
 	f = (int)plan9syscall6(SysCreate, (long)path.c_str(), P9OWRITE,
-	    0666, 0, 0, 0);
+	    0600, 0, 0, 0);
 	if(f < 0){
 		fprintf(stderr, "vp98: create %s: %s\n", path.c_str(),
 		    p9errstr().c_str());
@@ -1009,7 +1869,8 @@ publish(const std::string &name, int *servefd)
 static void
 usage()
 {
-	fprintf(stderr, "usage: vp98 [-s srvname] [-t timeoutms]\n");
+	fprintf(stderr,
+	    "usage: vp98 [-s srvname] [-t timeoutms] [-r root] [-u user]\n");
 	exit(1);
 }
 
@@ -1017,6 +1878,8 @@ int
 main(int argc, char **argv)
 {
 	std::string srvname = "vp98";
+	std::string base = g_baseRoot;
+	std::string user;
 	int timeout = 5000;
 	int servefd;
 
@@ -1026,6 +1889,10 @@ main(int argc, char **argv)
 			srvname = argv[++i];
 		else if(a == "-t" && i + 1 < argc)
 			timeout = atoi(argv[++i]);
+		else if(a == "-r" && i + 1 < argc)
+			base = argv[++i];
+		else if(a == "-u" && i + 1 < argc)
+			user = argv[++i];
 		else
 			usage();
 	}
@@ -1034,6 +1901,13 @@ main(int argc, char **argv)
 	if(timeout > 60000)
 		timeout = 60000;
 	g_defaultTimeout = timeout;
+	g_baseRoot = base;
+	g_serverUser = user.empty() ? currentUser() : user;
+	if(!ensureDir(g_baseRoot)){
+		fprintf(stderr, "vp98: cannot create %s: %s\n",
+		    g_baseRoot.c_str(), strerror(errno));
+		return 1;
+	}
 
 	if(!v8setup())
 		return 1;
