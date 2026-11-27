@@ -14,6 +14,14 @@ if(! ~ $#* 0)
 name=vp98test
 mnt=/n/$name
 fail=0
+aflag=()
+mflag=(-n)
+# second argument "auth" runs the server with -a and mounts with auth
+if(! ~ $#* 1)
+	if(~ $2 auth){
+		aflag=(-a)
+		mflag=()
+	}
 
 fn expect_file {
 	# expect_file <file> <want> <label>
@@ -52,10 +60,10 @@ unmount $mnt >[2]/dev/null
 if(! test -d $mnt)
 	mkdir -p $mnt
 rm -rf /tmp/vp98test.ws >[2]/dev/null
-$vp98 -s $name -t 2000 -r /tmp/vp98test.ws >[2]/tmp/vp98.log &
+$vp98 $aflag -s $name -t 2000 -r /tmp/vp98test.ws >[2]/tmp/vp98.log &
 srvpid=$apid
 sleep 1
-if(! mount -n /srv/$name $mnt){
+if(! mount $mflag /srv/$name $mnt){
 	echo 'FAIL mount'
 	cat /tmp/vp98.log
 	echo kill >/proc/$srvpid/note
@@ -194,6 +202,17 @@ if(test -f /tmp/vp98-testproj.js){
 		fail=1
 	}
 }
+
+# --- ULE scheduler: fairness, score, slice, nice ---------------------
+id=`{cat $mnt/clone}
+echo 'var a=0,b=0; var ia=setInterval(()=>a++,10); var ib=setInterval(()=>b++,10); setTimeout(()=>{ var t=sched.task(ia); print(a>2 && b>2, typeof t.score, t.slice>=10, sched.stats().interactive>=2); clearInterval(ia); clearInterval(ib) },80)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'true number true true' 'ULE fairness and scoring'
+
+id=`{cat $mnt/clone}
+echo 'var x=setTimeout(()=>{},1000); sched.nice(x,-20); print(sched.task(x).nice); clearTimeout(x)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out -20 'sched.nice'
 
 # --- file modes -------------------------------------------------------
 id=`{cat $mnt/clone}

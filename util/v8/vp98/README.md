@@ -52,7 +52,8 @@ Globals available to a script:
 - `setTimeout(fn, ms, ...args)`, `setInterval`, `setImmediate`,
   `clearTimeout`, `clearInterval`, `queueMicrotask`.
 - `sched.now()` — monotonic milliseconds; `sched.stats()` — live task counts
-  by class (`realtime`, `interactive`, `normal`, `batch`).
+  (`realtime`, `interactive`, `batch`); `sched.task(id)` — score, priority,
+  slice and history for a timer; `sched.nice(id, n)` — set its nice value.
 - `fs` — confined to the job's private workspace (0700, created under `-r`):
   - `fs.read(path)` / `fs.readbytes(path)`
   - `fs.write(path, data)` / `fs.append(path, data)` (string, ArrayBuffer,
@@ -66,11 +67,29 @@ model.
 
 ### Timer scheduler
 
-Timers are runnable at their deadline.  The scheduler is ULE-inspired: a task
-that mostly sleeps (short timers, intervals that yield) is scored interactive
-and outranks one that burns its quantum, which decays to batch; 0–1 ms timers
-and `setImmediate` are realtime.  There is one run queue because the server
-is single-threaded.  Microtasks are drained between tasks.
+This follows ULE ("ULE: A Modern Scheduler For FreeBSD", Roberson, 2003) and
+FreeBSD's `sched_ule.c`, reduced to the single run queue a one-threaded
+server has:
+
+- **Interactivity score**, 0–100, from voluntary sleep (`slptime`) and run
+  time (`runtime`):
+  - `runtime > slptime`: `50 + (50 - slptime/(runtime/50))`
+  - `slptime > runtime`: `runtime/(slptime/50)`
+  - equal: 50 (0 if both are zero)
+  History decays once `slptime+runtime` exceeds 5 s (halved past 6/5 of that,
+  scaled 4/5 otherwise).
+- **Score below 30** is interactive.  Interactive tasks are queued in
+  *current*, the rest in *next*; current is picked to empty, then the queues
+  switch, so every runnable task is reached once per switch.
+- **Slices**: interactive tasks get 10 ms; batch tasks get up to 140 ms scaled
+  by score.  A callback that overruns its slice is charged the runtime and
+  starts in *next*.
+- **Nice** (−20..20 via `sched.nice(id, n)`) is added to the score.
+- 0–1 ms timers and `setImmediate` are the realtime class and are picked
+  first.  Microtasks are drained between tasks.
+
+`sched.task(id)` exposes `score`, `prio`, `slice`, `runtime`, `slptime`,
+`nice` and `class`; `sched.stats()` counts realtime/interactive/batch.
 
 ## Bundler
 
@@ -148,23 +167,33 @@ It prints `ok`/`FAIL` lines and `PASS`/`FAIL`, and exits non-zero on failure.
 
 ## Security
 
-What is enforced today:
+`-a` requires an authenticated attach.  vp98 implements the 9P `Tauth` fid
+by proxying it to the user's factotum exactly as libauth's `fauth_proxy`
+does: factotum runs p9any (p9sk1/dp9ik) and holds the keys, which a normal
+login unlocks from **secstore** (or nvram).  No crypto is implemented in
+vp98.  On success the authenticated `suid` becomes the attach user; on
+failure an unauthenticated attach is accepted only when `-a` is not given.
 
-- The server records the attach user and only serves that user's job
-  directories.  `-u` pins the name; the default is `/dev/user`.
-- `/srv/<name>` is created 0600, so only the server's user can open the
-  channel in that namespace.
-- Job workspaces are private (0700) and the `fs` API cannot escape them.
-- 9P modes are enforced (`src`/`ctl` writable, the rest read-only).
+The server side of a mount, for reference:
 
-What is not: 9P `uname` is advisory, and local `/srv` + namespace ownership is
-the trust boundary.  Exporting over the network needs authentication: a
-`Tauth` fid implementing p9any/p9sk2, which means porting the server side of
-libauth/libsec to APEX; the server key belongs in secstore (or a factotum
-key), and clients authenticate through factotum.  That is the next security
-phase.  Likewise, the workspace confinement is enforced by the server, not by
-a kernel namespace; per-job kernel namespaces would need a worker process per
-run with `rfork(RFNAMEG)`.
+```sh
+vp98 -a -s vp98 -r /tmp/vp98 &
+mount /srv/vp98 /n/vp98          # client authenticates via factotum
+```
+
+Enforced:
+
+- authenticated attach when `-a`; otherwise the attach `uname` (advisory);
+- attach identity pinned with `-u` (default `/dev/user`), and the
+  authenticated user must match it;
+- per-owner job directories; `/srv/<name>` created 0600;
+- 0700 job workspaces; `fs` paths cannot escape them;
+- 9P modes: `src`/`ctl` 0600, `out`/`err`/`val`/`status` 0400.
+
+Not done: the workspace confinement is enforced by the server, not the
+kernel.  Per-job kernel namespaces need a worker process per run with
+`rfork(RFNAMEG)`; that is the remaining isolation work.  Keys live in
+factotum; vp98 never reads secstore itself.
 
 ## Notes
 

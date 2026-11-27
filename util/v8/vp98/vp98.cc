@@ -226,6 +226,7 @@ enum Kind {
 	KErr,
 	KVal,
 	KStatus,
+	KAuth,
 };
 
 static const char *kFileNames[] = {
@@ -249,6 +250,7 @@ static uint32_t g_nextJob = 1;
 static int g_defaultTimeout = 5000;
 static std::string g_baseRoot = "/tmp/vp98";
 static std::string g_serverUser;	/* attach must name this user */
+static bool g_authRequired;		/* require a factotum-authenticated attach */
 
 static std::string
 currentUser()
@@ -687,35 +689,55 @@ fsRoot(const v8::FunctionCallbackInfo<v8::Value> &info)
 /* ------------------------------------------------------------------ */
 /* ULE-inspired timer/task scheduler                                  */
 /*
- * Timers are runnable at their deadline.  ULE's idea that matters here
- * is scoring a task by how much it sleeps versus how much CPU it uses:
- * a task that mostly sleeps (a short timer, an interval that yields) is
- * interactive and outranks a task that keeps burning its quantum, which
- * decays to batch.  There is one run queue (the server is single
- * threaded); realtime covers 0-1 ms timers and setImmediate.
+ * This follows the design in "ULE: A Modern Scheduler For FreeBSD"
+ * (Roberson, 2003) and FreeBSD's sched_ule.c, reduced to the one run
+ * queue a single-threaded server has.
+ *
+ * - Interactivity score in [0,100] from voluntary sleep and run time:
+ *     run  > slp: 50 + (50 - slp / (run/50))
+ *     slp  > run: run / (slp/50)
+ *     equal:      50 (0 if both are zero)
+ *   History is decayed when slp+run exceeds 5 seconds.
+ * - Score below 30 is interactive; interactive tasks are queued in
+ *   "current", the rest in "next".  Current is picked to empty, then the
+ *   two queues switch, so every runnable task is reached once per switch.
+ * - Interactive tasks get the minimum slice (10 ms); batch tasks get up
+ *   to 140 ms, scaled by their score.  A callback that overruns its slice
+ *   is charged the runtime (lowering its score) and starts in "next".
+ * - Nice (-20..20, sched.nice) is added to the score, as in sched_ule.
  */
 
-enum TaskClass {
-	TCRealtime = 0,
-	TCInteractive = 1,
-	TCNormal = 2,
-	TCBatch = 3,
+enum {
+	kInteractMax = 100,
+	kInteractHalf = 50,
+	kInteractThresh = 30,
 };
+
+static const int64_t kSlpRunMaxNs = 5LL * 1000 * 1000 * 1000;
+static const int64_t kSliceMinNs = 10LL * 1000 * 1000;
+static const int64_t kSliceMaxNs = 140LL * 1000 * 1000;
 
 struct Task {
 	int id = 0;
 	int64_t deadline = 0;		/* ns, monotonic */
 	int64_t period = 0;		/* ns, 0 = one shot */
-	int64_t lastWake = 0;
-	double interactivity = 0.5;
-	TaskClass cls = TCNormal;
+	int64_t slptime = 0;		/* voluntary sleep, ns */
+	int64_t runtime = 0;		/* ticks on cpu, ns */
+	int64_t lastActive = 0;		/* end of the last run / creation */
+	int64_t sliceUsed = 0;
+	int nice = 0;
 	bool alive = true;
+	bool runnable = false;
+	bool rt = false;		/* realtime/interrupt class */
+	bool overSlice = false;
+	bool gen = false;		/* queue generation it was put in */
 	v8::Global<v8::Function> fn;
 	std::vector<v8::Global<v8::Value>> args;
 };
 
 static std::vector<std::unique_ptr<Task>> g_tasks;
 static int g_nextTask = 1;
+static bool g_currentGen = false;
 
 static int64_t
 nowNs()
@@ -734,42 +756,183 @@ clearTasks()
 			a.Reset();
 	}
 	g_tasks.clear();
+	g_currentGen = false;
 }
 
 static int
-effectiveClass(const Task &t)
+interactScore(const Task &t)
 {
-	if(t.cls != TCNormal)
-		return (int)t.cls;
-	if(t.interactivity > 0.75)
-		return TCInteractive;
-	if(t.interactivity < 0.25)
-		return TCBatch;
-	return TCNormal;
+	int64_t run = t.runtime, slp = t.slptime;
+
+	if(run > slp){
+		int64_t div = run / kInteractHalf;
+		if(div < 1)
+			div = 1;
+		return kInteractHalf +
+		    (kInteractHalf - (int)(slp / div));
+	}
+	if(slp > run){
+		int64_t div = slp / kInteractHalf;
+		if(div < 1)
+			div = 1;
+		return (int)(run / div);
+	}
+	return run != 0 ? kInteractHalf : 0;
+}
+
+static void
+interactUpdate(Task &t)
+{
+	int64_t sum = t.slptime + t.runtime;
+
+	if(sum < kSlpRunMaxNs)
+		return;
+	if(sum > 2 * kSlpRunMaxNs){
+		if(t.runtime > t.slptime){
+			t.runtime = kSlpRunMaxNs;
+			t.slptime = 1;
+		}else{
+			t.slptime = kSlpRunMaxNs;
+			t.runtime = 1;
+		}
+		return;
+	}
+	if(sum > (kSlpRunMaxNs / 5) * 6){
+		t.runtime /= 2;
+		t.slptime /= 2;
+		return;
+	}
+	t.runtime = (t.runtime / 5) * 4;
+	t.slptime = (t.slptime / 5) * 4;
+}
+
+static int
+taskScore(const Task &t)
+{
+	int score = interactScore(t) + t.nice;
+
+	if(score < 0)
+		score = 0;
+	if(score > kInteractMax)
+		score = kInteractMax;
+	return score;
+}
+
+static bool
+taskInteractive(const Task &t)
+{
+	return !t.rt && taskScore(t) < kInteractThresh;
+}
+
+static int
+taskPriority(const Task &t)
+{
+	int score;
+
+	if(t.rt)
+		return 10;
+	score = taskScore(t);
+	if(score < kInteractThresh)
+		return 60 + score * 40 / kInteractThresh;
+	return 100 + (score - kInteractThresh) * 100 /
+	    (kInteractMax - kInteractThresh);
+}
+
+static int64_t
+taskSlice(const Task &t)
+{
+	int score;
+
+	if(t.rt)
+		return 0;
+	score = taskScore(t);
+	if(score < kInteractThresh)
+		return kSliceMinNs;
+	return kSliceMinNs + (kSliceMaxNs - kSliceMinNs) *
+	    (score - kInteractThresh) / (kInteractMax - kInteractThresh);
+}
+
+static void
+makeRunnable(Task &t)
+{
+	int64_t sleep;
+
+	if(t.runnable)
+		return;
+	sleep = t.deadline - t.lastActive;
+	if(sleep > 0)
+		t.slptime += sleep;
+	interactUpdate(t);
+	t.runnable = true;
+	if(t.rt || taskInteractive(t))
+		t.gen = g_currentGen;
+	else
+		t.gen = !g_currentGen;
+	if(t.overSlice){
+		t.gen = !g_currentGen;
+		t.overSlice = false;
+	}
+}
+
+static void
+updateRunnable(int64_t now)
+{
+	for(auto &tp : g_tasks){
+		Task &t = *tp;
+
+		if(t.alive && !t.runnable && t.deadline <= now)
+			makeRunnable(t);
+	}
+}
+
+static bool
+better(const Task &a, const Task &b)
+{
+	int pa = taskPriority(a), pb = taskPriority(b);
+
+	if(pa != pb)
+		return pa < pb;
+	if(a.deadline != b.deadline)
+		return a.deadline < b.deadline;
+	return a.id < b.id;
 }
 
 static Task *
-pickReady(int64_t now)
+pickReady()
 {
 	Task *best = nullptr;
-	int bestClass = 99;
 
 	for(auto &tp : g_tasks){
 		Task &t = *tp;
-		int c;
-
-		if(!t.alive || t.deadline > now)
+		if(!t.alive || !t.runnable || !t.rt)
 			continue;
-		c = effectiveClass(t);
-		if(best == nullptr || c < bestClass ||
-		    (c == bestClass && t.deadline < best->deadline) ||
-		    (c == bestClass && t.deadline == best->deadline &&
-		    t.id < best->id)){
+		if(best == nullptr || better(t, *best))
 			best = &t;
-			bestClass = c;
+	}
+	if(best != nullptr)
+		return best;
+
+	for(int pass = 0; pass < 2; pass++){
+		best = nullptr;
+		for(auto &tp : g_tasks){
+			Task &t = *tp;
+			if(!t.alive || !t.runnable || t.rt)
+				continue;
+			if(t.gen != g_currentGen)
+				continue;
+			if(best == nullptr || better(t, *best))
+				best = &t;
+		}
+		if(best != nullptr)
+			return best;
+		for(auto &tp : g_tasks){
+			if(tp->alive && tp->runnable && !tp->rt){
+				g_currentGen = !g_currentGen;
+				break;
+			}
 		}
 	}
-	return best;
+	return nullptr;
 }
 
 static bool
@@ -798,6 +961,7 @@ timerNew(const v8::FunctionCallbackInfo<v8::Value> &info, bool interval)
 	v8::Isolate *iso = info.GetIsolate();
 	v8::Local<v8::Context> ctx = iso->GetCurrentContext();
 	double ms = 0;
+	int64_t now = nowNs();
 
 	if(info.Length() < 1 || !info[0]->IsFunction()){
 		throwErr(iso, "timer: first argument must be a function");
@@ -812,10 +976,11 @@ timerNew(const v8::FunctionCallbackInfo<v8::Value> &info, bool interval)
 
 	auto t = std::make_unique<Task>();
 	t->id = g_nextTask++;
-	t->deadline = nowNs() + (int64_t)(ms * 1000000.0);
-	t->lastWake = t->deadline;
+	t->deadline = now + (int64_t)(ms * 1000000.0);
+	t->lastActive = now;
 	t->period = interval ? (int64_t)(std::max(1.0, ms) * 1000000.0) : 0;
-	t->cls = ms <= 1 ? TCRealtime : ms < 50 ? TCInteractive : TCNormal;
+	t->rt = ms <= 1;
+	t->gen = g_currentGen;
 	t->fn.Reset(iso, info[0].As<v8::Function>());
 	for(int i = 2; i < info.Length(); i++)
 		t->args.emplace_back(iso, info[i]);
@@ -841,6 +1006,15 @@ jsSetImmediate(const v8::FunctionCallbackInfo<v8::Value> &info)
 	timerNew(info, false);
 }
 
+static Task *
+taskById(int id)
+{
+	for(auto &tp : g_tasks)
+		if(tp->id == id)
+			return tp.get();
+	return nullptr;
+}
+
 static void
 jsClearTimer(const v8::FunctionCallbackInfo<v8::Value> &info)
 {
@@ -852,14 +1026,13 @@ jsClearTimer(const v8::FunctionCallbackInfo<v8::Value> &info)
 	}
 	id = (int)info[0]->Int32Value(info.GetIsolate()->GetCurrentContext())
 	    .FromMaybe(0);
-	for(auto &t : g_tasks){
-		if(t->id != id || !t->alive)
-			continue;
-		t->alive = false;
-		t->fn.Reset();
-		for(auto &a : t->args)
-			a.Reset();
-	}
+	Task *t = taskById(id);
+	if(t == nullptr)
+		return;
+	t->alive = false;
+	t->fn.Reset();
+	for(auto &a : t->args)
+		a.Reset();
 }
 
 static void
@@ -882,21 +1055,85 @@ jsSchedStats(const v8::FunctionCallbackInfo<v8::Value> &info)
 {
 	v8::Isolate *iso = info.GetIsolate();
 	v8::Local<v8::Context> ctx = iso->GetCurrentContext();
-	int counts[4] = { 0, 0, 0, 0 };
+	int rt = 0, interactive = 0, batch = 0;
 
 	for(auto &t : g_tasks){
-		if(t->alive)
-			counts[effectiveClass(*t)]++;
+		if(!t->alive)
+			continue;
+		if(t->rt)
+			rt++;
+		else if(taskInteractive(*t))
+			interactive++;
+		else
+			batch++;
 	}
 	v8::Local<v8::Object> o = v8::Object::New(iso);
-	setProp(iso, ctx, o, "tasks", v8::Integer::New(iso,
-	    counts[0] + counts[1] + counts[2] + counts[3]));
-	setProp(iso, ctx, o, "realtime", v8::Integer::New(iso, counts[0]));
+	setProp(iso, ctx, o, "tasks",
+	    v8::Integer::New(iso, rt + interactive + batch));
+	setProp(iso, ctx, o, "realtime", v8::Integer::New(iso, rt));
 	setProp(iso, ctx, o, "interactive",
-	    v8::Integer::New(iso, counts[1]));
-	setProp(iso, ctx, o, "normal", v8::Integer::New(iso, counts[2]));
-	setProp(iso, ctx, o, "batch", v8::Integer::New(iso, counts[3]));
+	    v8::Integer::New(iso, interactive));
+	setProp(iso, ctx, o, "batch", v8::Integer::New(iso, batch));
 	info.GetReturnValue().Set(o);
+}
+
+static void
+jsSchedTask(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	v8::Local<v8::Context> ctx = iso->GetCurrentContext();
+	Task *t;
+
+	if(info.Length() < 1 || !info[0]->IsNumber()){
+		throwErr(iso, "sched.task: need a timer id");
+		return;
+	}
+	t = taskById((int)info[0]->Int32Value(ctx).FromMaybe(0));
+	if(t == nullptr){
+		info.GetReturnValue().Set(v8::Undefined(iso));
+		return;
+	}
+	v8::Local<v8::Object> o = v8::Object::New(iso);
+	setProp(iso, ctx, o, "id", v8::Integer::New(iso, t->id));
+	setProp(iso, ctx, o, "score", v8::Integer::New(iso, taskScore(*t)));
+	setProp(iso, ctx, o, "prio", v8::Integer::New(iso, taskPriority(*t)));
+	setProp(iso, ctx, o, "slice",
+	    v8::Number::New(iso, (double)taskSlice(*t) / 1e6));
+	setProp(iso, ctx, o, "runtime",
+	    v8::Number::New(iso, (double)t->runtime / 1e6));
+	setProp(iso, ctx, o, "slptime",
+	    v8::Number::New(iso, (double)t->slptime / 1e6));
+	setProp(iso, ctx, o, "nice", v8::Integer::New(iso, t->nice));
+	setProp(iso, ctx, o, "alive", v8::Boolean::New(iso, t->alive));
+	setProp(iso, ctx, o, "class", v8::String::NewFromUtf8(iso,
+	    t->rt ? "realtime" : taskInteractive(*t) ?
+	    "interactive" : "batch").ToLocalChecked());
+	info.GetReturnValue().Set(o);
+}
+
+static void
+jsSchedNice(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	v8::Local<v8::Context> ctx = iso->GetCurrentContext();
+	Task *t;
+	int n;
+
+	if(info.Length() < 2 || !info[0]->IsNumber() || !info[1]->IsNumber()){
+		throwErr(iso, "sched.nice: need (timer id, nice)");
+		return;
+	}
+	t = taskById((int)info[0]->Int32Value(ctx).FromMaybe(0));
+	if(t == nullptr){
+		throwErr(iso, "sched.nice: no such timer");
+		return;
+	}
+	n = (int)info[1]->Int32Value(ctx).FromMaybe(0);
+	if(n < -20)
+		n = -20;
+	if(n > 20)
+		n = 20;
+	t->nice = n;
 }
 
 static void
@@ -922,7 +1159,8 @@ runTimers(v8::Local<v8::Context> ctx, int64_t startNs, int timeout)
 			return "timeout after " + std::to_string(timeout) + "ms\n";
 		if(!haveTasks())
 			return std::string();
-		Task *t = pickReady(now);
+		updateRunnable(now);
+		Task *t = pickReady();
 		if(t == nullptr){
 			int64_t next = nextDeadline();
 			int64_t sleep = next > now ? next - now : 0;
@@ -944,15 +1182,16 @@ runTimers(v8::Local<v8::Context> ctx, int64_t startNs, int timeout)
 		    v8::Undefined(g_iso), (int)argv.size(),
 		    argv.empty() ? nullptr : argv.data());
 		int64_t after = nowNs();
+		int64_t ran = after - before;
+		int64_t slice = taskSlice(*t);
 
-		double slept = (double)(before - t->lastWake);
-		double ran = (double)(after - before);
-		double score;
-
-		if(slept < 0)
-			slept = 0;
-		score = slept / (slept + ran + 1.0);
-		t->interactivity = 0.7 * t->interactivity + 0.3 * score;
+		t->runtime += ran;
+		t->sliceUsed += ran;
+		interactUpdate(*t);
+		if(slice > 0 && ran > slice)
+			t->overSlice = true;
+		t->runnable = false;
+		t->lastActive = after;
 
 		if(r.IsEmpty() || tryc.HasCaught()){
 			std::string e;
@@ -970,10 +1209,8 @@ runTimers(v8::Local<v8::Context> ctx, int64_t startNs, int timeout)
 
 		if(t->period > 0){
 			t->deadline += t->period;
-			int64_t n2 = nowNs();
-			if(t->deadline <= n2)
-				t->deadline = n2 + t->period;
-			t->lastWake = n2;
+			if(t->deadline <= after)
+				t->deadline = after + t->period;
 		}else{
 			t->alive = false;
 			t->fn.Reset();
@@ -982,7 +1219,6 @@ runTimers(v8::Local<v8::Context> ctx, int64_t startNs, int timeout)
 		}
 	}
 }
-
 
 static void
 printCallback(const v8::FunctionCallbackInfo<v8::Value> &info)
@@ -1044,6 +1280,8 @@ makeContext(v8::Isolate *iso)
 	global->Set(iso, "fs", fs);
 
 	sched->Set(iso, "stats", v8::FunctionTemplate::New(iso, jsSchedStats));
+	sched->Set(iso, "task", v8::FunctionTemplate::New(iso, jsSchedTask));
+	sched->Set(iso, "nice", v8::FunctionTemplate::New(iso, jsSchedNice));
 	sched->Set(iso, "now", v8::FunctionTemplate::New(iso, jsSchedNow));
 	global->Set(iso, "sched", sched);
 
@@ -1207,17 +1445,217 @@ runJob(Job &j)
 /* ------------------------------------------------------------------ */
 /* 9P server                                                          */
 
+/*
+ * 9P authentication.  The server does not implement p9any itself; it
+ * proxies the auth fid to the user's factotum exactly as libauth's
+ * fauth_proxy() does.  factotum holds the keys (unlocked from secstore
+ * at login) and does the p9any/dp9ik/p9sk1 exchange.
+ */
+struct AuthState {
+	int rpc = -1;
+	bool started = false;
+	bool done = false;
+	bool failed = false;
+	size_t need = 0;
+	std::string in;		/* bytes from the client */
+	std::string out;	/* bytes for the client */
+	std::string err;
+	std::string cuid, suid;
+
+	~AuthState()
+	{
+		if(rpc >= 0)
+			close(rpc);
+	}
+};
+
 struct Fid {
 	uint32_t job = 0;
 	int kind = KRoot;
 	bool open = false;
 	int mode = 0;
 	std::string user;
+	std::shared_ptr<AuthState> auth;
 };
 
 static std::map<uint32_t, Fid> g_fids;
 static std::string g_user = "none";
 static uint32_t g_msize = kMsize;
+
+enum {
+	ARok = 0, ARdone, ARerror, ARneedkey, ARbadkey, ARphase, ARtoosmall,
+	ARfail,
+};
+static const int kAuthRpcMax = 4096;
+
+static int
+authRpc(AuthState &a, const char *verb, const void *data, size_t n,
+    std::string &arg)
+{
+	std::string req(verb);
+	char buf[kAuthRpcMax + 1];
+	ssize_t r;
+
+	req += ' ';
+	if(n != 0)
+		req.append((const char *)data, n);
+	if(req.size() > kAuthRpcMax)
+		return ARfail;
+	if(write(a.rpc, req.data(), req.size()) != (ssize_t)req.size())
+		return ARfail;
+	r = read(a.rpc, buf, kAuthRpcMax);
+	if(r <= 0)
+		return ARfail;
+	std::string resp(buf, (size_t)r);
+	size_t sp = resp.find(' ');
+	std::string v = sp == std::string::npos ? resp : resp.substr(0, sp);
+
+	arg = sp == std::string::npos ? std::string() : resp.substr(sp + 1);
+	if(v == "ok") return ARok;
+	if(v == "done") return ARdone;
+	if(v == "error") return ARerror;
+	if(v == "needkey") return ARneedkey;
+	if(v == "badkey") return ARbadkey;
+	if(v == "phase") return ARphase;
+	if(v == "toosmall") return ARtoosmall;
+	return ARfail;
+}
+
+static bool
+authStart(AuthState &a)
+{
+	static const char spec[] = "proto=p9any role=server";
+	std::string arg;
+
+	a.rpc = open("/mnt/factotum/rpc", O_RDWR);
+	if(a.rpc < 0){
+		a.err = "open /mnt/factotum/rpc: ";
+		a.err += strerror(errno);
+		a.failed = true;
+		return false;
+	}
+	if(authRpc(a, "start", spec, sizeof spec - 1, arg) != ARok){
+		a.err = "factotum start: " + arg;
+		a.failed = true;
+		return false;
+	}
+	a.started = true;
+	return true;
+}
+
+static bool
+authInfo(AuthState &a)
+{
+	std::string arg, cap;
+
+	if(authRpc(a, "authinfo", nullptr, 0, arg) != ARok){
+		a.err = "factotum authinfo: " + arg;
+		return false;
+	}
+	size_t i = 0;
+	auto gs = [&](std::string &s) -> bool {
+		if(i + 2 > arg.size())
+			return false;
+		unsigned n = (unsigned)(unsigned char)arg[i] |
+		    (unsigned)(unsigned char)arg[i + 1] << 8;
+		i += 2;
+		if(i + n > arg.size())
+			return false;
+		s.assign(arg, i, n);
+		i += n;
+		return true;
+	};
+	if(!gs(a.cuid) || !gs(a.suid) || !gs(cap))
+		return false;
+	a.done = true;
+	return true;
+}
+
+static void
+authStep(AuthState &a)
+{
+	if(!a.started || a.done || a.failed)
+		return;
+	for(;;){
+		std::string arg;
+
+		if(a.need > 0){
+			if(a.in.size() < a.need)
+				return;
+			int r = authRpc(a, "write", a.in.data(), a.need, arg);
+			if(r == ARok){
+				a.in.erase(0, a.need);
+				a.need = 0;
+				continue;
+			}
+			if(r == ARtoosmall){
+				/* The phase wants a larger total; keep the
+				 * bytes we already have and wait for more,
+				 * then retry with the whole buffer (this is
+				 * fauth_proxy's read-to-m / write(buf, n)
+				 * loop). */
+				long m = atol(arg.c_str());
+				if(m <= (long)a.need || m > kAuthRpcMax){
+					a.err = "factotum phase size";
+					a.failed = true;
+					return;
+				}
+				a.need = (size_t)m;
+				continue;
+			}
+			a.err = "factotum write: " + arg;
+			a.failed = true;
+			return;
+		}
+
+		int r = authRpc(a, "read", nullptr, 0, arg);
+		switch(r){
+		case ARok:
+			a.out += arg;
+			continue;
+		case ARdone:
+			if(!authInfo(a)){
+				a.failed = true;
+				if(a.err.empty())
+					a.err = "factotum authinfo failed";
+			}
+			return;
+		case ARphase:
+			/* Learn the phase size, then wait for that many
+			 * bytes from the client (fauth_proxy's write(0)
+			 * then write(m) sequence). */
+			r = authRpc(a, "write", nullptr, 0, arg);
+			if(r == ARtoosmall){
+				long m = atol(arg.c_str());
+				if(m <= 0 || m > kAuthRpcMax){
+					a.err = "factotum phase size";
+					a.failed = true;
+					return;
+				}
+				a.need = (size_t)m;
+				continue;
+			}
+			if(r != ARok){
+				a.err = "factotum phase: " + arg;
+				a.failed = true;
+				return;
+			}
+			continue;
+		case ARneedkey:
+			a.err = "factotum needs a key: " + arg;
+			a.failed = true;
+			return;
+		case ARbadkey:
+			a.err = "factotum rejected the key: " + arg;
+			a.failed = true;
+			return;
+		default:
+			a.err = "factotum: " + arg;
+			a.failed = true;
+			return;
+		}
+	}
+}
 
 static void
 putstat(Out &o, const std::string &name, uint64_t path, uint32_t mode,
@@ -1367,6 +1805,22 @@ doRead(In &in, Out &out)
 		return Rerror;
 	}
 	Fid &f = it->second;
+	if(f.kind == KAuth){
+		AuthState &a = *f.auth;
+		if(a.failed){
+			out.str(a.err);
+			return Rerror;
+		}
+		if(a.out.empty()){
+			out.u32(0);
+			return Rread;
+		}
+		size_t n = a.out.size() < cnt ? a.out.size() : cnt;
+		out.u32((uint32_t)n);
+		out.data(a.out.data(), n);
+		a.out.erase(0, n);
+		return Rread;
+	}
 	if(!f.open){
 		out.str("fid not open");
 		return Rerror;
@@ -1420,6 +1874,17 @@ doWrite(In &in, Out &out)
 	const char *data = (const char *)in.b + in.i;
 	in.i += cnt;
 
+	if(f.kind == KAuth){
+		AuthState &a = *f.auth;
+		a.in.append(data, cnt);
+		authStep(a);
+		if(a.failed){
+			out.str(a.err);
+			return Rerror;
+		}
+		out.u32(cnt);
+		return Rwrite;
+	}
 	if(!f.open || (f.mode & 3) == 0){
 		out.str("fid not open for writing");
 		return Rerror;
@@ -1534,23 +1999,93 @@ dispatch(uint8_t type, In &in, Out &out)
 		out.str("9P2000");
 		return Rversion;
 	}
-	case Tauth:
-		out.str("authentication not required");
-		return Rerror;
+	case Tauth: {
+		uint32_t afid = in.u32();
+		std::string uname = in.str();
+		std::string aname = in.str();
+		(void)aname;
+		if(!in.ok){
+			out.str("bad auth");
+			return Rerror;
+		}
+		auto st = std::make_shared<AuthState>();
+		if(!authStart(*st)){
+			out.str(st->err);
+			return Rerror;
+		}
+		/* The 9p client's first move is a read: p9any's server side
+		 * must offer proto@domain.  Run the proxy up to the point
+		 * where it waits for the client's choice. */
+		authStep(*st);
+		if(st->failed){
+			out.str(st->err);
+			return Rerror;
+		}
+		Fid f;
+		f.kind = KAuth;
+		f.auth = st;
+		f.user = uname;
+		g_fids[afid] = f;
+		out.u8(QTFILE);
+		out.u32(0);
+		out.u64(0x8000 + afid);
+		return Rauth;
+	}
 	case Tattach: {
 		uint32_t fid = in.u32();
 		uint32_t afid = in.u32();
 		std::string uname = in.str();
 		std::string aname = in.str();
-		(void)afid; (void)aname;
+		bool authed = false;
+		std::string authuser;
+		(void)aname;
+
 		if(!in.ok){
 			out.str("bad attach");
+			return Rerror;
+		}
+		if(afid != 0xffffffffu){
+			auto ait = g_fids.find(afid);
+			if(ait == g_fids.end() || ait->second.kind != KAuth){
+				out.str("bad auth fid");
+				return Rerror;
+			}
+			authStep(*ait->second.auth);
+			if(ait->second.auth->failed){
+				out.str(ait->second.auth->err);
+				return Rerror;
+			}
+			if(ait->second.auth->done){
+				authed = true;
+				authuser = ait->second.auth->suid;
+			}else if(g_authRequired){
+				out.str(ait->second.auth->err.empty() ?
+				    "authentication incomplete" :
+				    ait->second.auth->err);
+				return Rerror;
+			}
+			/* Optional auth: a failed exchange falls back to the
+			 * uname, matching mount(1)'s behaviour of proceeding
+			 * with the afid after auth_proxy fails. */
+		}
+		if(g_authRequired && !authed){
+			out.str("authentication required");
 			return Rerror;
 		}
 		if(!g_serverUser.empty() && uname != g_serverUser){
 			out.str("permission denied: this server serves " +
 			    g_serverUser);
 			return Rerror;
+		}
+		if(authed){
+			if(!g_serverUser.empty() && authuser != g_serverUser){
+				out.str("permission denied: authenticated as " +
+				    authuser);
+				return Rerror;
+			}
+			uname = authuser;
+			fprintf(stderr, "vp98: authenticated %s\n",
+			    authuser.c_str());
 		}
 		if(!uname.empty())
 			g_user = uname;
@@ -1870,7 +2405,8 @@ static void
 usage()
 {
 	fprintf(stderr,
-	    "usage: vp98 [-s srvname] [-t timeoutms] [-r root] [-u user]\n");
+	    "usage: vp98 [-a] [-s srvname] [-t timeoutms] [-r root] "
+	    "[-u user]\n");
 	exit(1);
 }
 
@@ -1893,6 +2429,8 @@ main(int argc, char **argv)
 			base = argv[++i];
 		else if(a == "-u" && i + 1 < argc)
 			user = argv[++i];
+		else if(a == "-a")
+			g_authRequired = true;
 		else
 			usage();
 	}
