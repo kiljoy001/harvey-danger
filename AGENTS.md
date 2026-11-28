@@ -222,6 +222,13 @@ true when written: check the code and `git log` before relying on them.
   from `lklmkblocknodes()` reading the sysfs major:minor -- there is no
   devtmpfs in this LKL build (`CONFIG_DEVTMPFS` faults early), so
   `/dev/mmcblk0` never appears by itself.
+- The emmc family mounts the card's partitions read-only in the guest,
+  so the 9P export carries directories: ext4/xfs/btrfs/f2fs/vfat are
+  detected from the first 4 KiB, and ext4 is mounted with `noload` so a
+  dirty journal is never replayed onto the card.  As of 2026-11-28 the
+  card holds a blank 128 MiB `p1` and an empty 200 GiB ext4 `p2`;
+  Harvey sees `/mnt/lkl/mnt/p2` (only `lost+found`).  Nothing here
+  writes to the card; that needs a deliberate step.
 
 ### Bengal phone bring-up
 
