@@ -230,6 +230,31 @@ true when written: check the code and `git log` before relying on them.
   Harvey sees `/mnt/lkl/mnt/p2` (only `lost+found`).  Nothing here
   writes to the card; that needs a deliberate step.
 
+### Orange Pi 3B (RK3566) Mali-G52: `gpufs`, branch `dtb-pdma`
+
+- `gpufs` is the native Mali driver (power, MMU, job descriptors, shader
+  jobs).  It was blocked at its first register read: the GPU's clock is
+  `clk_scmi_gpu` on TF-A's SCMI service, the muxes in `CLKSEL_CON(6)` are
+  read-only, and nothing enabled it.  `rk3566gpuprobe()` now hands the
+  block over on every boot: SCMI clock 1 enabled, `PD_GPU` powered in the
+  PMU (active-low pwr bit 0, idle request bit 1), the two `CLKGATE_CON(2)`
+  gates opened.  Verified with `gpufs -t`:
+  `HARVEY-ARM64 GPU JOB PASS value 0xcafebabedeadbeef`.
+- The hand-off needs two things that bit us:
+  - `mmu.c` identity-maps the SCMI shmem page (0x10f000), the PMU, the
+    CRU and the GPU window on rk3566 unconditionally; they used to be
+    mapped only for `ARM64_RK3566_NPU_PROBE`, and touching the unmapped
+    shmem wedges the bus (the boot stops dead).
+  - the vendor TF-A answers no protocol message until the agent has sent
+    BASE PROTOCOL_VERSION (`scmibase()`), and it wants a bare SMC with the
+    shmem address first.  Skipping either hangs in EL3.
+- The NPU probe keeps its own build flag; only the SCMI client and the GPU
+  hand-off moved out from under it.
+- The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
+  LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
+  fixed virtual address, which Harvey's user space cannot provide.  The
+  `gpu` LKL family definition and DTS are kept in the tree, not started.
+
 ### Bengal phone bring-up
 
 - Uncommitted work on `vmm-hypervisor` (lkl9p, lklusb, the Bengal DTS and
