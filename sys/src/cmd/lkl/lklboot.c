@@ -683,8 +683,90 @@ guestirqs(char *when)
 	}
 }
 
+
 /*
- * The eMMC card is probed from a workqueue after the kernel is up, and
+ * Mount one of the card's partitions read-only in the guest, so the 9P
+ * export presents it as a directory tree rather than a block file.  The
+ * data on the card is not ours to change: read-only, and ext4 gets
+ * "noload" so a dirty journal is never replayed back onto it.
+ */
+static void
+emmcpartmount(int idx)
+{
+	static unsigned char sb[4096];
+	char dev[32], mnt[32], *fstype, *data;
+	long p[6], fd;
+	int n;
+
+	snprint(dev, sizeof dev, "/dev/mmcblk0p%d", idx);
+	snprint(mnt, sizeof mnt, "/mnt/p%d", idx);
+
+	p[0] = -100;			/* AT_FDCWD */
+	p[1] = (long)dev;
+	p[2] = 0;			/* O_RDONLY */
+	p[3] = 0;
+	fd = lkl_syscall(__lkl__NR_openat, p);
+	if(fd < 0){
+		lkl_printf("lklboot: emmc: %s: %r\n", dev);
+		return;
+	}
+	p[0] = fd;
+	p[1] = (long)sb;
+	p[2] = sizeof sb;
+	n = lkl_syscall(__lkl__NR_read, p);
+	p[0] = fd;
+	lkl_syscall(__lkl__NR_close, p);
+	if(n < (long)sizeof sb){
+		lkl_printf("lklboot: emmc: %s: only %d bytes\n", dev, n);
+		return;
+	}
+
+	data = nil;
+	if(sb[0x438] == 0x53 && sb[0x439] == 0xef){
+		fstype = "ext4";
+		data = "noload";
+	}else if(sb[0] == 'X' && sb[1] == 'F' && sb[2] == 'S' && sb[3] == 'B')
+		fstype = "xfs";
+	else if(sb[0x10040] == '_' && sb[0x10041] == 'B' &&
+		sb[0x10042] == 'H' && sb[0x10043] == 'R')
+		fstype = "btrfs";
+	else if(sb[0x400] == 0x10 && sb[0x401] == 0x20 &&
+		sb[0x402] == 0xf5 && sb[0x403] == 0xf2)
+		fstype = "f2fs";
+	else if(sb[0x52] == 'F' && sb[0x53] == 'A' && sb[0x54] == 'T')
+		fstype = "vfat";
+	else{
+		lkl_printf("lklboot: emmc: %s: unknown filesystem: "
+			   "%02ux %02ux %02ux %02ux | 0x36 %02ux %02ux %02ux | "
+			   "0x52 %02ux %02ux %02ux | 0x400 %02ux %02ux %02ux %02ux | "
+			   "0x438 %02ux %02ux\n",
+			   dev, sb[0], sb[1], sb[2], sb[3],
+			   sb[0x36], sb[0x37], sb[0x38], sb[0x52], sb[0x53],
+			   sb[0x54], sb[0x400], sb[0x401], sb[0x402],
+			   sb[0x403], sb[0x438], sb[0x439]);
+		return;
+	}
+
+	p[0] = -100;			/* AT_FDCWD */
+	p[1] = (long)"/mnt";
+	p[2] = 0755;
+	lkl_syscall(__lkl__NR_mkdirat, p);
+	p[1] = (long)mnt;
+	lkl_syscall(__lkl__NR_mkdirat, p);
+
+	p[0] = (long)dev;
+	p[1] = (long)mnt;
+	p[2] = (long)fstype;
+	p[3] = 1;			/* MS_RDONLY */
+	p[4] = (long)data;
+	n = lkl_syscall(__lkl__NR_mount, p);
+	lkl_printf("lklboot: emmc: mount %s on %s (%s, ro) -> %d\n",
+		   dev, mnt, fstype, n);
+}
+
+/*
+ * The eMMC card is probed from a workqueue after the kernel is up,
+ and
  * the guest kernel only runs while a host thread is inside it: the old
  * "sleep forever" left mmc_rescan without a CPU, so the card was never
  * detected and /srv/lkl never appeared.  Sleep inside the guest in short
@@ -773,6 +855,24 @@ emmcservice(void)
 					   "(%lld KiB/s)\n", total/1024,
 					   t0/1000000,
 					   (total/1024)*1000000000LL/t0);
+			/*
+			 * Mount what the partition table advertises, so the
+			 * 9P export carries directories and not only block
+			 * devices.
+			 */
+			for(k = 1; k <= 4; k++){
+				unsigned char *e = &sec[446 + 16*(k-1)];
+				u32 start, nsec;
+
+				if(e[4] == 0)
+					continue;
+				start = e[8] | (e[9]<<8) | (e[10]<<16) | ((u32)e[11]<<24);
+				nsec = e[12] | (e[13]<<8) | (e[14]<<16) | ((u32)e[15]<<24);
+				lkl_printf("lklboot: emmc: p%d type %#ux start %lud "
+					   "sectors %lud (%lud MiB)\n", k, e[4],
+					   start, nsec, (u64)nsec/2048);
+				emmcpartmount(k);
+			}
 			p[0] = r;
 			lkl_syscall(__lkl__NR_close, p);
 			up = 1;
