@@ -43,6 +43,13 @@ enum {
     RFPROC = (1 << 4),
     RFMEM = (1 << 5),
     RFNOWAIT = (1 << 6),
+    /*
+     * Private 9front flag: the kernel marks the group as an APEX thread
+     * group, so that the group leader's exit kills and outlasts its
+     * members.  Native 9front programs never set it and keep the
+     * ordinary rfork(RFMEM) semantics.
+     */
+    RFAPEX = (1 << 9),
 };
 
 #define DEFAULT_STACK (4u * 1024u * 1024u)
@@ -491,7 +498,7 @@ int pthread_create(pthread_t *out, const pthread_attr_t *attr,
 
     char *top = (char *)((uintptr_t)(t->stack + t->stack_size) & ~(uintptr_t)15);
 #if defined(PLAN9FRONT) && defined(__x86_64__)
-    int pid = __apex_rfork_stack(RFPROC | RFMEM | RFNOWAIT, top,
+    int pid = __apex_rfork_stack(RFPROC | RFMEM | RFNOWAIT | RFAPEX, top,
                                  (void (*)(void *))thread_body, t);
 #else
     int pid = thread_spawn(RFPROC | RFMEM | RFNOWAIT, top, (void (*)(void *))thread_body, t);
