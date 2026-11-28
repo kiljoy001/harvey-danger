@@ -208,16 +208,12 @@ setemmcclock(void)
 	v = (0x3e0u<<16) | 0;
 	lklhost_iomem(base + 0x41c, &v, 4, 1);
 	/*
-	 * Identify clock: parent 5 is clk_osc0_div_375k.  Its divider is
-	 * CLKSEL_CON(82) bits 8-13 and only the clock framework normally
-	 * programs it, so program 24 MHz / 32 = 750 kHz and enable its
-	 * gate here; the controller then divides it down further.
+	 * Card clock: select parent 1 = GPLL 200m and enable the gate,
+	 * which is the state U-Boot leaves when its eMMC works (CLKSEL_CON28
+	 * reads 0x1030, CLOCK_CONTROL 0x7 -> divider 1 -> 200 MHz, HS200).
+	 * The driver divides this for identify (375 kHz) and for HS200.
 	 */
-	v = (0x3fu<<8)<<16 | (0x1fu<<8);
-	lklhost_iomem(base + 0x248, &v, 4, 1);
-	v = (1u<<15)<<16 | 0;
-	lklhost_iomem(base + 0x38c, &v, 4, 1);
-	v = (7u<<12)<<16 | (5u<<12);	/* select parent 5 */
+	v = (7u<<12)<<16 | (1u<<12);	/* select parent 1 (gpll_200m) */
 	lklhost_iomem(base + 0x170, &v, 4, 1);
 	v = (1u<<8)<<16 | 0;		/* enable the clock gate */
 	lklhost_iomem(base + 0x324, &v, 4, 1);
@@ -524,6 +520,55 @@ setwcnpower(void)
 		   wcnrd(gpio2, 0x00));
 }
 
+static void
+emmcdump(char *when)
+{
+	static const int offs[] = {0x24, 0x28, 0x2c, 0x30, 0x800, 0x804, 0x808,
+				   0x80c, 0x840, 0x844};
+	int fd, k;
+	u32 v;
+
+	if((fd = open("#P/mmc@fe310000/regs", OREAD)) < 0){
+		lkl_printf("lklboot: emmc dump (%s): %r\n", when);
+		return;
+	}
+	lkl_printf("lklboot: emmc dump (%s):", when);
+	for(k = 0; k < (int)nelem(offs); k++){
+		v = 0;
+		pread(fd, &v, 4, offs[k]);
+		lkl_printf(" %#x=%#ux", offs[k], v);
+	}
+	lkl_printf("\n");
+	close(fd);
+}
+
+static void
+guestirqs(char *when)
+{
+	long p[6], fd, n;
+	char buf[1024];
+
+	p[0] = -100;			/* AT_FDCWD */
+	p[1] = (long)"/proc/interrupts";
+	p[2] = 0;			/* O_RDONLY */
+	p[3] = 0;
+	fd = lkl_syscall(__lkl__NR_openat, p);
+	if(fd < 0){
+		lkl_printf("lklboot: emmc: no /proc/interrupts (%s)\n", when);
+		return;
+	}
+	p[0] = fd;
+	p[1] = (long)buf;
+	p[2] = sizeof buf - 1;
+	n = lkl_syscall(__lkl__NR_read, p);
+	p[0] = fd;
+	lkl_syscall(__lkl__NR_close, p);
+	if(n > 0){
+		buf[n] = 0;
+		lkl_printf("lklboot: guest interrupts (%s):\n%s\n", when, buf);
+	}
+}
+
 /*
  * The eMMC card is probed from a workqueue after the kernel is up, and
  * the guest kernel only runs while a host thread is inside it: the old
@@ -542,6 +587,19 @@ emmcservice(void)
 	ts[0] = 0;
 	ts[1] = 50 * 1000 * 1000L;	/* 50 ms */
 	up = 0;
+	{
+		/* If the guest's nanosleep returns immediately its clockevent
+		 * is dead, and with it every delayed work (mmc_rescan, the
+		 * card retry) -- which is exactly a frozen controller. */
+		vlong t0 = nsec();
+
+		/* fall through to the loop, timed below */
+		p[0] = (long)ts;
+		p[1] = 0;
+		lkl_syscall(__lkl__NR_nanosleep, p);
+		lkl_printf("lklboot: emmc: one 50 ms guest sleep took %lld ms\n",
+			   (nsec() - t0) / 1000000);
+	}
 	for(i = 0; i < 400 && !up; i++){
 		p[0] = (long)ts;
 		p[1] = 0;
@@ -580,6 +638,9 @@ emmcservice(void)
 	}
 	if(!up){
 		int fd, k;
+
+		emmcdump("after guest");
+		guestirqs("now");
 
 		lkl_printf("lklboot: emmc: no /dev/mmcblk0 after %d ms\n",
 			   i * 50);
@@ -682,6 +743,8 @@ runmain(void *arg)
 	}
 	if(a->nohw)
 		say("lklboot: hardware mapping skipped\n");
+	if(!a->nohw && f->setup == FamEmmc)
+		emmcdump("before guest");
 	lkl_set_dtb(dtb->start, dtb->end - dtb->start);
 	if(strcmp(f->name, "bengal_ctl") == 0)
 		lklsrvname = "lklctl";
