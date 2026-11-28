@@ -1330,9 +1330,16 @@ main(int argc, char **argv)
 		else
 			say("HARVEY-ARM64 HUBFS FAIL\n");
 	}
-	/* emmcfs is embedded only by the gefs bring-up build */
+	/*
+	 * The RK356x boards hand the eMMC to the LKL emmc family started
+	 * with the other families below; the native emmcfs driver is the
+	 * fallback for boards without a dwcmshc node.  emmcfs is embedded
+	 * only by the gefs bring-up build.
+	 */
 	if(access("/boot/emmcfs", AEXEC) < 0)
 		say("HARVEY-ARM64 EMMCFS SKIP not in this build\n");
+	else if(access("#P/mmc@fe310000/reg", AREAD) >= 0)
+		say("HARVEY-ARM64 EMMCFS SKIP lkl emmc family owns it\n");
 	else{
 		char *emmcfsargv[] = { "/boot/emmcfs", "emmcfs", nil };
 		pid = rfork(RFPROC|RFNOWAIT|RFFDG|RFNAMEG|RFENVG|RFREND|RFNOTEG);
@@ -1580,6 +1587,11 @@ main(int argc, char **argv)
 	 */
 	{
 		char *lkllist[][8] = {
+			/* The eMMC is the LKL emmc family's device on RK356x:
+			 * the native emmcfs driver is skipped below.  -c puts
+			 * the guest kernel's console on the serial while the
+			 * family is being brought up. */
+			{ "/boot/lklboot", "-b", "-c", "-f", "emmc", nil },
 			{ "/boot/lklboot", "-b", "-f", "wifi", nil },
 		};
 		char *bengallkl[] = { "/boot/lklboot", "-f", "bengal_usb", nil };

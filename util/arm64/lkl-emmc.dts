@@ -63,10 +63,18 @@
 		regulator-always-on;
 	};
 
+	/*
+	 * cclk_emmc is what lklboot's setemmcclock() leaves on parent 5
+	 * (clk_osc0_div_375k): 24 MHz / 32 / 2 = 375 kHz.  The driver
+	 * divides this rate for the card clock, so the number here must be
+	 * the actual input: with 200000000 the identify divider is 533 and
+	 * the card sees ~700 Hz and never answers.  At 375000 the divider
+	 * is 1 and the mmc core caps the card at that rate.
+	 */
 	core_clk: core-clk {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
-		clock-frequency = <200000000>;
+		clock-frequency = <375000>;
 	};
 
 	bus_clk: bus-clk {
