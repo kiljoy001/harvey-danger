@@ -60,7 +60,7 @@ unmount $mnt >[2]/dev/null
 if(! test -d $mnt)
 	mkdir -p $mnt
 rm -rf /tmp/vp98test.ws >[2]/dev/null
-$vp98 $aflag -s $name -t 2000 -r /tmp/vp98test.ws >[2]/tmp/vp98.log &
+$vp98 $aflag -s $name -t 2000 -j 2 -r /tmp/vp98test.ws >[2]/tmp/vp98.log &
 srvpid=$apid
 sleep 1
 if(! mount $mflag /srv/$name $mnt){
@@ -154,6 +154,39 @@ id=`{cat $mnt/clone}
 echo '6*7' > $mnt/$id/src
 echo run > $mnt/$id/ctl
 expect_file $mnt/$id/val 42 'server survives a timeout'
+
+# --- a pool of workers runs jobs concurrently -------------------------
+id1=`{cat $mnt/clone}
+id2=`{cat $mnt/clone}
+echo 'var s=0; for(var i=0;i<10000000;i++) s+=i; s' > $mnt/$id1/src
+echo 'var s=0; for(var i=0;i<10000000;i++) s+=i; s' > $mnt/$id2/src
+echo start > $mnt/$id1/ctl
+s1=`{cat $mnt/$id1/status}
+if(~ $s1(1) queued || ~ $s1(1) running)
+	echo 'ok    start returns before the job finishes'
+if(! ~ $s1(1) queued && ! ~ $s1(1) running){
+	echo 'FAIL start status ['$"s1']'
+	fail=1
+}
+echo start > $mnt/$id2/ctl
+seen=0
+for(k in `{awk 'BEGIN{for(i=1;i<=800;i++) print i}'}){
+	a=`{cat $mnt/$id1/status}
+	b=`{cat $mnt/$id2/status}
+	if(~ $a(1) running && ~ $b(1) running)
+		seen=1
+}
+sleep 2
+status_is $id1 ok 'first pooled job finished'
+status_is $id2 ok 'second pooled job finished'
+expect_file $mnt/$id1/val 49999995000000 'first pooled value'
+expect_file $mnt/$id2/val 49999995000000 'second pooled value'
+if(~ $seen 1)
+	echo 'ok    two jobs ran at the same time'
+if(! ~ $seen 1){
+	echo 'FAIL jobs did not overlap'
+	fail=1
+}
 
 # --- fs API and workspace sandbox ------------------------------------
 id=`{cat $mnt/clone}

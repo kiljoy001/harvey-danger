@@ -8,17 +8,22 @@
  * Tree:
  *
  *   /clone                 read: "<id>\n" for a new job
- *   /<id>/ctl              write: "run", "reset", "remove", "timeout <ms>"
+ *   /<id>/ctl              write: "run", "start", "reset", "remove",
+ *                                "timeout <ms>"
  *   /<id>/src              read/write: the script
  *   /<id>/out              read: print() output of the last run
  *   /<id>/err              read: exception or timeout text
  *   /<id>/val              read: completion value, ToString()
- *   /<id>/status           read: "idle" | "running" | "ok <ms>ms" | "error <ms>ms"
+ *   /<id>/status           read: "idle" | "queued" | "running" |
+ *                                "ok <ms>ms" | "error <ms>ms"
  *
- * A run compiles and executes <id>/src in a fresh context.  It is
- * synchronous: the Rwrite for "run" comes back when the script is done.
- * A watchdog thread terminates the isolate after the job's timeout, so a
- * runaway script cannot wedge the server.
+ * A run compiles and executes <id>/src in a fresh context.  "run" is
+ * synchronous for the writer: its Rwrite comes back when that script is
+ * done, but the server keeps serving other requests while it runs.
+ * "start" enqueues the job and returns at once; poll status.  Jobs run on
+ * a pool of worker threads, one V8 isolate per worker, so several jobs
+ * execute at the same time.  A watchdog thread terminates the isolate
+ * after the job's timeout, so a runaway script cannot wedge the server.
  */
 #include <v8.h>
 #include <libplatform/libplatform.h>
@@ -32,6 +37,7 @@
 #include <cerrno>
 #include <climits>
 #include <cstring>
+#include <deque>
 #include <ctime>
 #include <dirent.h>
 #include <fcntl.h>
@@ -40,11 +46,13 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
 
 extern "C" long plan9syscall6(long, ...);
+extern "C" void _exits(char*);
 
 /* ------------------------------------------------------------------ */
 /* Plan 9 (9front/amd64) syscalls used directly                       */
@@ -243,6 +251,9 @@ struct Job {
 	bool removed = false;
 	bool outTruncated = false;
 	time_t mtime = 0;
+
+	std::mutex mu;			/* protects the mutable fields */
+	bool busy = false;		/* queued or running */
 };
 
 static std::map<uint32_t, std::unique_ptr<Job>> g_jobs;
@@ -251,6 +262,33 @@ static int g_defaultTimeout = 5000;
 static std::string g_baseRoot = "/tmp/vp98";
 static std::string g_serverUser;	/* attach must name this user */
 static bool g_authRequired;		/* require a factotum-authenticated attach */
+
+/* A sync "run" defers its Rwrite until the worker finishes; start keeps
+ * no tag.  g_pending/g_flushed implement the Tflush contract. */
+struct RunReq {
+	Job *j;
+	uint16_t tag;
+	uint32_t count;
+	bool sync;
+};
+static std::deque<RunReq> g_queue;
+static std::mutex g_qmu;
+static std::condition_variable g_qcv;
+static std::mutex g_tagmu;
+static std::set<uint16_t> g_pending;
+static std::set<uint16_t> g_flushed;
+static std::mutex g_wmu;		/* serializes 9P replies */
+static int g_servefd = -1;
+static const uint8_t RPending = 0xff;	/* dispatch: reply comes later */
+
+static bool
+writeReply(const Out &o)
+{
+	std::lock_guard<std::mutex> lk(g_wmu);
+	if(g_servefd < 0)
+		return false;
+	return p9writen(g_servefd, o.b.data(), o.b.size());
+}
 
 static std::string
 currentUser()
@@ -354,9 +392,9 @@ filePath(uint32_t id, int kind)
 /* V8                                                                 */
 
 static std::unique_ptr<v8::Platform> g_platform;
-static v8::Isolate *g_iso;
-static v8::ArrayBuffer::Allocator *g_allocator;
-static Job *g_cur;
+static __thread v8::Isolate *g_iso;
+static __thread v8::ArrayBuffer::Allocator *g_allocator;
+static __thread Job *g_cur;
 
 static std::string exceptionText(v8::Isolate *, v8::Local<v8::Context>,
     v8::TryCatch &);
@@ -735,9 +773,12 @@ struct Task {
 	std::vector<v8::Global<v8::Value>> args;
 };
 
-static std::vector<std::unique_ptr<Task>> g_tasks;
-static int g_nextTask = 1;
-static bool g_currentGen = false;
+struct TimerState {
+	std::vector<std::unique_ptr<Task>> tasks;
+	int nextTask = 1;
+	bool currentGen = false;
+};
+static __thread TimerState *g_ts;
 
 static int64_t
 nowNs()
@@ -749,14 +790,14 @@ nowNs()
 static void
 clearTasks()
 {
-	for(auto &t : g_tasks){
+	for(auto &t : g_ts->tasks){
 		if(!t->fn.IsEmpty())
 			t->fn.Reset();
 		for(auto &a : t->args)
 			a.Reset();
 	}
-	g_tasks.clear();
-	g_currentGen = false;
+	g_ts->tasks.clear();
+	g_ts->currentGen = false;
 }
 
 static int
@@ -865,11 +906,11 @@ makeRunnable(Task &t)
 	interactUpdate(t);
 	t.runnable = true;
 	if(t.rt || taskInteractive(t))
-		t.gen = g_currentGen;
+		t.gen = g_ts->currentGen;
 	else
-		t.gen = !g_currentGen;
+		t.gen = !g_ts->currentGen;
 	if(t.overSlice){
-		t.gen = !g_currentGen;
+		t.gen = !g_ts->currentGen;
 		t.overSlice = false;
 	}
 }
@@ -877,7 +918,7 @@ makeRunnable(Task &t)
 static void
 updateRunnable(int64_t now)
 {
-	for(auto &tp : g_tasks){
+	for(auto &tp : g_ts->tasks){
 		Task &t = *tp;
 
 		if(t.alive && !t.runnable && t.deadline <= now)
@@ -902,7 +943,7 @@ pickReady()
 {
 	Task *best = nullptr;
 
-	for(auto &tp : g_tasks){
+	for(auto &tp : g_ts->tasks){
 		Task &t = *tp;
 		if(!t.alive || !t.runnable || !t.rt)
 			continue;
@@ -914,20 +955,20 @@ pickReady()
 
 	for(int pass = 0; pass < 2; pass++){
 		best = nullptr;
-		for(auto &tp : g_tasks){
+		for(auto &tp : g_ts->tasks){
 			Task &t = *tp;
 			if(!t.alive || !t.runnable || t.rt)
 				continue;
-			if(t.gen != g_currentGen)
+			if(t.gen != g_ts->currentGen)
 				continue;
 			if(best == nullptr || better(t, *best))
 				best = &t;
 		}
 		if(best != nullptr)
 			return best;
-		for(auto &tp : g_tasks){
+		for(auto &tp : g_ts->tasks){
 			if(tp->alive && tp->runnable && !tp->rt){
-				g_currentGen = !g_currentGen;
+				g_ts->currentGen = !g_ts->currentGen;
 				break;
 			}
 		}
@@ -938,7 +979,7 @@ pickReady()
 static bool
 haveTasks()
 {
-	for(auto &t : g_tasks)
+	for(auto &t : g_ts->tasks)
 		if(t->alive)
 			return true;
 	return false;
@@ -949,7 +990,7 @@ nextDeadline()
 {
 	int64_t best = INT64_MAX;
 
-	for(auto &t : g_tasks)
+	for(auto &t : g_ts->tasks)
 		if(t->alive && t->deadline < best)
 			best = t->deadline;
 	return best;
@@ -975,17 +1016,17 @@ timerNew(const v8::FunctionCallbackInfo<v8::Value> &info, bool interval)
 		ms = 3600000;
 
 	auto t = std::make_unique<Task>();
-	t->id = g_nextTask++;
+	t->id = g_ts->nextTask++;
 	t->deadline = now + (int64_t)(ms * 1000000.0);
 	t->lastActive = now;
 	t->period = interval ? (int64_t)(std::max(1.0, ms) * 1000000.0) : 0;
 	t->rt = ms <= 1;
-	t->gen = g_currentGen;
+	t->gen = g_ts->currentGen;
 	t->fn.Reset(iso, info[0].As<v8::Function>());
 	for(int i = 2; i < info.Length(); i++)
 		t->args.emplace_back(iso, info[i]);
-	g_tasks.push_back(std::move(t));
-	info.GetReturnValue().Set(g_tasks.back()->id);
+	g_ts->tasks.push_back(std::move(t));
+	info.GetReturnValue().Set(g_ts->tasks.back()->id);
 }
 
 static void
@@ -1009,7 +1050,7 @@ jsSetImmediate(const v8::FunctionCallbackInfo<v8::Value> &info)
 static Task *
 taskById(int id)
 {
-	for(auto &tp : g_tasks)
+	for(auto &tp : g_ts->tasks)
 		if(tp->id == id)
 			return tp.get();
 	return nullptr;
@@ -1057,7 +1098,7 @@ jsSchedStats(const v8::FunctionCallbackInfo<v8::Value> &info)
 	v8::Local<v8::Context> ctx = iso->GetCurrentContext();
 	int rt = 0, interactive = 0, batch = 0;
 
-	for(auto &t : g_tasks){
+	for(auto &t : g_ts->tasks){
 		if(!t->alive)
 			continue;
 		if(t->rt)
@@ -1236,6 +1277,7 @@ printCallback(const v8::FunctionCallbackInfo<v8::Value> &info)
 			line += *u;
 	}
 	line += '\n';
+	std::lock_guard<std::mutex> lk(g_cur->mu);
 	if(g_cur->out.size() + line.size() > kMaxOut){
 		if(!g_cur->outTruncated){
 			g_cur->out += "\n[output truncated]\n";
@@ -1319,7 +1361,7 @@ exceptionText(v8::Isolate *iso, v8::Local<v8::Context> ctx, v8::TryCatch &tryc)
 }
 
 static bool
-v8setup()
+v8init()
 {
 	g_platform = v8::platform::NewSingleThreadedDefaultPlatform();
 	if(!g_platform){
@@ -1331,64 +1373,56 @@ v8setup()
 		fprintf(stderr, "vp98: V8::Initialize failed\n");
 		return false;
 	}
-	g_allocator = v8::ArrayBuffer::Allocator::NewDefaultAllocator();
-	v8::Isolate::CreateParams params;
-	params.array_buffer_allocator = g_allocator;
-	g_iso = v8::Isolate::New(params);
-	if(g_iso == nullptr){
-		fprintf(stderr, "vp98: cannot create isolate\n");
-		return false;
-	}
 	return true;
 }
 
+static std::mutex g_readymu;
+static std::condition_variable g_readycv;
+static int g_ready, g_failed;
+
 static void
-runJob(Job &j)
+runScript(Job &j, const std::string &src, int timeout)
 {
 	auto start = std::chrono::steady_clock::now();
 	int64_t startNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
 	    start.time_since_epoch()).count();
-	bool timedout = false;
+	std::string err, val;
+	v8::Isolate *iso = g_iso;
 
-	j.out.clear();
-	j.err.clear();
-	j.val.clear();
-	j.outTruncated = false;
-	j.status = "running";
 	g_cur = &j;
 	/* A previous job may have been terminated by its watchdog; the
 	 * request must not leak into this execution. */
-	g_iso->CancelTerminateExecution();
+	iso->CancelTerminateExecution();
+	clearTasks();
 
 	std::mutex mu;
 	std::condition_variable cv;
 	bool finished = false;
-	int timeout = j.timeout;
 
 	std::thread watchdog([&] {
 		std::unique_lock<std::mutex> lk(mu);
 		if(!cv.wait_for(lk, std::chrono::milliseconds(timeout),
 		    [&] { return finished; }))
-			g_iso->TerminateExecution();
+			iso->TerminateExecution();
 	});
 
 	{
-		v8::Isolate::Scope is(g_iso);
-		v8::HandleScope hs(g_iso);
-		v8::Local<v8::Context> ctx = makeContext(g_iso);
+		v8::Isolate::Scope is(iso);
+		v8::HandleScope hs(iso);
+		v8::Local<v8::Context> ctx = makeContext(iso);
 		v8::Context::Scope cs(ctx);
-		v8::TryCatch tryc(g_iso);
+		v8::TryCatch tryc(iso);
 		bool ok = true;
 
 		v8::Local<v8::String> source;
-		if(!v8::String::NewFromUtf8(g_iso, j.src.c_str(),
+		if(!v8::String::NewFromUtf8(iso, src.c_str(),
 		    v8::NewStringType::kNormal).ToLocal(&source))
 			ok = false;
 
 		v8::Local<v8::Script> script;
 		if(ok){
 			v8::Local<v8::String> name = v8::String::NewFromUtf8(
-			    g_iso, ("job-" + std::to_string(j.id) + ".js").c_str(),
+			    iso, ("job-" + std::to_string(j.id) + ".js").c_str(),
 			    v8::NewStringType::kNormal).ToLocalChecked();
 			v8::ScriptOrigin origin(name);
 			if(!v8::Script::Compile(ctx, source, &origin)
@@ -1399,29 +1433,28 @@ runJob(Job &j)
 			v8::Local<v8::Value> result;
 			if(script->Run(ctx).ToLocal(&result)){
 				if(!result->IsUndefined()){
-					v8::TryCatch vtc(g_iso);
-					v8::String::Utf8Value u(g_iso, result);
+					v8::TryCatch vtc(iso);
+					v8::String::Utf8Value u(iso, result);
 					if(*u != nullptr)
-						j.val = *u;
+						val = *u;
 				}
 			}else
 				ok = false;
 		}
 		if(!ok){
-			if(g_iso->IsExecutionTerminating()){
-				timedout = true;
-				j.err = "timeout after " +
+			if(iso->IsExecutionTerminating()){
+				err = "timeout after " +
 				    std::to_string(timeout) + "ms\n";
-				g_iso->CancelTerminateExecution();
+				iso->CancelTerminateExecution();
 			}else if(tryc.HasCaught())
-				j.err = exceptionText(g_iso, ctx, tryc);
+				err = exceptionText(iso, ctx, tryc);
 			else
-				j.err = "script failed\n";
+				err = "script failed\n";
 		}
-		if(ok && j.err.empty()){
+		if(ok && err.empty()){
 			std::string terr = runTimers(ctx, startNs, timeout);
 			if(!terr.empty())
-				j.err = terr;
+				err = terr;
 		}
 		clearTasks();
 		tryc.Reset();
@@ -1437,9 +1470,120 @@ runJob(Job &j)
 
 	auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
 	    std::chrono::steady_clock::now() - start).count();
-	j.status = (j.err.empty() ? "ok " : "error ") + std::to_string(ms) + "ms";
-	j.mtime = time(nullptr);
-	(void)timedout;
+	{
+		std::lock_guard<std::mutex> lk(j.mu);
+		j.err = err;
+		j.val = val;
+		j.status = (err.empty() ? "ok " : "error ") +
+		    std::to_string(ms) + "ms";
+		j.mtime = time(nullptr);
+	}
+}
+
+static void
+runOn(const RunReq &req)
+{
+	Job &j = *req.j;
+	std::string src;
+	int timeout;
+
+	{
+		std::lock_guard<std::mutex> lk(j.mu);
+		j.status = "running";
+		j.mtime = time(nullptr);
+		src = j.src;
+		timeout = j.timeout;
+	}
+	runScript(j, src, timeout);
+	{
+		std::lock_guard<std::mutex> lk(j.mu);
+		j.busy = false;
+	}
+	if(!req.sync)
+		return;
+	bool flushed;
+	{
+		std::lock_guard<std::mutex> lk(g_tagmu);
+		flushed = g_flushed.erase(req.tag) != 0;
+		g_pending.erase(req.tag);
+	}
+	if(flushed)
+		return;
+	Out o;
+	o.u32(req.count);
+	o.finish(Rwrite, req.tag);
+	writeReply(o);
+}
+
+static void
+workerMain()
+{
+	g_allocator = v8::ArrayBuffer::Allocator::NewDefaultAllocator();
+	v8::Isolate::CreateParams params;
+	params.array_buffer_allocator = g_allocator;
+	g_iso = v8::Isolate::New(params);
+	g_ts = new TimerState;
+	{
+		std::lock_guard<std::mutex> lk(g_readymu);
+		if(g_iso == nullptr)
+			g_failed++;
+		else
+			g_ready++;
+	}
+	g_readycv.notify_all();
+	if(g_iso == nullptr)
+		return;
+	for(;;){
+		RunReq req;
+		{
+			std::unique_lock<std::mutex> lk(g_qmu);
+			g_qcv.wait(lk, []{ return !g_queue.empty(); });
+			req = g_queue.front();
+			g_queue.pop_front();
+		}
+		runOn(req);
+	}
+}
+
+static bool
+startWorkers(int n)
+{
+	for(int i = 0; i < n; i++){
+		std::thread t(workerMain);
+		t.detach();
+	}
+	std::unique_lock<std::mutex> lk(g_readymu);
+	g_readycv.wait(lk, [&]{ return g_ready + g_failed >= n; });
+	return g_failed == 0;
+}
+
+static int
+ncpu()
+{
+	int fd, n = 0;
+	char buf[512];
+	long r;
+
+	fd = (int)plan9syscall6(SysOpen, (long)"/dev/sysstat", 0, 0, 0, 0, 0);
+	if(fd < 0)
+		return 1;
+	while((r = plan9syscall6(SysRead, fd, (long)buf, sizeof buf,
+	    0, 0, 0)) > 0)
+		for(long i = 0; i < r; i++)
+			if(buf[i] == '\n')
+				n++;
+	plan9syscall6(SysClose, fd, 0, 0, 0, 0, 0);
+	return n > 0 ? n : 1;
+}
+
+static void
+enqueueRun(Job *j, uint16_t tag, uint32_t count, bool sync)
+{
+	{
+		std::lock_guard<std::mutex> lk(g_qmu);
+		g_queue.push_back(RunReq{j, tag, count, sync});
+	}
+	g_qcv.notify_one();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1684,7 +1828,7 @@ putstat(Out &o, const std::string &name, uint64_t path, uint32_t mode,
 }
 
 static std::string
-fileContent(Job &j, int kind)
+fileContentLocked(Job &j, int kind)
 {
 	switch(kind){
 	case KCtl:   return std::string();
@@ -1695,6 +1839,13 @@ fileContent(Job &j, int kind)
 	case KStatus: return j.status + "\n";
 	}
 	return std::string();
+}
+
+static std::string
+fileContent(Job &j, int kind)
+{
+	std::lock_guard<std::mutex> lk(j.mu);
+	return fileContentLocked(j, kind);
 }
 
 static uint32_t
@@ -1859,7 +2010,7 @@ doRead(In &in, Out &out)
 }
 
 static uint8_t
-doWrite(In &in, Out &out)
+doWrite(In &in, Out &out, uint16_t tag)
 {
 	uint32_t fid = in.u32();
 	uint64_t off = in.u64();
@@ -1910,9 +2061,37 @@ doWrite(In &in, Out &out)
 		std::string cmd(data, cnt);
 		while(!cmd.empty() && (cmd.back() == '\n' || cmd.back() == ' '))
 			cmd.pop_back();
-		if(cmd == "run"){
-			runJob(*j);
+		if(cmd == "run" || cmd == "start"){
+			bool sync = cmd == "run";
+			{
+				std::lock_guard<std::mutex> lk(j->mu);
+				if(j->busy){
+					out.str("job is already queued or running");
+					return Rerror;
+				}
+				j->busy = true;
+				j->status = "queued";
+				j->out.clear();
+				j->err.clear();
+				j->val.clear();
+				j->outTruncated = false;
+				j->mtime = time(nullptr);
+			}
+			if(sync){
+				std::lock_guard<std::mutex> lk(g_tagmu);
+				g_pending.insert(tag);
+			}
+			enqueueRun(j, sync ? tag : 0, cnt, sync);
+			if(sync)
+				return RPending;
+			out.u32(cnt);
+			return Rwrite;
 		}else if(cmd == "reset"){
+			std::lock_guard<std::mutex> lk(j->mu);
+			if(j->busy){
+				out.str("job is already queued or running");
+				return Rerror;
+			}
 			j->src.clear();
 			j->out.clear();
 			j->err.clear();
@@ -1921,7 +2100,14 @@ doWrite(In &in, Out &out)
 			j->outTruncated = false;
 			j->mtime = time(nullptr);
 		}else if(cmd == "remove"){
-			j->removed = true;
+			{
+				std::lock_guard<std::mutex> lk(j->mu);
+				if(j->busy){
+					out.str("job is already queued or running");
+					return Rerror;
+				}
+				j->removed = true;
+			}
 			rmtree(j->root);
 			g_jobs.erase(j->id);
 		}else if(cmd.compare(0, 8, "timeout ") == 0){
@@ -1930,6 +2116,7 @@ doWrite(In &in, Out &out)
 				ms = 50;
 			if(ms > 60000)
 				ms = 60000;
+			std::lock_guard<std::mutex> lk(j->mu);
 			j->timeout = (int)ms;
 		}else{
 			out.str("unknown command");
@@ -1941,6 +2128,7 @@ doWrite(In &in, Out &out)
 			out.str("no such job");
 			return Rerror;
 		}
+		std::lock_guard<std::mutex> lk(j->mu);
 		if(off != j->src.size()){
 			out.str("src must be written sequentially");
 			return Rerror;
@@ -1957,6 +2145,7 @@ doWrite(In &in, Out &out)
 			out.str("no such job");
 			return Rerror;
 		}
+		std::lock_guard<std::mutex> lk(j->mu);
 		std::string *dst = f.kind == KOut ? &j->out :
 		    f.kind == KErr ? &j->err : &j->val;
 		if(off == 0)
@@ -1979,7 +2168,7 @@ doWrite(In &in, Out &out)
 }
 
 static uint8_t
-dispatch(uint8_t type, In &in, Out &out)
+dispatch(uint8_t type, In &in, Out &out, uint16_t tag)
 {
 	switch(type){
 	case Tversion: {
@@ -2251,7 +2440,7 @@ dispatch(uint8_t type, In &in, Out &out)
 	case Tread:
 		return doRead(in, out);
 	case Twrite:
-		return doWrite(in, out);
+		return doWrite(in, out, tag);
 	case Tclunk: {
 		uint32_t fid = in.u32();
 		if(!in.ok){
@@ -2281,7 +2470,14 @@ dispatch(uint8_t type, In &in, Out &out)
 			out.str("permission denied");
 			return Rerror;
 		}
-		j->removed = true;
+		{
+			std::lock_guard<std::mutex> lk(j->mu);
+			if(j->busy){
+				out.str("job is already queued or running");
+				return Rerror;
+			}
+			j->removed = true;
+		}
 		rmtree(j->root);
 		g_jobs.erase(j->id);
 		clunkFid(fid);
@@ -2337,6 +2533,7 @@ dispatch(uint8_t type, In &in, Out &out)
 static void
 serve(int fd)
 {
+	g_servefd = fd;
 	for(;;){
 		uint8_t hdr[4];
 		if(!p9readn(fd, hdr, 4))
@@ -2353,10 +2550,27 @@ serve(int fd)
 		In in{msg.data(), sz, 7, true};
 		uint8_t type = msg[4];
 		uint16_t tag = (uint16_t)msg[5] | (uint16_t)msg[6] << 8;
+
+		if(type == Tflush){
+			uint16_t old = in.u16();
+			if(in.ok){
+				std::lock_guard<std::mutex> lk(g_tagmu);
+				if(g_pending.count(old))
+					g_flushed.insert(old);
+			}
+			Out out;
+			out.finish(Rflush, old);
+			if(!writeReply(out))
+				break;
+			continue;
+		}
+
 		Out out;
-		uint8_t rtype = dispatch(type, in, out);
+		uint8_t rtype = dispatch(type, in, out, tag);
+		if(rtype == RPending)
+			continue;
 		out.finish(rtype, tag);
-		if(!p9writen(fd, out.b.data(), out.b.size()))
+		if(!writeReply(out))
 			break;
 	}
 }
@@ -2406,7 +2620,7 @@ usage()
 {
 	fprintf(stderr,
 	    "usage: vp98 [-a] [-s srvname] [-t timeoutms] [-r root] "
-	    "[-u user]\n");
+	    "[-u user] [-j workers]\n");
 	exit(1);
 }
 
@@ -2418,6 +2632,7 @@ main(int argc, char **argv)
 	std::string user;
 	int timeout = 5000;
 	int servefd;
+	int nworkers = 0;
 
 	for(int i = 1; i < argc; i++){
 		std::string a = argv[i];
@@ -2429,6 +2644,8 @@ main(int argc, char **argv)
 			base = argv[++i];
 		else if(a == "-u" && i + 1 < argc)
 			user = argv[++i];
+		else if(a == "-j" && i + 1 < argc)
+			nworkers = atoi(argv[++i]);
 		else if(a == "-a")
 			g_authRequired = true;
 		else
@@ -2447,11 +2664,20 @@ main(int argc, char **argv)
 		return 1;
 	}
 
-	if(!v8setup())
+	if(nworkers <= 0){
+		nworkers = ncpu();
+		if(nworkers > 4)
+			nworkers = 4;
+	}
+	if(!v8init())
 		return 1;
+	if(!startWorkers(nworkers)){
+		fprintf(stderr, "vp98: cannot create worker isolates\n");
+		return 1;
+	}
 	if(publish(srvname, &servefd) < 0)
 		return 1;
 
 	serve(servefd);
-	return 0;
+	_exits(nullptr);
 }

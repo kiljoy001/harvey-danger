@@ -5,21 +5,21 @@
 idiom, so any process can mount it with the stock `mount` command and drive
 JavaScript with ordinary shell tools.
 
-It is a small runtime around an existing engine: one isolated context per run,
-a timer/event loop, a confined workspace API, and a bundler for multi-file
-programs.  The engine can be the lite/jitless build or the full JIT build
+It is a small runtime around an existing engine: a pool of worker threads,
+one V8 isolate per worker, a fresh context per run, a timer/event loop, a
+confined workspace API, and a bundler for multi-file programs.  The engine can be the lite/jitless build or the full JIT build
 (Sparkplug + Maglev + Turbofan).
 
 ## Files it serves
 
 ```
 /clone                 read: "<id>\n" (allocates a job)
-/<id>/ctl              write: "run" | "reset" | "remove" | "timeout <ms>"
+/<id>/ctl              write: "run" | "start" | "reset" | "remove" | "timeout <ms>"
 /<id>/src              read/write the script
 /<id>/out              read the print() output of the last run
 /<id>/err              read the exception or timeout text
 /<id>/val              read the completion value, ToString()
-/<id>/status           read "idle" | "running" | "ok <ms>ms" | "error <ms>ms"
+/<id>/status           read "idle" | "queued" | "running" | "ok <ms>ms" | "error <ms>ms"
 ```
 
 `src` and `ctl` are 0600; `out`, `err`, `val` and `status` are 0400; job
@@ -36,11 +36,23 @@ cat /n/vp98/$id/out          # 42
 cat /n/vp98/$id/status       # ok 1ms
 ```
 
-`run` is synchronous: the write returns when the script and its timers are
-done (or the job timeout expires).  Each run gets a fresh context, so globals
-do not leak between jobs.  A watchdog thread calls
-`Isolate::TerminateExecution()` at the deadline; the event loop also cancels
-timers at that point, and the termination flag is cleared before the next job.
+`run` is synchronous for the writer: the write returns when the script and
+its timers are done (or the job timeout expires).  The server does not block
+while it runs, so other requests -- including other jobs -- are served at the
+same time.  Each run gets a fresh context, so globals do not leak between
+jobs.
+
+`start` is the asynchronous form: it queues the job and returns at once, and
+`status` goes `queued` -> `running` -> `ok`/`error`.  A reader can watch `out`
+grow while a job runs.  `reset` and `remove` are refused while a job is
+queued or running, and a source write after `run`/`start` only affects the
+next run (the worker takes a snapshot when it starts).
+
+Jobs execute on a pool of worker threads, one isolate per worker; `-j n`
+sets the pool size (default: the number of CPUs, capped at 4).  A watchdog
+thread calls `Isolate::TerminateExecution()` at each job's deadline; the
+event loop also cancels timers at that point, and the termination flag is
+cleared before the next job on that worker.
 
 Limits: 64 jobs, 1 MiB of source, 1 MiB of output per job.
 
@@ -62,14 +74,14 @@ Globals available to a script:
   - `fs.mkdir(path)`, `fs.remove(path)`, `fs.root()`
 
 Paths are relative; absolute paths and `..` that would leave the workspace
-are rejected.  The API is synchronous, which matches the single-threaded
-model.
+are rejected.  The API is synchronous within a job; other jobs run on their
+own workers.
 
 ### Timer scheduler
 
 This follows ULE ("ULE: A Modern Scheduler For FreeBSD", Roberson, 2003) and
-FreeBSD's `sched_ule.c`, reduced to the single run queue a one-threaded
-server has:
+FreeBSD's `sched_ule.c`, reduced to one run queue per job (each worker
+thread owns its queue):
 
 - **Interactivity score**, 0–100, from voluntary sleep (`slptime`) and run
   time (`runtime`):
@@ -139,8 +151,9 @@ V8's concurrent compilation trips a parking assertion
 (`Check failed: old_state.IsParked()`) on this runtime when the default
 multi-threaded platform is used; `--no-concurrent-recompilation` or
 `--single-threaded` avoids it.  vp98 uses
-`NewSingleThreadedDefaultPlatform()`, so its JIT compiles on the main thread
-and is unaffected.  Measured in vp98: a 20M-iteration integer loop takes
+`NewSingleThreadedDefaultPlatform()`, so the platform has no background
+threads and each worker's JIT compiles on that worker's thread; it is
+unaffected.  Measured in vp98: a 20M-iteration integer loop takes
 465 ms on the JIT build versus 4245 ms on the lite build; d8 with
 `--no-concurrent-recompilation` does the same loop in 26 ms.
 
