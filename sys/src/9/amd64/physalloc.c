@@ -24,7 +24,12 @@
 #define UNO ((u64)1)
 
 enum {
-	BKmin = 21, /* Minimum lg2 */
+	/*
+	 * 4 KiB blocks: POSIX mmap (and V8) map anonymous memory a page
+	 * at a time, and a 2 MiB minimum made every such page consume a
+	 * whole huge block.  The buddy splits down to the base page size.
+	 */
+	BKmin = 12, /* Minimum lg2 */
 	BKmax = 30, /* Maximum lg2 */
 
 	Ndoms = 16, /* Max # of domains */
@@ -750,7 +755,14 @@ physinit(u64 a, u64 size)
 			b->kspan = lg2floor(sys->pmend);
 			if(!ISPOWEROF2(sys->pmend))
 				b->kspan++;
-			dtsz = sizeof(Buddy) * (UNO << (b->kspan - b->kmin + 1));
+			/*
+			 * BLOCK() indexes from the start of the managed memory,
+			 * so the table only spans [pmstart, pmend); sizing it
+			 * from pmend alone wasted three quarters of it once
+			 * the minimum block dropped to a page.
+			 */
+			dtsz = sizeof(Buddy) *
+			    (((sys->pmend - sys->pmstart) >> b->kmin) + 1);
 			DBG("kspan %u (arrysz = %llu)\n", b->kspan, dtsz);
 			b->blocks = malloc(dtsz);
 			if(b->blocks == nil)
