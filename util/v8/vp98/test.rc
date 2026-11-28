@@ -188,6 +188,36 @@ if(! ~ $seen 1){
 	fail=1
 }
 
+# --- each worker has a private namespace ------------------------------
+id1=`{cat $mnt/clone}
+id2=`{cat $mnt/clone}
+echo ns > $mnt/$id1/ctl
+echo ns > $mnt/$id2/ctl
+echo 'print(fs.read("/work/id").trim()); setTimeout(function(){}, 800)' > $mnt/$id1/src
+echo 'print(fs.read("/work/id").trim()); setTimeout(function(){}, 800)' > $mnt/$id2/src
+echo start > $mnt/$id1/ctl
+echo start > $mnt/$id2/ctl
+seen=0
+for(k in `{awk 'BEGIN{for(i=1;i<=800;i++) print i}'}){
+	a=`{cat $mnt/$id1/status}
+	b=`{cat $mnt/$id2/status}
+	if(~ $a(1) ok && ~ $b(1) ok)
+		seen=1
+}
+n1=`{cat $mnt/$id1/out}
+n2=`{cat $mnt/$id2/out}
+if(! ~ $"n1 $"n2)
+	echo 'ok    workers have private namespaces'
+if(~ $"n1 $"n2){
+	echo 'FAIL worker namespaces: both ['$"n1']'
+	fail=1
+}
+
+id=`{cat $mnt/clone}
+echo 'try { fs.read("/work/id") } catch(e) { print(e.message) }' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'fs: absolute paths are not allowed' 'ns is opt-in'
+
 # --- fs API and workspace sandbox ------------------------------------
 id=`{cat $mnt/clone}
 echo 'fs.write("a.txt","hello"); fs.mkdir("d"); fs.write("d/n","12345"); var st=fs.stat("d/n"); var names=fs.list("d").join(","); fs.remove("d/n"); print(fs.read("a.txt"), names, st.size, st.isdir, fs.exists("d/n"))' > $mnt/$id/src

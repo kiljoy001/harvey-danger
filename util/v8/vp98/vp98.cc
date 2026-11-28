@@ -9,7 +9,7 @@
  *
  *   /clone                 read: "<id>\n" for a new job
  *   /<id>/ctl              write: "run", "start", "reset", "remove",
- *                                "timeout <ms>"
+ *                                "timeout <ms>", "ns", "workspace"
  *   /<id>/src              read/write: the script
  *   /<id>/out              read: print() output of the last run
  *   /<id>/err              read: exception or timeout text
@@ -63,6 +63,7 @@ extern "C" void _exits(char*);
 extern "C" long plan9syscall6(long, ...);
 
 enum {
+	SysBind   = 2,
 	SysClose  = 4,
 	SysOpen   = 14,
 	SysRead   = 15,
@@ -70,6 +71,7 @@ enum {
 	SysPipe   = 21,
 	SysCreate = 22,
 	SysRemove = 25,
+	SysRfork  = 19,
 	SysErrstr = 41,
 };
 
@@ -165,6 +167,53 @@ static int
 p9_remove(const char *path)
 {
 	return __remove(path);
+}
+#endif
+
+/*
+ * Namespaces.  rfork without RFPROC changes the calling Proc's mount
+ * table in place, and a thread created with RFMEM is its own Proc, so a
+ * worker can take a private copy without disturbing the server.  The
+ * layout follows libc.h/lib9.h: RFNAMEG copies the parent's mounts,
+ * MREPL replaces the target, MCREATE allows creating below it.
+ */
+enum {
+	RFNAMEG = 1 << 0,
+	MREPL   = 0x0000,
+	MCREATE = 0x0004,
+};
+
+#ifdef PLAN9FRONT
+static int
+p9_rfork(int flags)
+{
+	return (int)plan9syscall6(SysRfork, flags, 0, 0, 0, 0, 0);
+}
+
+static int
+p9_bind(const char *name, const char *old, int flags)
+{
+	return (int)plan9syscall6(SysBind, (long)name, (long)old, flags,
+	    0, 0, 0);
+}
+#else
+extern "C" int rfork(int);
+/*
+ * Plan 9 bind() collides with libap's POSIX socket bind(); build.py
+ * renames the kernel syscall stub to p9bind.
+ */
+extern "C" int p9bind(char *, char *, int);
+
+static int
+p9_rfork(int flags)
+{
+	return rfork(flags);
+}
+
+static int
+p9_bind(const char *name, const char *old, int flags)
+{
+	return p9bind((char *)name, (char *)old, flags);
 }
 #endif
 
@@ -352,6 +401,7 @@ struct Job {
 	std::string owner;		/* attach uname */
 	std::string root;		/* workspace directory */
 	int timeout = 5000;
+	bool ns = false;		/* fs paths resolve in the worker namespace */
 	bool removed = false;
 	bool outTruncated = false;
 	time_t mtime = 0;
@@ -506,14 +556,52 @@ static std::string exceptionText(v8::Isolate *, v8::Local<v8::Context>,
 /* ------------------------------------------------------------------ */
 /* Workspace sandbox                                                  */
 
+/*
+ * The server knows the pool by its host path; a worker is chrooted to it,
+ * so the same directory is "/" there.  Translate a job root for the
+ * worker: /tmp/vp98/3 becomes /3.
+ */
+static std::string
+namespacePath(const std::string &host)
+{
+	const std::string &base = g_baseRoot;
+	size_t n;
+
+	if(base.empty() || base == "/")
+		return host;
+	n = base.size();
+	if(host.compare(0, n, base) == 0 && (host.size() == n || host[n] == '/')){
+		std::string p = host.substr(n);
+		return p.empty() ? "/" : p;
+	}
+	return host;
+}
+
 static bool
 resolveJobPath(const std::string &rel, std::string &out, std::string &err)
 {
+	std::string root;
+
 	if(g_cur == nullptr){
 		err = "no current job";
 		return false;
 	}
-	out = g_cur->root;
+	/*
+	 * In namespace mode the worker's mount table is the sandbox: the
+	 * root is whatever the worker bound, so absolute paths are how a
+	 * job names things.  Relative paths are taken from that root too.
+	 */
+	if(g_cur->ns){
+		if(rel.empty())
+			out = "/";
+		else if(rel[0] == '/')
+			out = rel;
+		else
+			out = "/" + rel;
+		return true;
+	}
+	root = namespacePath(g_cur->root);
+	out = root;
 	if(rel.empty())
 		return true;
 	if(rel[0] == '/'){
@@ -531,7 +619,7 @@ resolveJobPath(const std::string &rel, std::string &out, std::string &err)
 		if(c.empty() || c == ".")
 			continue;
 		if(c == ".."){
-			if(out == g_cur->root){
+			if(out == root){
 				err = "path escapes the workspace";
 				return false;
 			}
@@ -824,8 +912,11 @@ fsRoot(const v8::FunctionCallbackInfo<v8::Value> &info)
 {
 	v8::Isolate *iso = info.GetIsolate();
 
+	std::string root;
+	if(g_cur != nullptr)
+		root = g_cur->ns ? "/" : namespacePath(g_cur->root);
 	info.GetReturnValue().Set(v8::String::NewFromUtf8(iso,
-	    g_cur == nullptr ? "" : g_cur->root.c_str()).ToLocalChecked());
+	    root.c_str()).ToLocalChecked());
 }
 
 /* ------------------------------------------------------------------ */
@@ -1619,9 +1710,68 @@ runOn(const RunReq &req)
 	writeReply(o);
 }
 
-static void
-workerMain()
+/*
+ * Give this worker a private namespace rooted at <base>/w<idx>.  Called
+ * before the isolate, so the platform threads it creates inherit it.
+ */
+static bool
+workerNamespace(int idx)
 {
+	char dir[1024], path[1024], id[32];
+	int fd, n;
+
+	snprintf(dir, sizeof dir, "%s/w%d", g_baseRoot.c_str(), idx);
+	if(mkdir(dir, 0700) < 0 && errno != EEXIST){
+		fprintf(stderr, "vp98: worker %d: mkdir %s: %s\n", idx, dir,
+		    strerror(errno));
+		return false;
+	}
+	snprintf(path, sizeof path, "%s/work", g_baseRoot.c_str());
+	if(mkdir(path, 0700) < 0 && errno != EEXIST){
+		fprintf(stderr, "vp98: worker %d: mkdir %s: %s\n", idx, path,
+		    strerror(errno));
+		return false;
+	}
+	snprintf(path, sizeof path, "%s/id", dir);
+	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	if(fd >= 0){
+		n = snprintf(id, sizeof id, "%d\n", idx);
+		write(fd, id, n);
+		close(fd);
+	}
+	if(p9_rfork(RFNAMEG) < 0){
+		fprintf(stderr, "vp98: worker %d: rfork: %s\n", idx,
+		    strerror(errno));
+		return false;
+	}
+	/*
+	 * The worker's world is the -r directory.  Non-ns jobs resolve their
+	 * workspace below it; ns jobs see it as /.  The worker's own
+	 * directory is mounted at /work so its mounts are distinguishable.
+	 */
+	if(p9_bind(g_baseRoot.c_str(), "/", MREPL | MCREATE) < 0){
+		fprintf(stderr, "vp98: worker %d: bind %s: %s\n", idx,
+		    g_baseRoot.c_str(), strerror(errno));
+		return false;
+	}
+	snprintf(path, sizeof path, "/w%d", idx);
+	if(p9_bind(path, "/work", MREPL | MCREATE) < 0){
+		fprintf(stderr, "vp98: worker %d: bind %s: %s\n", idx, path,
+		    strerror(errno));
+		return false;
+	}
+	return true;
+}
+
+static void
+workerMain(int idx)
+{
+	if(!workerNamespace(idx)){
+		std::lock_guard<std::mutex> lk(g_readymu);
+		g_failed++;
+		g_readycv.notify_all();
+		return;
+	}
 	g_allocator = v8::ArrayBuffer::Allocator::NewDefaultAllocator();
 	v8::Isolate::CreateParams params;
 	params.array_buffer_allocator = g_allocator;
@@ -1653,7 +1803,7 @@ static bool
 startWorkers(int n)
 {
 	for(int i = 0; i < n; i++){
-		std::thread t(workerMain);
+		std::thread t(workerMain, i);
 		t.detach();
 	}
 	std::unique_lock<std::mutex> lk(g_readymu);
@@ -2189,6 +2339,13 @@ doWrite(In &in, Out &out, uint16_t tag)
 				return RPending;
 			out.u32(cnt);
 			return Rwrite;
+		}else if(cmd == "ns" || cmd == "workspace"){
+			std::lock_guard<std::mutex> lk(j->mu);
+			if(j->busy){
+				out.str("job is already queued or running");
+				return Rerror;
+			}
+			j->ns = cmd == "ns";
 		}else if(cmd == "reset"){
 			std::lock_guard<std::mutex> lk(j->mu);
 			if(j->busy){

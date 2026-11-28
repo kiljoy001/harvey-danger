@@ -14,7 +14,8 @@ confined workspace API, and a bundler for multi-file programs.  The engine can b
 
 ```
 /clone                 read: "<id>\n" (allocates a job)
-/<id>/ctl              write: "run" | "start" | "reset" | "remove" | "timeout <ms>"
+/<id>/ctl              write: "run" | "start" | "reset" | "remove" | "timeout <ms>" |
+                              "ns" | "workspace"
 /<id>/src              read/write the script
 /<id>/out              read the print() output of the last run
 /<id>/err              read the exception or timeout text
@@ -76,6 +77,30 @@ Globals available to a script:
 Paths are relative; absolute paths and `..` that would leave the workspace
 are rejected.  The API is synchronous within a job; other jobs run on their
 own workers.
+
+### Worker namespaces
+
+Every worker takes a private namespace when it starts.  The worker thread
+calls `rfork(RFNAMEG)` (a thread is its own Proc, so this changes only that
+worker's mount table), binds the `-r` directory over `/`, then binds its own
+`w<idx>` directory at `/work` and records the index in `w<idx>/id`.  The
+isolate is created after the bind, so the threads it starts inherit the
+table; mounts in one worker are invisible to the server and to the others.
+
+The `-r` directory is therefore the worker's world.  A batch server's world
+is the pool; an app server started with `-r /apps/foo` gives jobs only that
+tree to see, and the app's empty mount points can be bound to its servers.
+`/work` is where a worker's own mounts live.
+
+Jobs keep the workspace sandbox by default: `fs` paths resolve inside
+`/<id>` (the job directory below the world) and `..` cannot leave it.
+`echo ns > ctl` switches that job's `fs` to the namespace: absolute paths
+resolve from `/`, relative paths are taken from `/`, and `fs.root()` is
+`/`.  `echo workspace > ctl` restores the sandbox.  In `ns` mode the kernel
+mount table is the boundary instead of the server's path check.
+
+That is the shape the app runner and the browser want: one app, or one page,
+per worker, with only its servers mounted in its world.
 
 ### Timer scheduler
 
@@ -170,7 +195,9 @@ mount -n /srv/vp98 /n/vp98
 print, completion values, fresh contexts, exceptions, JSON, BigInt, timeouts
 (script and timer), the fs API and its sandbox, timer ordering,
 `setInterval`/`clearInterval`, `setImmediate`/`queueMicrotask`/`sched.stats`,
-a bundled project, read-only modes, and removal.  On dev9p:
+a bundled project, read-only modes, removal, per-worker namespaces and the
+workspace sandbox inside them.
+On dev9p:
 
 ```sh
 rc /usr/scott/bin/vp98test.rc /usr/scott/bin/vp98
@@ -243,10 +270,12 @@ Enforced:
 - 0700 job workspaces; `fs` paths cannot escape them;
 - 9P modes: `src`/`ctl` 0600, `out`/`err`/`val`/`status` 0400.
 
-Not done: the workspace confinement is enforced by the server, not the
-kernel.  Per-job kernel namespaces need a worker process per run with
-`rfork(RFNAMEG)`; that is the remaining isolation work.  Keys live in
-factotum; vp98 never reads secstore itself.
+Default workspace confinement is enforced by the server.  A worker can take
+a private, kernel-enforced namespace, and `ns` gives a job that namespace
+(`<root>/w<idx>`), but a reused worker keeps it across jobs; per-*job*
+namespaces still need a process per run, and isolates share an address
+space.  Hostile code wants process-per-app.  Keys live in factotum; vp98
+never reads secstore itself.
 
 ## Notes
 

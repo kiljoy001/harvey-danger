@@ -107,6 +107,19 @@ def main() -> None:
         # Harvey libap build would make this unnecessary.
         sup = build / "hsupp"
         sup.mkdir(parents=True, exist_ok=True)
+
+        # libap.a's POSIX bind() shadows the Plan 9 bind() in libc.a.
+        # Take the kernel syscall stub from the archive and rename it, so
+        # the namespace setup calls the kernel entry point.
+        bindobj = sup / "p9bind.o"
+        ar = os.environ.get("VP98_AR", "/usr/local/bin/llvm-ar")
+        objcopy = os.environ.get("VP98_OBJCOPY",
+                                 "/usr/local/bin/llvm-objcopy")
+        subprocess.run([ar, "x", str(HARVEY / "build/libc.a"),
+                        "9syscall_bind.o"], cwd=sup, check=True)
+        subprocess.run([objcopy, "--redefine-sym", "bind=p9bind",
+                        str(sup / "9syscall_bind.o"), str(bindobj)],
+                       check=True)
         cflags = [
             "--target=x86_64-unknown-linux-elf", "-ffreestanding",
             "-fno-builtin", "-fno-stack-protector", "-fcommon",
@@ -142,6 +155,7 @@ def main() -> None:
             str(apex / "amd64/lib/crt0.o"),
             str(apex / "amd64/lib/crti.o"),
             str(vp98obj),
+            str(bindobj),
             *map(str, support),
             str(monolith),
             str(libdir / "libc++.a"),

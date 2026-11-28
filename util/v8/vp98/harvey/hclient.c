@@ -138,6 +138,25 @@ startjob(const char *src, char *id, int n)
 	return 0;
 }
 
+/* Start a job whose fs() resolves in the worker's own namespace. */
+static int
+startnsjob(const char *src, char *id, int n)
+{
+	char path[64];
+
+	if(clone(id, n) < 0)
+		return -1;
+	snprintf(path, sizeof path, "/mnt/%s/src", id);
+	if(writefile(path, src) < 0)
+		return -1;
+	snprintf(path, sizeof path, "/mnt/%s/ctl", id);
+	if(writefile(path, "ns") < 0)
+		return -1;
+	if(writefile(path, "start") < 0)
+		return -1;
+	return 0;
+}
+
 static int
 statusof(const char *id, char *buf, int n)
 {
@@ -275,6 +294,59 @@ main(int argc, char **argv)
 		readfile(path, buf, sizeof buf);
 		check("pooled value 2", buf, "49999995000000");
 	}
+
+	/*
+	 * Per-worker namespace.  Each worker bound its own directory at /,
+	 * holding an "id" file; two concurrent jobs must therefore see
+	 * different roots.
+	 */
+	{
+		const char *nssrc =
+		    "print(fs.read(\"/work/id\").trim()); setTimeout(function(){}, 800)";
+		char a[64], b[64];
+		int na = -1, nb = -1;
+
+		if(startnsjob(nssrc, id1, sizeof id1) == 0 &&
+		   startnsjob(nssrc, id2, sizeof id2) == 0){
+			for(i = 0; i < 200000; i++){
+				if(statusis(id1, "ok") && statusis(id2, "ok"))
+					break;
+				if(statusis(id1, "error") || statusis(id2, "error"))
+					break;
+			}
+			snprintf(path, sizeof path, "/mnt/%s/out", id1);
+			na = readfile(path, a, sizeof a);
+			snprintf(path, sizeof path, "/mnt/%s/out", id2);
+			nb = readfile(path, b, sizeof b);
+			if(na > 0 && nb > 0){
+				a[strcspn(a, "\n")] = 0;
+				b[strcspn(b, "\n")] = 0;
+			}
+			if(na > 0 && nb > 0 && a[0] && b[0] &&
+			   strcmp(a, b) != 0)
+				fprintf(stderr,
+				    "ok    workers have private namespaces (%s, %s)\n",
+				    a, b);
+			else{
+				fprintf(stderr,
+				    "FAIL  worker namespaces: [%s] [%s]\n", a, b);
+				failures++;
+			}
+		}else{
+			fprintf(stderr, "FAIL  namespace job setup\n");
+			failures++;
+		}
+	}
+
+	/* The default workspace path still works inside the worker's world. */
+	runjob("workspace fs",
+	    "fs.write(\"a.txt\",\"hi\"); print(fs.read(\"a.txt\"))", "out",
+	    "hi");
+
+	/* Absolute paths are still refused without the "ns" command. */
+	runjob("ns is opt-in",
+	    "try { fs.read(\"/work/id\") } catch(e) { print(e.message) }", "out",
+	    "fs: absolute paths are not allowed");
 
 	fprintf(stderr, "hclient: %s (%d failures)\n",
 	    failures == 0 ? "PASS" : "FAIL", failures);
