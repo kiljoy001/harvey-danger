@@ -621,13 +621,27 @@ irqwatch(void *x)
 			n = pread(fd, buf, sizeof buf, 0);
 			if(n <= 0)
 				break;
-			if(cnt < 20)
-				lkl_printf("lklhost: irq %d fired (#%d)\n", s->irq, ++cnt);
+			++cnt;
+			if(cnt <= 200 || (cnt % 200) == 0)
+				lkl_printf("lklhost: irq %d fired (#%d)\n", s->irq, cnt);
 			coherentclean();
 			lkl_trigger_irq(s->irq);
-			while(lkl_irq_busy(s->irq))
-				sleep(1);
-			if(++cnt > 200 && (cnt % 200) == 0)
+			/*
+			 * Give the guest a moment to acknowledge before the
+			 * next edge is forwarded: for a level line that avoids
+			 * re-triggering ourselves.  It must be bounded --
+			 * lkl_irq_busy() also stays true when the guest masked
+			 * the line or a threaded handler is still owed, and an
+			 * unbounded wait there wedges the whole family (the
+			 * line is never delivered again).
+			 */
+			{
+				int w;
+
+				for(w = 0; w < 10 && lkl_irq_busy(s->irq); w++)
+					sleep(1);
+			}
+			if(cnt > 2000 && (cnt % 2000) == 0)
 				sleep(1);
 		}
 		close(fd);

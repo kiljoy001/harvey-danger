@@ -524,6 +524,85 @@ setwcnpower(void)
 		   wcnrd(gpio2, 0x00));
 }
 
+/*
+ * The eMMC card is probed from a workqueue after the kernel is up, and
+ * the guest kernel only runs while a host thread is inside it: the old
+ * "sleep forever" left mmc_rescan without a CPU, so the card was never
+ * detected and /srv/lkl never appeared.  Sleep inside the guest in short
+ * steps (each call gives the scheduler its CPU) and poll for the block
+ * device; then export the namespace so Harvey can reach it.
+ */
+static void
+emmcservice(void)
+{
+	extern void lkl9p_start(char*);
+	long ts[2], p[6], r;
+	int i, up;
+
+	ts[0] = 0;
+	ts[1] = 50 * 1000 * 1000L;	/* 50 ms */
+	up = 0;
+	for(i = 0; i < 400 && !up; i++){
+		p[0] = (long)ts;
+		p[1] = 0;
+		lkl_syscall(__lkl__NR_nanosleep, p);
+		p[0] = -100;			/* AT_FDCWD */
+		p[1] = (long)"/dev/mmcblk0";
+		p[2] = 0;			/* O_RDONLY */
+		p[3] = 0;
+		r = lkl_syscall(__lkl__NR_openat, p);
+		if(r >= 0){
+			p[0] = r;
+			lkl_syscall(__lkl__NR_close, p);
+			lkl_printf("lklboot: emmc: /dev/mmcblk0 up after %d ms\n",
+				   i * 50);
+			up = 1;
+			break;
+		}
+		if(i > 0 && (i % 20) == 0){
+			u32 ps, pw, cl, is;
+
+			ps = pw = cl = is = 0;
+			{
+				int dfd = open("#P/mmc@fe310000/regs", OREAD);
+
+				if(dfd >= 0){
+					pread(dfd, &ps, 4, 0x24);
+					pread(dfd, &pw, 4, 0x28);
+					pread(dfd, &cl, 4, 0x2c);
+					pread(dfd, &is, 4, 0x30);
+					close(dfd);
+				}
+			}
+			lkl_printf("lklboot: emmc t=%dms ps %#ux pw %#ux clk %#ux int %#ux\n",
+				   i * 50, ps, pw, cl, is);
+		}
+	}
+	if(!up){
+		int fd, k;
+
+		lkl_printf("lklboot: emmc: no /dev/mmcblk0 after %d ms\n",
+			   i * 50);
+		/* Controller state: Present State, Power, Clock, Int Status,
+		 * Int Enable, Error Status.  Present State bit 16 is
+		 * CARD_INSERTED and bit 0 CMD_INHIBIT; a Clock value without
+		 * bit 2 means the SD clock never came on. */
+		if((fd = open("#P/mmc@fe310000/regs", OREAD)) >= 0){
+			u32 v;
+
+			for(k = 0; k < 6; k++){
+				if(pread(fd, &v, 4, 0x24 + k*4) == 4)
+					lkl_printf("lklboot: emmc reg %#x %#ux\n",
+						   0x24 + k*4, v);
+			}
+			close(fd);
+		}
+	}
+	lkl9p_start(lklsrvname);
+	for(;;)
+		sleep(1000);
+}
+
 static void
 wifiservice(void)
 {
@@ -626,6 +705,8 @@ runmain(void *arg)
 	 * Linux input device and translate it to /dev/kbd.  Other families
 	 * keep their existing post-boot path.
 	 */
+	if(f->setup == FamEmmc && !a->kerneltest)
+		emmcservice();
 	if(f->setup == FamUsb && !a->kerneltest)
 		usbservice();
 	if(f->setup == FamWifi && !a->kerneltest){
