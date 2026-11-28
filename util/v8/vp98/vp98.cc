@@ -51,11 +51,16 @@
 #include <thread>
 #include <vector>
 
-extern "C" long plan9syscall6(long, ...);
 extern "C" void _exits(char*);
 
-/* ------------------------------------------------------------------ */
-/* Plan 9 (9front/amd64) syscalls used directly                       */
+/*
+ * OS boundary.  On 9front the libc is 6c-built and cannot be linked into
+ * clang code, so the runtime calls the native Plan 9 syscall ABI directly.
+ * On Harvey the libc/libap are clang-built, so use their __open/__read/...
+ * entry points; only create/remove/errstr need explicit declarations.
+ */
+#ifdef PLAN9FRONT
+extern "C" long plan9syscall6(long, ...);
 
 enum {
 	SysClose  = 4,
@@ -67,6 +72,96 @@ enum {
 	SysRemove = 25,
 	SysErrstr = 41,
 };
+
+static int
+p9_open(const char *path, int mode)
+{
+	return (int)plan9syscall6(SysOpen, (long)path, mode, 0, 0, 0, 0);
+}
+
+static long
+p9_read(int fd, void *b, long n)
+{
+	return plan9syscall6(SysRead, fd, (long)b, n, 0, 0, 0);
+}
+
+static long
+p9_write(int fd, const void *b, long n)
+{
+	return plan9syscall6(SysWrite, fd, (long)b, n, 0, 0, 0);
+}
+
+static int
+p9_close(int fd)
+{
+	return (int)plan9syscall6(SysClose, fd, 0, 0, 0, 0, 0);
+}
+
+static int
+p9_pipe(int *fd)
+{
+	return (int)plan9syscall6(SysPipe, (long)fd, 0, 0, 0, 0, 0);
+}
+
+static int
+p9_create(const char *path, int mode, unsigned long perm)
+{
+	return (int)plan9syscall6(SysCreate, (long)path, mode, perm,
+	    0, 0, 0);
+}
+
+static int
+p9_remove(const char *path)
+{
+	return (int)plan9syscall6(SysRemove, (long)path, 0, 0, 0, 0, 0);
+}
+#else
+extern "C" int __remove(const char*);
+extern "C" int create(const char*, int, unsigned long);
+extern "C" int errstr(char*, unsigned int);
+
+static int
+p9_open(const char *path, int mode)
+{
+	return __open(path, mode);
+}
+
+static long
+p9_read(int fd, void *b, long n)
+{
+	return (long)__read(fd, b, (size_t)n);
+}
+
+static long
+p9_write(int fd, const void *b, long n)
+{
+	return (long)__write(fd, b, (size_t)n);
+}
+
+static int
+p9_close(int fd)
+{
+	return __close(fd);
+}
+
+static int
+p9_pipe(int *fd)
+{
+	return __pipe(fd);
+}
+
+static int
+p9_create(const char *path, int mode, unsigned long perm)
+{
+	return create(path, mode, perm);
+}
+
+static int
+p9_remove(const char *path)
+{
+	return __remove(path);
+}
+#endif
 
 enum {
 	P9OWRITE = 1,
@@ -80,7 +175,7 @@ p9readn(int fd, void *buf, size_t n)
 	char *p = (char *)buf;
 
 	while(n > 0){
-		long r = plan9syscall6(SysRead, fd, (long)p, (long)n, 0, 0, 0);
+		long r = p9_read(fd, p, (long)n);
 		if(r <= 0)
 			return false;
 		p += r;
@@ -95,7 +190,7 @@ p9writen(int fd, const void *buf, size_t n)
 	const char *p = (const char *)buf;
 
 	while(n > 0){
-		long r = plan9syscall6(SysWrite, fd, (long)p, (long)n, 0, 0, 0);
+		long r = p9_write(fd, p, (long)n);
 		if(r <= 0)
 			return false;
 		p += r;
@@ -110,7 +205,11 @@ p9errstr(void)
 	char buf[256];
 
 	memset(buf, 0, sizeof buf);
+#ifdef PLAN9FRONT
 	plan9syscall6(SysErrstr, (long)buf, sizeof buf - 1, 0, 0, 0, 0);
+#else
+	errstr(buf, sizeof buf - 1);
+#endif
 	return std::string(buf);
 }
 
@@ -297,11 +396,11 @@ currentUser()
 	long n;
 	int fd;
 
-	fd = (int)plan9syscall6(SysOpen, (long)"/dev/user", 0, 0, 0, 0, 0);
+	fd = p9_open("/dev/user", 0);
 	if(fd < 0)
 		return std::string();
-	n = plan9syscall6(SysRead, fd, (long)buf, sizeof buf - 1, 0, 0, 0);
-	plan9syscall6(SysClose, fd, 0, 0, 0, 0, 0);
+	n = p9_read(fd, buf, sizeof buf - 1);
+	p9_close(fd);
 	if(n <= 0)
 		return std::string();
 	std::string s(buf, (size_t)n);
@@ -1564,15 +1663,14 @@ ncpu()
 	char buf[512];
 	long r;
 
-	fd = (int)plan9syscall6(SysOpen, (long)"/dev/sysstat", 0, 0, 0, 0, 0);
+	fd = p9_open("/dev/sysstat", 0);
 	if(fd < 0)
 		return 1;
-	while((r = plan9syscall6(SysRead, fd, (long)buf, sizeof buf,
-	    0, 0, 0)) > 0)
+	while((r = p9_read(fd, buf, sizeof buf)) > 0)
 		for(long i = 0; i < r; i++)
 			if(buf[i] == '\n')
 				n++;
-	plan9syscall6(SysClose, fd, 0, 0, 0, 0, 0);
+	p9_close(fd);
 	return n > 0 ? n : 1;
 }
 
@@ -2586,30 +2684,29 @@ publish(const std::string &name, int *servefd)
 	char buf[32];
 	int n, f;
 
-	if(plan9syscall6(SysPipe, (long)p, 0, 0, 0, 0, 0) < 0){
+	if(p9_pipe(p) < 0){
 		fprintf(stderr, "vp98: pipe: %s\n", p9errstr().c_str());
 		return -1;
 	}
-	plan9syscall6(SysRemove, (long)path.c_str(), 0, 0, 0, 0, 0);
-	f = (int)plan9syscall6(SysCreate, (long)path.c_str(), P9OWRITE,
-	    0600, 0, 0, 0);
+	p9_remove(path.c_str());
+	f = p9_create(path.c_str(), P9OWRITE, 0600);
 	if(f < 0){
 		fprintf(stderr, "vp98: create %s: %s\n", path.c_str(),
 		    p9errstr().c_str());
-		plan9syscall6(SysClose, p[0], 0, 0, 0, 0, 0);
-		plan9syscall6(SysClose, p[1], 0, 0, 0, 0, 0);
+		p9_close(p[0]);
+		p9_close(p[1]);
 		return -1;
 	}
 	n = snprintf(buf, sizeof buf, "%d", p[0]);
-	if(plan9syscall6(SysWrite, f, (long)buf, n, 0, 0, 0) != n){
+	if(p9_write(f, buf, n) != n){
 		fprintf(stderr, "vp98: write %s: %s\n", path.c_str(),
 		    p9errstr().c_str());
-		plan9syscall6(SysClose, f, 0, 0, 0, 0, 0);
-		plan9syscall6(SysClose, p[0], 0, 0, 0, 0, 0);
-		plan9syscall6(SysClose, p[1], 0, 0, 0, 0, 0);
+		p9_close(f);
+		p9_close(p[0]);
+		p9_close(p[1]);
 		return -1;
 	}
-	plan9syscall6(SysClose, p[0], 0, 0, 0, 0, 0);
+	p9_close(p[0]);
 	*servefd = p[1];
 	fprintf(stderr, "vp98: posted %s\n", path.c_str());
 	return f;

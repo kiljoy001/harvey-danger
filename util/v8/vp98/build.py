@@ -65,6 +65,9 @@ def main() -> None:
     ap.add_argument("--v8", default=str(DEFAULT_V8))
     ap.add_argument("--out", default=None, help="V8 out directory")
     ap.add_argument("--cc", default=None, help="x86_64-clang++ driver")
+    ap.add_argument("--platform", default="plan9front",
+                    choices=("plan9front", "harvey"),
+                    help="runtime to link (default plan9front)")
     ap.add_argument("-o", "--output", default=None,
                     help="ELF path (default build/vp98/vp98.elf)")
     args = ap.parse_args()
@@ -78,11 +81,85 @@ def main() -> None:
 
     build = HARVEY / "build/vp98"
     build.mkdir(parents=True, exist_ok=True)
-    elf = Path(args.output) if args.output else build / "vp98.elf"
+    if args.output:
+        elf = Path(args.output)
+    elif args.platform == "harvey":
+        elf = build / "vp98-harvey.elf"
+    else:
+        elf = build / "vp98.elf"
     elf.parent.mkdir(parents=True, exist_ok=True)
 
     flags = d8_compile_flags(out_dir)
-    cmd = [str(cc), *flags, str(HERE / "vp98.cc"),
+
+    if args.platform == "harvey":
+        # Harvey/9vm: clang-built libc and APEX runtime, Harvey crt, and
+        # the Harvey libc++ archive (no PLAN9FRONT pthread shim).
+        vp98obj = build / "vp98-harvey.o"
+        subprocess.run([str(cc), *flags, "-c", str(HERE / "vp98.cc"),
+                        "-o", str(vp98obj)], cwd=out_dir, check=True)
+
+        apex = HARVEY / "apex"
+        libdir = HARVEY / "build/libcxx/lib"
+        cxx = os.environ.get("VP98_CXX", "/usr/local/bin/clang++")
+
+        # The prebuilt Harvey libap predates the current src/ap C sources.
+        # Build the missing C pieces from the same tree; a full fresh
+        # Harvey libap build would make this unnecessary.
+        sup = build / "hsupp"
+        sup.mkdir(parents=True, exist_ok=True)
+        cflags = [
+            "--target=x86_64-unknown-linux-elf", "-ffreestanding",
+            "-fno-builtin", "-fno-stack-protector", "-fcommon",
+            "-nostdlibinc", "-O2", "-g", "-funwind-tables",
+            "-D_SUSV2_SOURCE", "-D_POSIX_SOURCE", "-D_LIMITS_EXTENSION",
+            "-D_GNU_SOURCE", "-DHARVEY", "-D_PLAN9_SOURCE",
+            "-D_BSD_EXTENSION", "-DIEEE_8087", "-mno-red-zone",
+            f"-I{HARVEY / 'apex' / 'include'}",
+            f"-I{HARVEY / 'apex' / 'amd64' / 'include'}",
+            f"-I{HARVEY / 'apex' / 'src' / 'ap' / 'internal'}",
+        ]
+        support = []
+        hsources = {
+            "harveysupp": HERE / "harvey" / "harveysupp.c",
+            "mathsupp": HERE / "harvey" / "mathsupp.c",
+            "ncpu": HARVEY / "apex/src/ap/plan9/ncpu.c",
+            "malloc": HARVEY / "apex/src/ap/plan9/malloc.c",
+            "linuxcompat": HARVEY / "apex/src/ap/posix/linuxcompat.c",
+            "sysconf": HARVEY / "apex/src/ap/posix/sysconf.c",
+            "nextafter": HARVEY / "apex/src/ap/math/nextafter.c",
+        }
+        for name, src in hsources.items():
+            hobj = sup / f"{name}.o"
+            subprocess.run([os.environ.get("VP98_CLANG",
+                            "/usr/local/bin/clang"), *cflags, "-c",
+                            str(src), "-o", str(hobj)], check=True)
+            support.append(hobj)
+
+        cmd = [
+            cxx, "-target", "x86_64-unknown-linux-elf",
+            "-fuse-ld=lld", "-static", "-nostdlib",
+            "-Wl,-z,max-page-size=0x200000",
+            str(apex / "amd64/lib/crt0.o"),
+            str(apex / "amd64/lib/crti.o"),
+            str(vp98obj),
+            *map(str, support),
+            str(monolith),
+            str(libdir / "libc++.a"),
+            str(libdir / "libunwind.a"),
+            str(apex / "amd64/lib/libcxxabi.a"),
+            str(apex / "amd64/lib/libap.a"),
+            str(HARVEY / "build/libc.a"),
+            str(apex / "amd64/lib/crtn.o"),
+            "-o", str(elf),
+        ]
+        print("+", " ".join(shlex.quote(c) for c in cmd[:8]), "...", elf)
+        subprocess.run(cmd, cwd=out_dir, check=True)
+        print(f"built {elf} ({elf.stat().st_size} bytes)")
+        return
+
+    # 9front: the libc is 6c-built, so vp98.cc keeps the native syscall
+    # path and the driver links the 9front APEX runtime.
+    cmd = [str(cc), "-DPLAN9FRONT", *flags, str(HERE / "vp98.cc"),
            str(monolith), "-o", str(elf)]
     print("+", " ".join(shlex.quote(c) for c in cmd[:6]), "...", elf)
     subprocess.run(cmd, cwd=out_dir, check=True)
