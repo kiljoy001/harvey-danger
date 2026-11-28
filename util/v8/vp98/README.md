@@ -178,6 +178,46 @@ rc /usr/scott/bin/vp98test.rc /usr/scott/bin/vp98
 
 It prints `ok`/`FAIL` lines and `PASS`/`FAIL`, and exits non-zero on failure.
 
+## Run on Harvey
+
+vp98 also builds against the Harvey runtime and runs as a 9vm guest:
+
+```sh
+# kernel (writes build/harvey.elf and build/harvey.32bit)
+cd ~/Repo/9vm
+HARVEY=~/Repo/harvey HARVEY_BUILD_DIR=~/Repo/harvey/build/kernel \
+    python3 build_kernel.py
+
+# server and the guest-side test client
+cd ~/Repo/harvey
+python3 util/v8/vp98/build.py --v8 ~/Repo/v8 \
+    --out ~/Repo/v8/out/harvey-x64-jit --platform harvey
+sh util/v8/vp98/harvey/build.sh
+
+# boot the client, which starts the server and drives it over 9P
+9vm -m 2048 -boot build/vp98/hclient.elf build/harvey.32bit
+```
+
+`hclient` forks, execs the server with `-j 2`, mounts `/srv/vp98` and runs
+the same checks `test.rc` uses for the core: print output, completion
+value, JSON, an exception, and two jobs on the pool at once.
+`util/v8/vp98/harvey/hclient.c` is the client; the boot override must lie
+inside the directory 9vm serves, and the served tree needs `srv/` and
+`mnt/` mount points (the o9 init rebinds `#s` over `/srv` after mounting
+the host tree).
+
+The Harvey build needs current `src/ap` C sources layered over the
+prebuilt `apex/amd64/lib/libap.a` (`harvey/hsupp` supplies
+`malloc_usable_size`, `sysconf`, `linuxcompat`, the float math and the
+main-stack globals); a fresh Harvey libap build supersedes that.
+
+The kernel side needed the 9front mmap semantics ported: a 4 KiB minimum
+physical block (Harvey's buddy allocator stopped at 2 MiB, so every
+anonymous page cost a huge page), the larger segment table, a per-process
+page-table restore after `mmuflushtlb()`, and `stopac()` taking the dying
+process explicitly (sched clears `externup` first).  Details are in
+`9front-port/TESTING.md`.
+
 ## Security
 
 `-a` requires an authenticated attach.  vp98 implements the 9P `Tauth` fid
