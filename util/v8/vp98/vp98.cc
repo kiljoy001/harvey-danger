@@ -198,11 +198,8 @@ p9_bind(const char *name, const char *old, int flags)
 }
 #else
 extern "C" int rfork(int);
-/*
- * Plan 9 bind() collides with libap's POSIX socket bind(); build.py
- * renames the kernel syscall stub to p9bind.
- */
-extern "C" int p9bind(char *, char *, int);
+/* Plan 9 bind; the POSIX socket entry is pbind() in libap. */
+extern "C" int bind(char *, char *, int);
 
 static int
 p9_rfork(int flags)
@@ -213,7 +210,7 @@ p9_rfork(int flags)
 static int
 p9_bind(const char *name, const char *old, int flags)
 {
-	return p9bind((char *)name, (char *)old, flags);
+	return bind((char *)name, (char *)old, flags);
 }
 #endif
 

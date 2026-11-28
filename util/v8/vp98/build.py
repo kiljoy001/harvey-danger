@@ -102,24 +102,25 @@ def main() -> None:
         libdir = HARVEY / "build/libcxx/lib"
         cxx = os.environ.get("VP98_CXX", "/usr/local/bin/clang++")
 
-        # The prebuilt Harvey libap predates the current src/ap C sources.
-        # Build the missing C pieces from the same tree; a full fresh
-        # Harvey libap build would make this unnecessary.
+        # The POSIX socket bind/accept/listen are pbind/paccept/plisten in
+        # libap, leaving the Plan 9 names to libc.a.  Refuse an archive
+        # that predates that split: the kernel bind would lose to the
+        # socket one.  See README ("Run on Harvey") for the rebuild.
+        nm = os.environ.get("VP98_NM", "/usr/local/bin/llvm-nm")
+        syms = subprocess.check_output([nm, str(apex / "amd64/lib/libap.a")],
+                                       text=True)
+        if " T pbind" not in syms:
+            sys.exit("libap.a predates the pbind split; rebuild it with "
+                     "make -C apex/src/ap OS=linux ARCH=amd64 "
+                     f"APEX={HARVEY / 'apex'} HARVEY={HARVEY}")
+
+        # The full libap build provides malloc_usable_size, sysconf,
+        # linuxcompat, __harvey_ncpu and the float math.  A few libm
+        # entry points are still absent from libc++'s libm_stub, and
+        # pulling libap's math object for them would duplicate the rest,
+        # so supply just those before libap.
         sup = build / "hsupp"
         sup.mkdir(parents=True, exist_ok=True)
-
-        # libap.a's POSIX bind() shadows the Plan 9 bind() in libc.a.
-        # Take the kernel syscall stub from the archive and rename it, so
-        # the namespace setup calls the kernel entry point.
-        bindobj = sup / "p9bind.o"
-        ar = os.environ.get("VP98_AR", "/usr/local/bin/llvm-ar")
-        objcopy = os.environ.get("VP98_OBJCOPY",
-                                 "/usr/local/bin/llvm-objcopy")
-        subprocess.run([ar, "x", str(HARVEY / "build/libc.a"),
-                        "9syscall_bind.o"], cwd=sup, check=True)
-        subprocess.run([objcopy, "--redefine-sym", "bind=p9bind",
-                        str(sup / "9syscall_bind.o"), str(bindobj)],
-                       check=True)
         cflags = [
             "--target=x86_64-unknown-linux-elf", "-ffreestanding",
             "-fno-builtin", "-fno-stack-protector", "-fcommon",
@@ -131,23 +132,11 @@ def main() -> None:
             f"-I{HARVEY / 'apex' / 'amd64' / 'include'}",
             f"-I{HARVEY / 'apex' / 'src' / 'ap' / 'internal'}",
         ]
-        support = []
-        hsources = {
-            "harveysupp": HERE / "harvey" / "harveysupp.c",
-            "mathsupp": HERE / "harvey" / "mathsupp.c",
-            "ncpu": HARVEY / "apex/src/ap/plan9/ncpu.c",
-            "malloc": HARVEY / "apex/src/ap/plan9/malloc.c",
-            "linuxcompat": HARVEY / "apex/src/ap/posix/linuxcompat.c",
-            "sysconf": HARVEY / "apex/src/ap/posix/sysconf.c",
-            "nextafter": HARVEY / "apex/src/ap/math/nextafter.c",
-        }
-        for name, src in hsources.items():
-            hobj = sup / f"{name}.o"
-            subprocess.run([os.environ.get("VP98_CLANG",
-                            "/usr/local/bin/clang"), *cflags, "-c",
-                            str(src), "-o", str(hobj)], check=True)
-            support.append(hobj)
-
+        mathobj = sup / "mathsupp.o"
+        subprocess.run([os.environ.get("VP98_CLANG",
+                        "/usr/local/bin/clang"), *cflags, "-c",
+                        str(HERE / "harvey" / "mathsupp.c"), "-o",
+                        str(mathobj)], check=True)
         cmd = [
             cxx, "-target", "x86_64-unknown-linux-elf",
             "-fuse-ld=lld", "-static", "-nostdlib",
@@ -155,8 +144,7 @@ def main() -> None:
             str(apex / "amd64/lib/crt0.o"),
             str(apex / "amd64/lib/crti.o"),
             str(vp98obj),
-            str(bindobj),
-            *map(str, support),
+            str(mathobj),
             str(monolith),
             str(libdir / "libc++.a"),
             str(libdir / "libunwind.a"),

@@ -217,6 +217,8 @@ HARVEY=~/Repo/harvey HARVEY_BUILD_DIR=~/Repo/harvey/build/kernel \
 
 # server and the guest-side test client
 cd ~/Repo/harvey
+# APEX runtime (once, and after any src/ap change)
+make -C apex/src/ap OS=linux ARCH=amd64 APEX=$PWD/apex HARVEY=$PWD
 python3 util/v8/vp98/build.py --v8 ~/Repo/v8 \
     --out ~/Repo/v8/out/harvey-x64-jit --platform harvey
 sh util/v8/vp98/harvey/build.sh
@@ -233,10 +235,14 @@ inside the directory 9vm serves, and the served tree needs `srv/` and
 `mnt/` mount points (the o9 init rebinds `#s` over `/srv` after mounting
 the host tree).
 
-The Harvey build needs current `src/ap` C sources layered over the
-prebuilt `apex/amd64/lib/libap.a` (`harvey/hsupp` supplies
-`malloc_usable_size`, `sysconf`, `linuxcompat`, the float math and the
-main-stack globals); a fresh Harvey libap build supersedes that.
+The APEX runtime is built from the tree's `src/ap` sources.  It exports
+the POSIX socket entries as `pbind`, `paccept` and `plisten` (the standard
+names come back through macros in `<sys/socket.h>`), so the Plan 9
+`bind`/`accept`/`listen` in `libc.a` are the ones a program links.  vp98's
+only remaining harness supplement is `harvey/mathsupp.c`, for the float
+entry points libc++'s `libm_stub` lacks; the fresh libap provides
+`malloc_usable_size`, `sysconf`, `linuxcompat`, the main-stack globals and
+the rest of the math.
 
 The kernel side needed the 9front mmap semantics ported: a 4 KiB minimum
 physical block (Harvey's buddy allocator stopped at 2 MiB, so every
