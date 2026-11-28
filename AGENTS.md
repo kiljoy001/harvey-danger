@@ -167,9 +167,10 @@ true when written: check the code and `git log` before relying on them.
 - The eMMC controller (`mmc@fe310000`) is driven by the LKL `emmc`
   family with `sdhci-of-dwcmshc`; the native `emmcfs` driver is skipped
   when `#P/mmc@fe310000/reg` exists.  Verified on the board 2026-11-28:
-  `mmc0: new high speed MMC card`, `mmcblk0: mmc0:0001 A3A564 233 GiB`,
-  `p1 p2`, boot0/boot1/rpmb, sector 0 `0x55aa`, ~25 MiB/s through the
-  guest block layer.
+  `mmc0: new HS200 MMC card`, `mmcblk0: mmc0:0001 A3A564 233 GiB`,
+  `p1 p2`, boot0/boot1/rpmb, sector 0 `0x55aa`, ~42 MiB/s through the
+  guest block layer (256 KiB reads).  The driver is stock 6.17 with one
+  6.12 shim; no vendor DLL or tuning patches are needed.
 - Four things have to be reproduced by hand, all in `lklboot.c`:
   - pinmux, pull and drive (`emmcpins`): Harvey's `sfcs` remuxes
     GPIO1_C7 from eMMC RSTn to FSPI CS1 at startup, which holds the card
@@ -177,10 +178,9 @@ true when written: check the code and `git log` before relying on them.
     trimmed guest DT has no pinctrl, so the board's `emmc_bus8/cmd/clk/
     datastrobe/rstnout` settings and `flash_volsel` are written directly
     (RK3568 1.8V encoding: pull-up 3, drive level 2 = `(1<<3)-1`).
-  - the PHY (`emmcphy`): mainline has no `voltage_switch` for rk3568, so
-    the PHY block at 0x300 is never programmed, and a network-booted
-    U-Boot never touches the eMMC.  U-Boot's `snps_sdhci_set_phy()`
-    values for 1.8V IO are written before the guest starts.
+  - the PHY block at 0x300 is dead on this IP (every read comes back 0)
+    and stock Linux never writes it for rk3568, so `lklboot` does not
+    either; an earlier `emmcphy()` that did was removed.
   - the DMA arena must be below 4 GiB: the controller has 32-bit ADMA
     only (`Caps` bit 27 clear), and the top-of-largest-bank placement put
     it at 7.5 GB, truncating every descriptor address (`arm64main` now
@@ -193,13 +193,20 @@ true when written: check the code and `git log` before relying on them.
     150 or 200 MHz base the SDHCI divider gave a card clock the card
     answered with end-bit errors (`int 0x48001`), and even 187.5 kHz from
     a 150 MHz base failed, so the base itself has to be 375 kHz.
-- HS200 is deliberately not used.  sdhci promotes `MMC_CAP2_HS200` from
-  the controller's SDR104 capability bit, but tuning fails ("Tuning
-  failed, falling back to fixed sampling clock") and reads return -EIO,
-  because the rk3568 tuning/DLL handshake expects a bootloader that ran
-  the eMMC.  `max-frequency = <50000000>` makes
-  `dwcmshc_rk35xx_postinit()` clear HS200/HS400 and the DDR modes,
-  leaving 8-bit high speed.
+- HS200 works.  It failed at first with "Tuning failed, falling back to
+  fixed sampling clock" and -EIO reads, while stock mainline Linux on the
+  same board tuned fine; the cause was the *pull* encoding in
+  `emmcpins()`.  The rk3568 banks use `PIN_BANK_IOMUX_FLAGS`, which
+  leaves `pull_type` at `PULL_TYPE_IO_DEFAULT`, so
+  `rockchip_pull_list[0]` applies: 0 disable, 1 pull-up, 2 pull-down,
+  3 bus-hold.  Writing 3 (the 1.8V-only table's pull-up) put the data,
+  CMD and CLK pins in bus-hold, which is fine at 50 MHz and fatal at
+  200 MHz.  With 1 the controller state at tuning matches a stock boot
+  exactly (pull 0x55aa/0x555, drive 0x707) and tuning succeeds.  The
+  register-by-register comparison was made possible by building the same
+  debug prints into stock Linux; the DLL lock (0x13c), RXCLK
+  (0x28000000, no tap write-back), ATCTRL (0x1f0000) and HOST_CONTROL2
+  (0xb) then matched ours.
 - LKL tree changes the clock driver needs (`~/Repo/lkl`, beside the
   uncommitted sdhci traces and the 6.17 `sdhci-of-dwcmshc.c`):
   `drivers/clk/rockchip/Kconfig` allows `COMPILE_TEST`, and

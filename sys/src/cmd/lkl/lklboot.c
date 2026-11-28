@@ -226,17 +226,22 @@ emmcpins(void)
 	 * the strobe and RSTn pcfg_pull_none.  A normal boot's pinctrl
 	 * applies these; the trimmed guest DT has none.  Register layout and
 	 * encodings from pinctrl-rockchip.c: GRF pull at 0x80 + (pin/8)*4
-	 * with 2 bits per pin, and on a 1.8 V bank 0 is disable, 1 pull-down,
-	 * 2 disable, 3 pull-up (rockchip_pull_list[PULL_TYPE_IO_1V8_ONLY]);
-	 * GRF drive at 0x200 + (pin/2)*4 with 8 bits per pin, level 2 encoded
-	 * as (1 << (2+1)) - 1 = 7 (rockchip_set_drive_perpin, RK3568);
+	 * with 2 bits per pin.  The rk3568 pin banks keep the default
+	 * encoding (PIN_BANK_IOMUX_FLAGS leaves pull_type zero), so
+	 * rockchip_pull_list[PULL_TYPE_IO_DEFAULT] applies:
+	 * 0 disable, 1 pull-up, 2 pull-down, 3 bus-hold.  Bus-hold (3) is
+	 * what a 1.8V-only bank would use for pull-up, and it is what made
+	 * HS200 tuning fail: the same register values as a normal boot are
+	 * what matter, not the 3.3V/1.8V table.  GRF drive at
+	 * 0x200 + (pin/2)*4 with 8 bits per pin, level 2 encoded as
+	 * (1 << (2+1)) - 1 = 7 (rockchip_set_drive_perpin, RK3568);
 	 * PMUGRF pull at 0x20 with the same layout.
 	 */
 	{
 		static struct { int pin, pull, drv; } cfg[] = {
-			{0x0c,3,7}, {0x0d,3,7}, {0x0e,3,7}, {0x0f,3,7},
-			{0x10,3,7}, {0x11,3,7}, {0x12,3,7}, {0x13,3,7},
-			{0x14,3,7}, {0x15,3,7},		/* CMD, CLK */
+			{0x0c,1,7}, {0x0d,1,7}, {0x0e,1,7}, {0x0f,1,7},
+			{0x10,1,7}, {0x11,1,7}, {0x12,1,7}, {0x13,1,7},
+			{0x14,1,7}, {0x15,1,7},		/* CMD, CLK */
 			{0x16,0,-1}, {0x17,0,-1},	/* strobe, RSTn */
 		};
 
@@ -259,61 +264,25 @@ emmcpins(void)
 		v = (3u << shift) << 16;
 		lklhost_iomem(pmu + off, &v, 4, 1);
 	}
+	{
+		u32 g[10];
+
+		lklhost_iomem(grf + 0x0c, &g[0], 4, 0);
+		lklhost_iomem(grf + 0x10, &g[1], 4, 0);
+		lklhost_iomem(grf + 0x14, &g[2], 4, 0);
+		lklhost_iomem(grf + 0x84, &g[3], 4, 0);
+		lklhost_iomem(grf + 0x88, &g[4], 4, 0);
+		lklhost_iomem(grf + 0x8c, &g[5], 4, 0);
+		lklhost_iomem(grf + 0x200, &g[6], 4, 0);
+		lklhost_iomem(grf + 0x204, &g[7], 4, 0);
+		lklhost_iomem(grf + 0x218, &g[8], 4, 0);
+		lklhost_iomem(grf + 0x21c, &g[9], 4, 0);
+		lkl_printf("lklboot: emmc grf: iomux %#ux %#ux %#ux "
+			   "pull %#ux %#ux %#ux drive %#ux %#ux %#ux %#ux\n",
+			   g[0], g[1], g[2], g[3], g[4], g[5],
+			   g[6], g[7], g[8], g[9]);
+	}
 	lkl_printf("lklboot: emmc pinmux restored (mux+pull+drive)\n");
-}
-
-/*
- * The eMMC PHY.  Mainline's sdhci-of-dwcmshc has no voltage_switch for
- * rk3568, so it never programs the PHY block (0x300); it expects the
- * bootloader to have done it.  A network-booted U-Boot never touches the
- * eMMC, so the pads keep their reset defaults -- 3.3V receiver, delay
- * line off -- and the card answers with end-bit errors at the 375 kHz
- * identify clock, with no chance of high speed.  These are U-Boot's
- * snps_sdhci_set_phy() values for a fixed 1.8V IO supply; the family has
- * already claimed and mapped the controller, so the register block is
- * reached through hioremap by physical address.
- */
-static void
-emmcphy(void)
-{
-	u64 base = 0xfe310000;
-	u16 w;
-	u8 b;
-	u32 v;
-
-	/* PHY_CNFG: deassert reset, TX drive 0x0c on both pads */
-	v = 0x1 | (0x0cu << 16) | (0x0cu << 20);
-	lklhost_iomem(base + 0x300, &v, 4, 1);
-
-	b = 0x10;			/* SDCLKDL_CNFG: update */
-	lklhost_iomem(base + 0x31d, &b, 1, 1);
-	b = 0x32;			/* SDCLKDL_DC: default delay */
-	lklhost_iomem(base + 0x31e, &b, 1, 1);
-	b = 0x0a;			/* DLL_CNFG2: jump step */
-	lklhost_iomem(base + 0x326, &b, 1, 1);
-
-	b = 0;				/* clear update to enable the line */
-	lklhost_iomem(base + 0x31d, &b, 1, 0);
-	b &= ~0x10;
-	lklhost_iomem(base + 0x31d, &b, 1, 1);
-
-	/* pads: 1.8V receiver, weak pull, slew 3/3 */
-	w = 0x1 | (1u<<3) | (3u<<5) | (3u<<9);	/* cmd/data/rstn pull-up */
-	lklhost_iomem(base + 0x304, &w, 2, 1);
-	lklhost_iomem(base + 0x306, &w, 2, 1);
-	lklhost_iomem(base + 0x30c, &w, 2, 1);
-	w = (3u<<5) | (3u<<9);			/* clk, no pull */
-	lklhost_iomem(base + 0x308, &w, 2, 1);
-	w = 0x1 | (2u<<3) | (3u<<5) | (3u<<9);	/* strobe pull-down */
-	lklhost_iomem(base + 0x30a, &w, 2, 1);
-
-	b = 3u << 5;			/* DLLDL_CNFG: 1.8V slave input */
-	lklhost_iomem(base + 0x328, &b, 1, 1);
-	b = 0x1;			/* DLL_CTRL: enable the DLL */
-	lklhost_iomem(base + 0x324, &b, 1, 1);
-	b = (2u << 4) | 0x5;		/* DLL_CNFG1: slave delay 2, wait 5 */
-	lklhost_iomem(base + 0x325, &b, 1, 1);
-	lkl_printf("lklboot: emmc phy initialised (1.8V pads, DLL)\n");
 }
 
 /*
@@ -763,7 +732,7 @@ emmcservice(void)
 		r = lkl_syscall(__lkl__NR_openat, p);
 		if(r >= 0){
 			static unsigned char sec[512];
-			static unsigned char iobuf[65536];
+			static unsigned char iobuf[262144];
 			vlong t0;
 			long n, total;
 			int k;
@@ -785,11 +754,11 @@ emmcservice(void)
 			else
 				lkl_printf("lklboot: emmc: sector 0 read error %ld\n",
 					   n);
-			/* What the negotiated mode is actually worth: 4 MiB
-			 * in 64 KiB reads, timed with the host clock. */
+			/* What the negotiated mode is actually worth: 8 MiB
+			 * in 256 KiB reads, timed with the host clock. */
 			total = 0;
 			t0 = nsec();
-			for(k = 0; k < 64; k++){
+			for(k = 0; k < 32; k++){
 				p[0] = r;
 				p[1] = (long)iobuf;
 				p[2] = sizeof iobuf;
@@ -936,10 +905,8 @@ runmain(void *arg)
 	}
 	if(a->nohw)
 		say("lklboot: hardware mapping skipped\n");
-	if(!a->nohw && f->setup == FamEmmc){
-		emmcphy();
+	if(!a->nohw && f->setup == FamEmmc)
 		emmcdump("before guest");
-	}
 	lkl_set_dtb(dtb->start, dtb->end - dtb->start);
 	if(strcmp(f->name, "bengal_ctl") == 0)
 		lklsrvname = "lklctl";

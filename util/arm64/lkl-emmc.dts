@@ -85,6 +85,14 @@
 			 <&cru 123>, <&cru 125>;
 		clock-names = "core", "bus", "axi", "block", "timer";
 		/*
+		 * Mainline's rk356x DTS gives the controller node these
+		 * rates; BCLK_EMMC (block, 123) and TCLK_EMMC (timer, 125)
+		 * feed the IP's block/timer side, so set them the way a
+		 * normal boot does.
+		 */
+		assigned-clocks = <&cru 123>, <&cru 125>;
+		assigned-clock-rates = <200000000>, <24000000>;
+		/*
 		 * The rails are on the RK809 PMIC and are already enabled by
 		 * U-Boot.  Model them as fixed regulators so the mmc core uses
 		 * the regulator power path (POWER=0x01, no voltage field) and
@@ -95,16 +103,8 @@
 		vqmmc-supply = <&vcc_1v8>;
 		bus-width = <8>;
 		cap-mmc-highspeed;
-		/*
-		 * f_max <= 52 MHz makes dwcmshc_rk35xx_postinit() clear
-		 * HS200/HS400 and the DDR modes: HS200 is selected from the
-		 * controller's SDR104 capability bit, but its tuning fails
-		 * ("Tuning failed, falling back to fixed sampling clock") and
-		 * every read comes back -EIO, because the rk3568 tuning/DLL
-		 * handshake is only set up by a bootloader that has run the
-		 * eMMC.  High speed needs no tuning and still runs 8-bit.
-		 */
-		max-frequency = <50000000>;
+		max-frequency = <200000000>;
+		mmc-hs200-1_8v;
 		non-removable;
 		no-sdio;
 		no-sd;
