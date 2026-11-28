@@ -41,6 +41,9 @@
 		vmmc-supply = <&vcc_3v3>;
 		vqmmc-supply = <&vcc_1v8>;
 		bus-width = <8>;
+		cap-mmc-highspeed;
+		max-frequency = <200000000>;
+		mmc-hs200-1_8v;
 		non-removable;
 		no-sdio;
 		no-sd;
@@ -64,17 +67,16 @@
 	};
 
 	/*
-	 * cclk_emmc is what lklboot's setemmcclock() leaves on parent 5
-	 * (clk_osc0_div_375k): 24 MHz / 32 / 2 = 375 kHz.  The driver
-	 * divides this rate for the card clock, so the number here must be
-	 * the actual input: with 200000000 the identify divider is 533 and
-	 * the card sees ~700 Hz and never answers.  At 375000 the divider
-	 * is 1 and the mmc core caps the card at that rate.
+	 * cclk_emmc is what lklboot's setemmcclock() leaves on GPLL 200m
+	 * (parent 1), exactly as U-Boot leaves it when its eMMC works:
+	 * CLKSEL_CON28 0x1030, CLOCK_CONTROL 0x7 (divider 1) and the HS200
+	 * DLL at 0xfe310800+ in use.  The driver divides this rate: 375 kHz
+	 * for identify, 200 MHz for HS200.
 	 */
 	core_clk: core-clk {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
-		clock-frequency = <375000>;
+		clock-frequency = <200000000>;
 	};
 
 	bus_clk: bus-clk {
