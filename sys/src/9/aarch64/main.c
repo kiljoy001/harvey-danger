@@ -13,9 +13,9 @@ void arm64kernelstart(Fdtinfo *);
 #endif
 
 int arm64contextprobe(void);
+void rk3566gpuprobe(Fdtinfo *);
 #ifdef ARM64_RK3566_NPU_PROBE
 void rk3566npuprobe(Fdtinfo *, u64);
-void rk3566gpuprobe(Fdtinfo *);
 #endif
 extern char arm64vectors[];
 extern char _start[], __image_end[];
@@ -865,19 +865,21 @@ arm64main(usize dtb)
 	uartputs("HARVEY-ARM64 EL0-PERMISSIONS PASS\n");
 	uartputs("HARVEY-ARM64 ADDRESS-SPACE SWITCH PASS\n");
 	uartputs("HARVEY-ARM64 EL0-TIMER-IRQ PASS\n");
-#ifdef ARM64_RK3566_NPU_PROBE
 	/*
-	 * Board quirk, not a generic path: the RK3566 NPU needs the vendor
-	 * clock/reset sequence before its registers can be touched.  Select
-	 * it by platform identity; the UART address is a fallback for DTBs
-	 * without a root compatible.
+	 * Board quirk, not a generic path: the RK3566 GPU's clock is owned by
+	 * TF-A's SCMI service and its domain bit is in the PMU, so it has to
+	 * be handed over before anything can touch it.  Select it by platform
+	 * identity; the UART address is a fallback for DTBs without a root
+	 * compatible.
 	 */
 	if(info.board == Fdtboardrk3566 ||
 	   (info.board == Fdtboardunknown && info.uartbase == 0xfe660000ULL)){
+#ifdef ARM64_RK3566_NPU_PROBE
+		/* The NPU brings itself up the same way; only run it when asked. */
 		rk3566npuprobe(&info, page1);
+#endif
 		rk3566gpuprobe(&info);
 	}
-#endif
 #ifdef ARM64_FULL_KERNEL
 	if(arm64physprobe() < 0){
 		uartputs("ARM64 full-kernel physical allocator failed\n");

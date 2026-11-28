@@ -54,8 +54,6 @@ rk356xlateinit(Fdtinfo *info)
 #endif
 }
 
-#ifdef ARM64_RK3566_NPU_PROBE
-
 /* SCMI shared-memory page; /chosen/harvey,scm overrides it. */
 static u64 scmbase = 0x10f000ULL;
 
@@ -148,6 +146,29 @@ scmicall(u32 proto, u32 cmd, u32 a0, u32 a1, u32 *out)
 	return v;
 }
 
+/*
+ * The vendor TF-A will not answer a protocol message until the agent has
+ * asked for BASE PROTOCOL_VERSION; the NPU probe does this first and the
+ * clock message hangs without it.
+ */
+static void
+scmibase(void)
+{
+	volatile Scmishmem *s = (volatile Scmishmem *)scmbase;
+	u32 i;
+
+	for(i = 0; i < 1000000 && !(s->status & 1); i++)
+		__asm__ volatile("nop");
+	s->status = 0;
+	s->flags = 0;
+	s->length = 4;
+	s->header = 0x10 << 10;		/* BASE PROTOCOL_VERSION */
+	__asm__ volatile("dsb sy" ::: "memory");
+	smccall(0x82000010ULL, scmbase, 0);
+	for(i = 0; i < 1000000 && !(s->status & 3); i++)
+		__asm__ volatile("nop");
+}
+
 static void
 scmiprint(u32 id)
 {
@@ -185,6 +206,7 @@ scmiprint(u32 id)
 	uartputs("\n");
 }
 
+#ifdef ARM64_RK3566_NPU_PROBE
 void
 rk3566npuprobe(Fdtinfo *info, u64 dmapage)
 {
@@ -361,6 +383,7 @@ rk3566npuprobe(Fdtinfo *info, u64 dmapage)
 	}
 	uartputs("HARVEY-ARM64 RK3566-NPU PROBE-DONE\n");
 }
+#endif
 
 /*
  * The GPU (Mali-G52) sits in PD_GPU and its clock belongs to the same
@@ -380,7 +403,25 @@ rk3566gpuprobe(Fdtinfo *info)
 	int i;
 
 	USED(info);
+	uartputs("gpu probe: start shmem ");
+	uarthex(scmbase);
+	uartputs("\n");
+	/*
+	 * Open the SCMI channel first: the vendor TF-A wants a bare SMC with
+	 * the shmem address before it will answer a message (the NPU probe
+	 * does the same).  Without it the first clock call never returns.
+	 */
+	uartputs("gpu probe: psci ");
+	uarthex(smccall(0x84000000ULL, 0, 0));
+	uartputs(" smc ");
+	uarthex(smccall(0x82000010ULL, scmbase, 0));
+	uartputs(" st ");
+	uarthex(((volatile Scmishmem *)scmbase)->status);
+	uartputs(" base ");
+	scmibase();
+	uartputs("ok\n");
 	scmiprint(1);
+	uartputs("gpu probe: after scmiprint\n");
 	st = scmicall(Scmiprotoclock, Scmiclockcfgset, 1, Scmiclockenable, &attr);
 	uartputs("gpu clk enable st ");
 	uarthex(st);
@@ -437,5 +478,3 @@ rk3566gpuprobe(Fdtinfo *info)
 	uartputs("\n");
 	uartputs("HARVEY-ARM64 RK3566-GPU PROBE-DONE\n");
 }
-
-#endif

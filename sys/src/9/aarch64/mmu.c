@@ -259,18 +259,22 @@ arm64mmubuild(Fdtinfo *info)
 		}
 	}
 	/*
-	 * The RK3566 NPU probe is the only remaining non-DT window; mark it
-	 * optional so a DTB that places RAM over it drops the mapping.
+	 * Non-DT windows for the RK3566 bring-up code.  The GPU hand-off is
+	 * part of every boot, so its windows (the SCMI shmem page, the PMU,
+	 * the CRU and the Mali block) are always mapped; the NPU probe's
+	 * own windows are only needed when that probe is built in.  Mark
+	 * them optional so a DTB that places RAM over one drops it.
 	 */
-#ifdef ARM64_RK3566_NPU_PROBE
 	if(info->board == Fdtboardrk3566){
 		device[regions++] = (Fdtvirtio){0x10f000ULL, Pagesz};
 		device[regions++] = (Fdtvirtio){0xfdd90000ULL, Pagesz};
 		device[regions++] = (Fdtvirtio){0xfdd20000ULL, Pagesz};
+		device[regions++] = (Fdtvirtio){0xfde60000ULL, 0x4000};
+#ifdef ARM64_RK3566_NPU_PROBE
 		device[regions++] = (Fdtvirtio){0xfde40000ULL, Pagesz};
 		device[regions++] = (Fdtvirtio){0xfde4b000ULL, Pagesz};
-	}
 #endif
+	}
 	for(k = 0; k < regions; k++){
 		pa = device[k].base;
 		if(pa == 0 && k < 3)
