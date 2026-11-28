@@ -1,10 +1,22 @@
 # Mali-G52 (RK3566) through panfrost, for the LKL gpu family.
 #
-# PENDING: not in lkl-*.config so the shared LKL build keeps working.
-# CONFIG_DRM pulls in the Bengal vendor touch drivers
-# (focaltech_0flash_mmi, ilitek_0flash_mmi), which then need Qualcomm's
-# msm_drm_notify.h and the vendor drm_panel notifier API.  Enable this
-# fragment once that shim is in the tree.
+# BLOCKED: this LKL kernel is built nommu (arch/lkl "config MMU" defaults
+# to n, and CONFIG_MMU is not set), while DRM_PANFROST and
+# IOMMU_IO_PGTABLE_LPAE require MMU.  LKL does have an MMU mode, but it
+# maps guest pages through shmem_mmap() at a fixed virtual address, and
+# Harvey's user space has no fixed-address mapping (9front segattach picks
+# the address).  The guest route therefore needs that facility in the host
+# kernel before it can be tried; until then the GPU is brought up natively
+# (rk3566gpuprobe).
+#
+# Enabling CONFIG_DRM also drags in the Bengal vendor touch drivers
+# (focaltech_0flash_mmi, ilitek_0flash_mmi): they compiled only while DRM
+# was off, and their DRM path needs Qualcomm's linux/msm_drm_notify.h, the
+# vendor drm_panel notifier API (struct drm_panel_notifier, the four
+# DRM_PANEL_* blank events, drm_panel_notifier_register/unregister,
+# msm_drm_register_client) and CONFIG_FB for ilitek's notifier_fb.  A shim
+# for all of that does compile; it is not kept because without MMU there
+# is no DRM consumer in the guest.
 #
 # The GPU's clock and power domain are brought up host-side (rk3566gpuprobe):
 # the muxes are read-only and the domain bit is in the PMU, so the guest only
@@ -15,3 +27,6 @@ CONFIG_DRM=y
 CONFIG_DRM_PANFROST=y
 CONFIG_CMA=y
 CONFIG_IOMMU_IO_PGTABLE_LPAE=y
+CONFIG_FB=y
+# CONFIG_FRAMEBUFFER_CONSOLE is not set
+CONFIG_DRM_PANEL=y
