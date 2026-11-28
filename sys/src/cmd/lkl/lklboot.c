@@ -13,6 +13,7 @@
 #include <lkl/asm/host_ops.h>
 #include <lkl/asm/unistd.h>
 #include "lklfamily.h"
+#include <rockchip/rk356x.h>
 
 char	*lklsrvname = "lkl";
 
@@ -179,6 +180,50 @@ nodeirq(char *node)
 }
 
 /*
+ * The eMMC pins share the RK3566 flash group with the FSPI controller, and
+ * Harvey's sfcs driver remuxes GPIO1_C7 from eMMC RSTn to FSPI CS1 at
+ * startup -- which holds the card in reset: CMD0 (no response needed)
+ * completes while CMD1 times out.  The native emmc.c driver restores the
+ * mux itself; the guest has no pinctrl for this trimmed DT, so do it here,
+ * with the same pin list from the board DTS.
+ */
+static int claimdevice(char*, int);
+
+static void
+emmcpins(void)
+{
+	static struct { int bank, pin, func; } pins[] = {
+		{1, 0x0c, 1}, {1, 0x0d, 1}, {1, 0x0e, 1}, {1, 0x0f, 1},
+		{1, 0x10, 1}, {1, 0x11, 1}, {1, 0x12, 1}, {1, 0x13, 1},
+		{1, 0x14, 1}, {1, 0x15, 1}, {1, 0x16, 1}, {1, 0x17, 1},
+		{0, 0x07, 1},	/* flash_volsel */
+	};
+	u64 grf, grfsz, pmu, pmusz, base;
+	u32 v, mask;
+	int i, off, shift;
+
+	if(claimdevice("syscon@fdc60000", 1) < 0 ||
+	   lklhost_mapdev("syscon@fdc60000", &grf, &grfsz) < 0){
+		lkl_printf("lklboot: emmc pinmux: no grf\n");
+		return;
+	}
+	if(claimdevice("syscon@fdc20000", 1) < 0 ||
+	   lklhost_mapdev("syscon@fdc20000", &pmu, &pmusz) < 0){
+		lkl_printf("lklboot: emmc pinmux: no pmugrf\n");
+		return;
+	}
+	for(i = 0; i < (int)nelem(pins); i++){
+		base = pins[i].bank == 0 ? pmu : grf;
+		off = RK_IOMUX_REG(pins[i].bank, pins[i].pin);
+		shift = RK_IOMUX_SHIFT(pins[i].pin);
+		mask = 0xfu << shift;
+		v = (mask << 16) | ((u32)(pins[i].func & 0xf) << shift);
+		lklhost_iomem(base + off, &v, 4, 1);
+	}
+	lkl_printf("lklboot: emmc pinmux restored\n");
+}
+
+/*
  * The eMMC controller's card clock comes from the CRU, outside the
  * controller's register block.  Boot-critical clocks stay native: release
  * the controller resets and put cclk_emmc on the oscillator-derived
@@ -208,12 +253,20 @@ setemmcclock(void)
 	v = (0x3e0u<<16) | 0;
 	lklhost_iomem(base + 0x41c, &v, 4, 1);
 	/*
-	 * Card clock: select parent 1 = GPLL 200m and enable the gate,
-	 * which is the state U-Boot leaves when its eMMC works (CLKSEL_CON28
-	 * reads 0x1030, CLOCK_CONTROL 0x7 -> divider 1 -> 200 MHz, HS200).
-	 * The driver divides this for identify (375 kHz) and for HS200.
+	 * Card clock: parent 5 is clk_osc0_div_375k, which is what the
+	 * driver's clk_set_rate(cclk_emmc, 375000) selects in a normal
+	 * Linux boot.  Its own divider is CLKSEL_CON(82) bits 8-13, only
+	 * programmed by the clock framework, so set 24 MHz / 32 = 750 kHz
+	 * (the parent then halves it to 375 kHz) and enable the gate.
+	 * With cclk_emmc at 375 kHz the SDHCI divider is 1 and the card is
+	 * clocked exactly as in the working native boot, instead of 200 MHz
+	 * divided by 534 -- which returns CRC errors on the response.
 	 */
-	v = (7u<<12)<<16 | (1u<<12);	/* select parent 1 (gpll_200m) */
+	v = (0x3fu<<8)<<16 | (0x1fu<<8);
+	lklhost_iomem(base + 0x248, &v, 4, 1);
+	v = (1u<<15)<<16 | 0;
+	lklhost_iomem(base + 0x38c, &v, 4, 1);
+	v = (7u<<12)<<16 | (5u<<12);	/* select parent 5 */
 	lklhost_iomem(base + 0x170, &v, 4, 1);
 	v = (1u<<8)<<16 | 0;		/* enable the clock gate */
 	lklhost_iomem(base + 0x324, &v, 4, 1);
@@ -677,6 +730,7 @@ setupfamily(Family *f)
 {
 	switch(f->setup){
 	case FamEmmc:
+		emmcpins();
 		setemmcclock();
 		break;
 	case FamUsb:

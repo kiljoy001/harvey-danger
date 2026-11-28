@@ -67,16 +67,16 @@
 	};
 
 	/*
-	 * cclk_emmc is what lklboot's setemmcclock() leaves on GPLL 200m
-	 * (parent 1), exactly as U-Boot leaves it when its eMMC works:
-	 * CLKSEL_CON28 0x1030, CLOCK_CONTROL 0x7 (divider 1) and the HS200
-	 * DLL at 0xfe310800+ in use.  The driver divides this rate: 375 kHz
-	 * for identify, 200 MHz for HS200.
+	 * cclk_emmc is what lklboot's setemmcclock() leaves on parent 5
+	 * (clk_osc0_div_375k): 375 kHz, the same rate a normal Linux boot
+	 * selects for identify.  The driver divides this for the card clock
+	 * (divider 1), which is what makes the response sample correctly;
+	 * the mmc core then caps the card at 375 kHz.
 	 */
 	core_clk: core-clk {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
-		clock-frequency = <200000000>;
+		clock-frequency = <375000>;
 	};
 
 	bus_clk: bus-clk {

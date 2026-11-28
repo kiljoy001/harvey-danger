@@ -3,7 +3,9 @@
 		"program": "lklemc",
 		"mem": "128M",
 		"devices": [
-			"mmc@fe310000"
+			"mmc@fe310000",
+			"syscon@fdc60000",
+			"syscon@fdc20000"
 		],
 		"dtb": "lkl-emmc.dtb",
 		"setup": "emmc"
