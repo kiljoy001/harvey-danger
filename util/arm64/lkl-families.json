@@ -5,7 +5,9 @@
 		"devices": [
 			"mmc@fe310000",
 			"syscon@fdc60000",
-			"syscon@fdc20000"
+			"syscon@fdc20000",
+			"clock-controller@fdd20000",
+			"clock-controller@fdd00000"
 		],
 		"dtb": "lkl-emmc.dtb",
 		"setup": "emmc"

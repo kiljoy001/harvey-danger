@@ -263,6 +263,60 @@ emmcpins(void)
 }
 
 /*
+ * The eMMC PHY.  Mainline's sdhci-of-dwcmshc has no voltage_switch for
+ * rk3568, so it never programs the PHY block (0x300); it expects the
+ * bootloader to have done it.  A network-booted U-Boot never touches the
+ * eMMC, so the pads keep their reset defaults -- 3.3V receiver, delay
+ * line off -- and the card answers with end-bit errors at the 375 kHz
+ * identify clock, with no chance of high speed.  These are U-Boot's
+ * snps_sdhci_set_phy() values for a fixed 1.8V IO supply; the family has
+ * already claimed and mapped the controller, so the register block is
+ * reached through hioremap by physical address.
+ */
+static void
+emmcphy(void)
+{
+	u64 base = 0xfe310000;
+	u16 w;
+	u8 b;
+	u32 v;
+
+	/* PHY_CNFG: deassert reset, TX drive 0x0c on both pads */
+	v = 0x1 | (0x0cu << 16) | (0x0cu << 20);
+	lklhost_iomem(base + 0x300, &v, 4, 1);
+
+	b = 0x10;			/* SDCLKDL_CNFG: update */
+	lklhost_iomem(base + 0x31d, &b, 1, 1);
+	b = 0x32;			/* SDCLKDL_DC: default delay */
+	lklhost_iomem(base + 0x31e, &b, 1, 1);
+	b = 0x0a;			/* DLL_CNFG2: jump step */
+	lklhost_iomem(base + 0x326, &b, 1, 1);
+
+	b = 0;				/* clear update to enable the line */
+	lklhost_iomem(base + 0x31d, &b, 1, 0);
+	b &= ~0x10;
+	lklhost_iomem(base + 0x31d, &b, 1, 1);
+
+	/* pads: 1.8V receiver, weak pull, slew 3/3 */
+	w = 0x1 | (1u<<3) | (3u<<5) | (3u<<9);	/* cmd/data/rstn pull-up */
+	lklhost_iomem(base + 0x304, &w, 2, 1);
+	lklhost_iomem(base + 0x306, &w, 2, 1);
+	lklhost_iomem(base + 0x30c, &w, 2, 1);
+	w = (3u<<5) | (3u<<9);			/* clk, no pull */
+	lklhost_iomem(base + 0x308, &w, 2, 1);
+	w = 0x1 | (2u<<3) | (3u<<5) | (3u<<9);	/* strobe pull-down */
+	lklhost_iomem(base + 0x30a, &w, 2, 1);
+
+	b = 3u << 5;			/* DLLDL_CNFG: 1.8V slave input */
+	lklhost_iomem(base + 0x328, &b, 1, 1);
+	b = 0x1;			/* DLL_CTRL: enable the DLL */
+	lklhost_iomem(base + 0x324, &b, 1, 1);
+	b = (2u << 4) | 0x5;		/* DLL_CNFG1: slave delay 2, wait 5 */
+	lklhost_iomem(base + 0x325, &b, 1, 1);
+	lkl_printf("lklboot: emmc phy initialised (1.8V pads, DLL)\n");
+}
+
+/*
  * The eMMC controller's card clock comes from the CRU, outside the
  * controller's register block.  Boot-critical clocks stay native: release
  * the controller resets and put cclk_emmc on the oscillator-derived
@@ -294,18 +348,17 @@ setemmcclock(void)
 	/*
 	 * Card clock: parent 5 is clk_osc0_div_375k, which is what the
 	 * driver's clk_set_rate(cclk_emmc, 375000) selects in a normal
-	 * Linux boot.  Its own divider is CLKSEL_CON(82) bits 8-13, only
-	 * programmed by the clock framework, so set 24 MHz / 32 = 750 kHz
-	 * (the parent then halves it to 375 kHz) and enable the gate.
-	 * With cclk_emmc at 375 kHz the SDHCI divider is 1 and the card is
-	 * clocked exactly as in the working native boot, instead of 200 MHz
-	 * divided by 534 -- which returns CRC errors on the response.
+	 * boot -- and what the guest's CRU clock driver will select again
+	 * once sdhci asks.  cclk_emmc has no divider of its own, so the
+	 * card clock IS the parent: 375 kHz here, 200 MHz after the switch
+	 * to gpll_200m for HS200.  Its own divider is CLKSEL_CON(82) bits
+	 * 8-13: 24 MHz / 32 = 750 kHz, halved to 375 kHz by the fixed /2.
 	 */
 	v = (0x3fu<<8)<<16 | (0x1fu<<8);
 	lklhost_iomem(base + 0x248, &v, 4, 1);
 	v = (1u<<15)<<16 | 0;
 	lklhost_iomem(base + 0x38c, &v, 4, 1);
-	v = (7u<<12)<<16 | (5u<<12);	/* select parent 5 */
+	v = (7u<<12)<<16 | (5u<<12);
 	lklhost_iomem(base + 0x170, &v, 4, 1);
 	v = (1u<<8)<<16 | 0;		/* enable the clock gate */
 	lklhost_iomem(base + 0x324, &v, 4, 1);
@@ -710,7 +763,10 @@ emmcservice(void)
 		r = lkl_syscall(__lkl__NR_openat, p);
 		if(r >= 0){
 			static unsigned char sec[512];
-			long n;
+			static unsigned char iobuf[65536];
+			vlong t0;
+			long n, total;
+			int k;
 
 			p[0] = r;
 			p[1] = (long)sec;
@@ -729,6 +785,25 @@ emmcservice(void)
 			else
 				lkl_printf("lklboot: emmc: sector 0 read error %ld\n",
 					   n);
+			/* What the negotiated mode is actually worth: 4 MiB
+			 * in 64 KiB reads, timed with the host clock. */
+			total = 0;
+			t0 = nsec();
+			for(k = 0; k < 64; k++){
+				p[0] = r;
+				p[1] = (long)iobuf;
+				p[2] = sizeof iobuf;
+				n = lkl_syscall(__lkl__NR_read, p);
+				if(n <= 0)
+					break;
+				total += n;
+			}
+			t0 = nsec() - t0;
+			if(total > 0 && t0 > 0)
+				lkl_printf("lklboot: emmc: %ld KiB in %lld ms "
+					   "(%lld KiB/s)\n", total/1024,
+					   t0/1000000,
+					   (total/1024)*1000000000LL/t0);
 			p[0] = r;
 			lkl_syscall(__lkl__NR_close, p);
 			up = 1;
@@ -861,13 +936,16 @@ runmain(void *arg)
 	}
 	if(a->nohw)
 		say("lklboot: hardware mapping skipped\n");
-	if(!a->nohw && f->setup == FamEmmc)
+	if(!a->nohw && f->setup == FamEmmc){
+		emmcphy();
 		emmcdump("before guest");
+	}
 	lkl_set_dtb(dtb->start, dtb->end - dtb->start);
 	if(strcmp(f->name, "bengal_ctl") == 0)
 		lklsrvname = "lklctl";
 	if(lkl_start_kernel("mem=%s%s", f->mem,
-	   f->setup == FamUsb ? " clk_ignore_unused" : "") < 0){
+	   (f->setup == FamUsb || f->setup == FamEmmc) ?
+	   " clk_ignore_unused" : "") < 0){
 		say("lklboot: lkl_start_kernel failed\n");
 		exits("start");
 	}

@@ -165,29 +165,55 @@ true when written: check the code and `git log` before relying on them.
 ### Orange Pi 3B (RK3566) eMMC through the LKL guest: branch `dtb-pdma`
 
 - The eMMC controller (`mmc@fe310000`) is driven by the LKL `emmc`
-  family with the mainline `sdhci-of-dwcmshc` + 6.17 driver logic; the
-  native `emmcfs` driver is skipped when `#P/mmc@fe310000/reg` exists.
-- Three things were missing and are now in `lklboot.c`:
-  - Harvey's `sfcs` driver remuxes GPIO1_C7 from eMMC RSTn to FSPI CS1 at
-    startup, which holds the card in reset; `emmcpins()` restores the
-    board's `emmc_bus8/cmd/clk/datastrobe/rstnout` mux plus the pull-up
-    and drive-level-2 settings (and `flash_volsel`), because the trimmed
-    guest DT has no pinctrl.
-  - `cclk_emmc` is left on parent 5 (`clk_osc0_div_375k`, 375 kHz) so the
-    SDHCI divider is 1; the 200 MHz/534 combination returned CRC errors.
-  - The DMA arena has to be below 4 GiB: the controller has 32-bit ADMA
-    only (`Caps` bit 27 clear), and the old top-of-largest-bank placement
-    put it at 7.5 GB, truncating every address.  `arm64main` now picks the
-    largest bank that ends below 4 GiB.
-- Verified on the board: `mmc0: new high speed MMC card`, `mmcblk0:
-  mmc0:0001 A3A564 233 GiB`, `mmcblk0: p1 p2`, plus boot0/boot1/rpmb.
-  Storage is at the fixed 375 kHz until the guest gets a clk_set_rate
-  shim (the DT clocks are fixed), so HS200 is not negotiated yet.
-- The guest exports its namespace as 9P through `/srv/lkl` (a posted
-  pipe: `mkdir /mnt/lkl; mount /srv/lkl /mnt/lkl`).  The mount still
-  hung on 2026-11-28 after the card came up; that is the next thing to
-  chase, and the block nodes it needs are made by `lklmkblocknodes()`
-  from sysfs (there is no devtmpfs in this LKL build).
+  family with `sdhci-of-dwcmshc`; the native `emmcfs` driver is skipped
+  when `#P/mmc@fe310000/reg` exists.  Verified on the board 2026-11-28:
+  `mmc0: new high speed MMC card`, `mmcblk0: mmc0:0001 A3A564 233 GiB`,
+  `p1 p2`, boot0/boot1/rpmb, sector 0 `0x55aa`, ~25 MiB/s through the
+  guest block layer.
+- Four things have to be reproduced by hand, all in `lklboot.c`:
+  - pinmux, pull and drive (`emmcpins`): Harvey's `sfcs` remuxes
+    GPIO1_C7 from eMMC RSTn to FSPI CS1 at startup, which holds the card
+    in reset -- CMD0 completes (no response needed), CMD1 times out.  The
+    trimmed guest DT has no pinctrl, so the board's `emmc_bus8/cmd/clk/
+    datastrobe/rstnout` settings and `flash_volsel` are written directly
+    (RK3568 1.8V encoding: pull-up 3, drive level 2 = `(1<<3)-1`).
+  - the PHY (`emmcphy`): mainline has no `voltage_switch` for rk3568, so
+    the PHY block at 0x300 is never programmed, and a network-booted
+    U-Boot never touches the eMMC.  U-Boot's `snps_sdhci_set_phy()`
+    values for 1.8V IO are written before the guest starts.
+  - the DMA arena must be below 4 GiB: the controller has 32-bit ADMA
+    only (`Caps` bit 27 clear), and the top-of-largest-bank placement put
+    it at 7.5 GB, truncating every descriptor address (`arm64main` now
+    takes the largest bank that ends below 4 GiB).
+  - `cclk_emmc` has no divider of its own (`COMPOSITE_NODIV`), so 375 kHz
+    for identify and the card clock for speed can only come from
+    **switching its parent**.  The guest DT carries the real
+    `rockchip,rk3568-cru` and the mmc clocks, and the in-guest clock
+    framework does what a normal boot does.  Fixed clocks cannot: with a
+    150 or 200 MHz base the SDHCI divider gave a card clock the card
+    answered with end-bit errors (`int 0x48001`), and even 187.5 kHz from
+    a 150 MHz base failed, so the base itself has to be 375 kHz.
+- HS200 is deliberately not used.  sdhci promotes `MMC_CAP2_HS200` from
+  the controller's SDR104 capability bit, but tuning fails ("Tuning
+  failed, falling back to fixed sampling clock") and reads return -EIO,
+  because the rk3568 tuning/DLL handshake expects a bootloader that ran
+  the eMMC.  `max-frequency = <50000000>` makes
+  `dwcmshc_rk35xx_postinit()` clear HS200/HS400 and the DDR modes,
+  leaving 8-bit high speed.
+- LKL tree changes the clock driver needs (`~/Repo/lkl`, beside the
+  uncommitted sdhci traces and the 6.17 `sdhci-of-dwcmshc.c`):
+  `drivers/clk/rockchip/Kconfig` allows `COMPILE_TEST`, and
+  `drivers/clk/Makefile` descends into `rockchip/` on
+  `CONFIG_COMMON_CLK_ROCKCHIP` instead of `CONFIG_ARCH_ROCKCHIP` (LKL
+  never sets the latter, so the driver was not even compiled).  Both
+  symbols are enabled in `util/arm64/lkl-emmc.config`, and the emmc guest
+  runs with `clk_ignore_unused` so the CRU provider cannot gate clocks
+  the host is using.
+- The guest exports its namespace as 9P through `/srv/lkl`; init mounts
+  it at `/mnt/lkl` (`HARVEY-ARM64 LKL-SRV PASS`).  The block nodes come
+  from `lklmkblocknodes()` reading the sysfs major:minor -- there is no
+  devtmpfs in this LKL build (`CONFIG_DEVTMPFS` faults early), so
+  `/dev/mmcblk0` never appears by itself.
 
 ### Bengal phone bring-up
 
