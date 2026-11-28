@@ -117,7 +117,6 @@ p9_remove(const char *path)
 }
 #else
 extern "C" int __remove(const char*);
-extern "C" int create(const char*, int, unsigned long);
 extern "C" int errstr(char*, unsigned int);
 
 static int
@@ -153,7 +152,13 @@ p9_pipe(int *fd)
 static int
 p9_create(const char *path, int mode, unsigned long perm)
 {
-	return create(path, mode, perm);
+	/*
+	 * APEX's create() entry point is not exported by libap.a; the one
+	 * in Harvey's libc bypasses APEX's fd table, so a write on the
+	 * result fails EBADF.  Go through __open, which creates the file
+	 * and registers the descriptor.
+	 */
+	return __open(path, O_WRONLY | O_CREAT | O_TRUNC, (int)perm);
 }
 
 static int
