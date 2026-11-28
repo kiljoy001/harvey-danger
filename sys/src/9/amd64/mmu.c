@@ -48,6 +48,17 @@ mmuflushtlb(void)
 	cr3put(machp()->MMU.pml4->pa);
 }
 
+/*
+ * The port scheduler drops a process's address space before idle.  On
+ * amd64 mmuflushtlb() above already installs the kernel root, so there
+ * is no stale root to clear; aarch64 keeps TTBR0 and needs its own
+ * switch.  Present here so the portable scheduler can call it.
+ */
+void
+mmuidle(void)
+{
+}
+
 void
 mmuflush(void)
 {
