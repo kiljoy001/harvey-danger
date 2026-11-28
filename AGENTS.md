@@ -177,7 +177,8 @@ true when written: check the code and `git log` before relying on them.
     in reset -- CMD0 completes (no response needed), CMD1 times out.  The
     trimmed guest DT has no pinctrl, so the board's `emmc_bus8/cmd/clk/
     datastrobe/rstnout` settings and `flash_volsel` are written directly
-    (RK3568 1.8V encoding: pull-up 3, drive level 2 = `(1<<3)-1`).
+    (default pull table: pull-up 1, pull-none 0; drive level 2 =
+    `(1<<3)-1` = 7).
   - the PHY block at 0x300 is dead on this IP (every read comes back 0)
     and stock Linux never writes it for rk3568, so `lklboot` does not
     either; an earlier `emmcphy()` that did was removed.
@@ -208,7 +209,7 @@ true when written: check the code and `git log` before relying on them.
   (0x28000000, no tap write-back), ATCTRL (0x1f0000) and HOST_CONTROL2
   (0xb) then matched ours.
 - LKL tree changes the clock driver needs (`~/Repo/lkl`, beside the
-  uncommitted sdhci traces and the 6.17 `sdhci-of-dwcmshc.c`):
+  6.17 `sdhci-of-dwcmshc.c` that replaced the 6.12 one):
   `drivers/clk/rockchip/Kconfig` allows `COMPILE_TEST`, and
   `drivers/clk/Makefile` descends into `rockchip/` on
   `CONFIG_COMMON_CLK_ROCKCHIP` instead of `CONFIG_ARCH_ROCKCHIP` (LKL
