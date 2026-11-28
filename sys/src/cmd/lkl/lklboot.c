@@ -220,7 +220,46 @@ emmcpins(void)
 		v = (mask << 16) | ((u32)(pins[i].func & 0xf) << shift);
 		lklhost_iomem(base + off, &v, 4, 1);
 	}
-	lkl_printf("lklboot: emmc pinmux restored\n");
+	/*
+	 * The board's eMMC pinctrl is more than the mux: D0-D7, CMD and CLK
+	 * are pcfg_pull_up_drv_level_2 (bias-pull-up, drive-strength <2>),
+	 * the strobe and RSTn pcfg_pull_none.  A normal boot's pinctrl
+	 * applies these; the trimmed guest DT has none.  Register layout and
+	 * encodings from pinctrl-rockchip.c: GRF pull at 0x80 + (pin/8)*4
+	 * with 2 bits per pin, and on a 1.8 V bank 0 is disable, 1 pull-down,
+	 * 2 disable, 3 pull-up (rockchip_pull_list[PULL_TYPE_IO_1V8_ONLY]);
+	 * GRF drive at 0x200 + (pin/2)*4 with 8 bits per pin, level 2 encoded
+	 * as (1 << (2+1)) - 1 = 7 (rockchip_set_drive_perpin, RK3568);
+	 * PMUGRF pull at 0x20 with the same layout.
+	 */
+	{
+		static struct { int pin, pull, drv; } cfg[] = {
+			{0x0c,3,7}, {0x0d,3,7}, {0x0e,3,7}, {0x0f,3,7},
+			{0x10,3,7}, {0x11,3,7}, {0x12,3,7}, {0x13,3,7},
+			{0x14,3,7}, {0x15,3,7},		/* CMD, CLK */
+			{0x16,0,-1}, {0x17,0,-1},	/* strobe, RSTn */
+		};
+
+		for(i = 0; i < (int)nelem(cfg); i++){
+			off = 0x80 + (cfg[i].pin / 8) * 4;
+			shift = (cfg[i].pin % 8) * 2;
+			v = (3u << shift) << 16 | ((u32)cfg[i].pull << shift);
+			lklhost_iomem(grf + off, &v, 4, 1);
+			if(cfg[i].drv >= 0){
+				off = 0x200 + (cfg[i].pin / 2) * 4;
+				shift = (cfg[i].pin % 2) * 8;
+				v = (0xffu << shift) << 16 |
+					((u32)cfg[i].drv << shift);
+				lklhost_iomem(grf + off, &v, 4, 1);
+			}
+		}
+		/* flash_volsel GPIO0_A7: pull none */
+		off = 0x20 + (0x07 / 8) * 4;
+		shift = (0x07 % 8) * 2;
+		v = (3u << shift) << 16;
+		lklhost_iomem(pmu + off, &v, 4, 1);
+	}
+	lkl_printf("lklboot: emmc pinmux restored (mux+pull+drive)\n");
 }
 
 /*
@@ -634,12 +673,19 @@ static void
 emmcservice(void)
 {
 	extern void lkl9p_start(char*);
+	extern void lklmkblocknodes(void);
 	long ts[2], p[6], r;
 	int i, up;
 
 	ts[0] = 0;
 	ts[1] = 50 * 1000 * 1000L;	/* 50 ms */
 	up = 0;
+	/*
+	 * Without devtmpfs /dev/mmcblk0 does not appear by itself: the node
+	 * is made by hand from sysfs, and the service below waits for it.
+	 * Build it before the wait, otherwise the wait can never succeed.
+	 */
+	lklmkblocknodes();
 	{
 		/* If the guest's nanosleep returns immediately its clockevent
 		 * is dead, and with it every delayed work (mmc_rescan, the
@@ -663,10 +709,28 @@ emmcservice(void)
 		p[3] = 0;
 		r = lkl_syscall(__lkl__NR_openat, p);
 		if(r >= 0){
+			static unsigned char sec[512];
+			long n;
+
 			p[0] = r;
-			lkl_syscall(__lkl__NR_close, p);
+			p[1] = (long)sec;
+			p[2] = sizeof sec;
+			n = lkl_syscall(__lkl__NR_read, p);
 			lkl_printf("lklboot: emmc: /dev/mmcblk0 up after %d ms\n",
 				   i * 50);
+			if(n == (long)sizeof sec)
+				lkl_printf("lklboot: emmc: sector 0 sig %#x "
+					   "part types %#x %#x\n",
+					   (sec[510] << 8) | sec[511],
+					   sec[446 + 4], sec[446 + 16 + 4]);
+			else if(n >= 0)
+				lkl_printf("lklboot: emmc: sector 0 read %ld bytes\n",
+					   n);
+			else
+				lkl_printf("lklboot: emmc: sector 0 read error %ld\n",
+					   n);
+			p[0] = r;
+			lkl_syscall(__lkl__NR_close, p);
 			up = 1;
 			break;
 		}

@@ -575,19 +575,34 @@ arm64main(usize dtb)
 		}
 	}
 	if(!is_bengal){
-		u32 bb, bi;
+		int bb;
+		u32 bi;
 		u64 bbase, bsize, base, want;
 
 		/*
-		 * Put the arena at the top of the largest bank.  On a split
-		 * board that keeps the image bank free, and it still lands
-		 * above the kernel on a single-bank board.  Shrink the
-		 * default 512 MiB on small boards so #P/dma still exists.
+		 * Put the arena at the top of the largest bank that ends
+		 * below 4 GiB.  Most of these SoCs' controllers (the RK3566
+		 * eMMC's SDHCI among them) do 32-bit DMA only, so an arena
+		 * above 4 GiB truncates every descriptor and buffer address
+		 * on the way to the device.  A board whose only bank is
+		 * higher still gets an arena, just one no 32-bit engine can
+		 * reach.  On a split board this keeps the image bank free,
+		 * and it still lands above the kernel on a single-bank
+		 * board.  Shrink the default 512 MiB on small boards so
+		 * #P/dma still exists.
 		 */
-		bb = 0;
-		for(bi = 1; bi < info.nusable; bi++)
-			if(info.usable[bi].size > info.usable[bb].size)
+		bb = -1;
+		for(bi = 0; bi < info.nusable; bi++)
+			if(info.usable[bi].base + info.usable[bi].size <=
+			   0x100000000ULL &&
+			   (bb < 0 || info.usable[bi].size > info.usable[bb].size))
 				bb = bi;
+		if(bb < 0){
+			bb = 0;
+			for(bi = 1; bi < info.nusable; bi++)
+				if(info.usable[bi].size > info.usable[bb].size)
+					bb = bi;
+		}
 		bbase = info.usable[bb].base;
 		bsize = info.usable[bb].size;
 		arm64dmabase = 0;

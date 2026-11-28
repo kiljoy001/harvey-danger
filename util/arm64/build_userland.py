@@ -1874,6 +1874,27 @@ main(int argc, char **argv)
 				say("HARVEY-ARM64 LKL LAUNCH FAIL\n");
 		}
 		say("HARVEY-ARM64 LKL SERVICES START\n");
+		if(hasrk){
+			/*
+			 * The emmc family drives the card with the Linux
+			 * sdhci driver and exports its namespace as 9P at
+			 * /srv/lkl.  Mount it so the card's block devices
+			 * are reachable from Harvey as files.
+			 */
+			int lfd;
+
+			if(waitfor("/srv/lkl", 600) >= 0){
+				lfd = open("/srv/lkl", ORDWR);
+				create("/mnt", OREAD, DMDIR|0755);
+				create("/mnt/lkl", OREAD, DMDIR|0755);
+				if(lfd >= 0 &&
+				   mount(lfd, -1, "/mnt/lkl", MREPL|MCREATE, "") >= 0)
+					say("HARVEY-ARM64 LKL-SRV PASS\n");
+				else
+					say("HARVEY-ARM64 LKL-SRV FAIL\n");
+			}else
+				say("HARVEY-ARM64 LKL-SRV SKIP no /srv/lkl\n");
+		}
 		/* touchfs finds its own touchscreen (a multi-touch input
 		 * device in an LKL guest) and exits where there is none. */
 		pid = rfork(RFPROC|RFNOWAIT|RFFDG|RFNAMEG|RFENVG|RFREND|RFNOTEG);

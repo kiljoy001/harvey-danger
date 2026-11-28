@@ -162,6 +162,33 @@ true when written: check the code and `git log` before relying on them.
 - Windows spread further apart than 64 MiB map window 0 only (the
   windows file still lists all of them).
 
+### Orange Pi 3B (RK3566) eMMC through the LKL guest: branch `dtb-pdma`
+
+- The eMMC controller (`mmc@fe310000`) is driven by the LKL `emmc`
+  family with the mainline `sdhci-of-dwcmshc` + 6.17 driver logic; the
+  native `emmcfs` driver is skipped when `#P/mmc@fe310000/reg` exists.
+- Three things were missing and are now in `lklboot.c`:
+  - Harvey's `sfcs` driver remuxes GPIO1_C7 from eMMC RSTn to FSPI CS1 at
+    startup, which holds the card in reset; `emmcpins()` restores the
+    board's `emmc_bus8/cmd/clk/datastrobe/rstnout` mux plus the pull-up
+    and drive-level-2 settings (and `flash_volsel`), because the trimmed
+    guest DT has no pinctrl.
+  - `cclk_emmc` is left on parent 5 (`clk_osc0_div_375k`, 375 kHz) so the
+    SDHCI divider is 1; the 200 MHz/534 combination returned CRC errors.
+  - The DMA arena has to be below 4 GiB: the controller has 32-bit ADMA
+    only (`Caps` bit 27 clear), and the old top-of-largest-bank placement
+    put it at 7.5 GB, truncating every address.  `arm64main` now picks the
+    largest bank that ends below 4 GiB.
+- Verified on the board: `mmc0: new high speed MMC card`, `mmcblk0:
+  mmc0:0001 A3A564 233 GiB`, `mmcblk0: p1 p2`, plus boot0/boot1/rpmb.
+  Storage is at the fixed 375 kHz until the guest gets a clk_set_rate
+  shim (the DT clocks are fixed), so HS200 is not negotiated yet.
+- The guest exports its namespace as 9P through `/srv/lkl` (a posted
+  pipe: `mkdir /mnt/lkl; mount /srv/lkl /mnt/lkl`).  The mount still
+  hung on 2026-11-28 after the card came up; that is the next thing to
+  chase, and the block nodes it needs are made by `lklmkblocknodes()`
+  from sysfs (there is no devtmpfs in this LKL build).
+
 ### Bengal phone bring-up
 
 - Uncommitted work on `vmm-hypervisor` (lkl9p, lklusb, the Bengal DTS and

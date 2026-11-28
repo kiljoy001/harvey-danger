@@ -189,9 +189,13 @@ The rules:
   Nothing is freed by address.
 
 `clean`, `inval` and `cleaninval` take offsets into the chunk.  DMA
-addresses are physical and must stay below 4 GiB while a 32-bit ADMA engine
-is in use.  The arena's top 2 MiB is the kernel's own (ethergmac's
-descriptors) and is never handed out.
+addresses are physical, and most of these SoCs' controllers do 32-bit DMA
+only (the RK3566 eMMC's SDHCI high-speed engine among them: `Caps` bit 27
+clear), so the kernel places the arena in the largest DRAM bank that ends
+below 4 GiB whenever the board has one.  A chunk above 4 GiB would have its
+descriptor and buffer addresses truncated on the way to such a device.  The
+arena's top 2 MiB is the kernel's own (ethergmac's descriptors) and is never
+handed out.
 
 The OP-TEE static shared memory is not in the arena: its cache maintenance
 is `#P/tee/clean`, `/inval` and `/cleaninval`, taking `"<pa> <len>"` inside

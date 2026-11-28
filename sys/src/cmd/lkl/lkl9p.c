@@ -1574,6 +1574,39 @@ mkblocknodes(void *arg)
 	}
 }
 
+/*
+ * sysfs is where the node helpers below learn each device's major:minor
+ * (there is no devtmpfs: CONFIG_DEVTMPFS makes LKL fault early), so it has
+ * to be mounted before they run -- and before lkl9p_start, because the
+ * emmc family waits for /dev/mmcblk0 before it gets there.
+ */
+void
+lklmountsysfs(void)
+{
+	static int done;
+
+	if(done)
+		return;
+	lklmkdirat(LklAtFdcwd, "/sys", 0555);
+	if(sys0(LklNrMount, (long)"sysfs", (long)"/sys", (long)"sysfs",
+		0, 0, 0) == 0)
+		done = 1;
+	else
+		lkl_printf("lkl9p: mount /sys failed: %r\n");
+}
+
+/*
+ * Make the block nodes now, from the sysfs major:minor.  The emmc family
+ * waits for /dev/mmcblk0 before it exports its namespace, and without
+ * devtmpfs these hand-made nodes are the only way the device can appear.
+ */
+void
+lklmkblocknodes(void)
+{
+	lklmountsysfs();
+	mkblocknodes(nil);
+}
+
 static void
 mkinputnodes(void *arg)
 {
@@ -1677,6 +1710,7 @@ lkl9p_start(char *srvname)
 
 	lklmkdirat(LklAtFdcwd, "/proc", 0555);
 	sys0(LklNrMount, (long)"proc", (long)"/proc", (long)"proc", 0, 0, 0);
+	lklmountsysfs();
 	mkfwfiles();
 	/*
 	 * Input event nodes for inspection (there is no devtmpfs in
