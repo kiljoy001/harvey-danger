@@ -98,12 +98,17 @@ putac(Mach *m)
 	m->proc = nil;
 }
 
+/*
+ * The caller passes the process: sched() clears machp()->externup before
+ * it tears a dying process down, so externup() is nil there.
+ */
 void
-stopac(void)
+stopac(Proc *up)
 {
-	Proc *up = externup();
 	Mach *mp;
 
+	if(up == nil)
+		return;
 	mp = up->ac;
 	if(mp == nil)
 		return;
