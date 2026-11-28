@@ -1,0 +1,17 @@
+# Mali-G52 (RK3566) through panfrost, for the LKL gpu family.
+#
+# PENDING: not in lkl-*.config so the shared LKL build keeps working.
+# CONFIG_DRM pulls in the Bengal vendor touch drivers
+# (focaltech_0flash_mmi, ilitek_0flash_mmi), which then need Qualcomm's
+# msm_drm_notify.h and the vendor drm_panel notifier API.  Enable this
+# fragment once that shim is in the tree.
+#
+# The GPU's clock and power domain are brought up host-side (rk3566gpuprobe):
+# the muxes are read-only and the domain bit is in the PMU, so the guest only
+# needs the bus gate (CLK_GPU) and a fixed core clock.  That is why there is
+# no SCMI or PM-domain driver here -- the firmware already handed the block
+# over, and a second SCMI client in the guest would fight the host's.
+CONFIG_DRM=y
+CONFIG_DRM_PANFROST=y
+CONFIG_CMA=y
+CONFIG_IOMMU_IO_PGTABLE_LPAE=y

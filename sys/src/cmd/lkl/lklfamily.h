@@ -23,6 +23,7 @@ enum {
 	FamEmmc,
 	FamUsb,
 	FamWifi,
+	FamGpu,
 };
 
 typedef struct Dtb Dtb;

@@ -21,6 +21,16 @@
 		"dtb": "lkl-wifi.dtb",
 		"setup": "wifi"
 	},
+	"gpu": {
+		"program": "lklgpu",
+		"mem": "64M",
+		"devices": [
+			"gpu@fde60000",
+			"clock-controller@fdd20000"
+		],
+		"dtb": "lkl-gpu.dtb",
+		"setup": "gpu"
+	},
 	"usb": {
 		"program": "lklusb",
 		"mem": "256M",

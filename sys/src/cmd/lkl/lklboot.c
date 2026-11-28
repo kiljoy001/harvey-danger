@@ -925,6 +925,26 @@ emmcservice(void)
 		sleep(1000);
 }
 
+/*
+ * The GPU's driver (panfrost) is a DRM device: it probes during the
+ * guest's initcalls and then only runs when something submits work, so
+ * the family just keeps the guest kernel's threads scheduled.
+ */
+static void
+gpuservice(void)
+{
+	long ts[2], p[6];
+
+	ts[0] = 0;
+	ts[1] = 500 * 1000 * 1000L;
+	lkl_printf("lklboot: gpu: guest up, idling\n");
+	for(;;){
+		p[0] = (long)ts;
+		p[1] = 0;
+		lkl_syscall(__lkl__NR_nanosleep, p);
+	}
+}
+
 static void
 wifiservice(void)
 {
@@ -950,6 +970,13 @@ setupfamily(Family *f)
 		break;
 	case FamWifi:
 		setwcnpower();
+		break;
+	case FamGpu:
+		/*
+		 * Nothing to do: rk3566gpuprobe() powered PD_GPU and enabled
+		 * the SCMI clock, and the guest only opens the CRU bus gate.
+		 */
+		lkl_printf("lklboot: gpu family: domain and clock come from the host\n");
 		break;
 	default:
 		break;
@@ -1011,8 +1038,8 @@ runmain(void *arg)
 	if(strcmp(f->name, "bengal_ctl") == 0)
 		lklsrvname = "lklctl";
 	if(lkl_start_kernel("mem=%s%s", f->mem,
-	   (f->setup == FamUsb || f->setup == FamEmmc) ?
-	   " clk_ignore_unused" : "") < 0){
+	   (f->setup == FamUsb || f->setup == FamEmmc ||
+	    f->setup == FamGpu) ? " clk_ignore_unused" : "") < 0){
 		say("lklboot: lkl_start_kernel failed\n");
 		exits("start");
 	}
@@ -1035,6 +1062,8 @@ runmain(void *arg)
 		emmcservice();
 	if(f->setup == FamUsb && !a->kerneltest)
 		usbservice();
+	if(f->setup == FamGpu && !a->kerneltest)
+		gpuservice();
 	if(f->setup == FamWifi && !a->kerneltest){
 		if(a->scan)
 			wifiscan();
