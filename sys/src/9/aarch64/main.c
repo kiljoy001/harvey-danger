@@ -15,6 +15,7 @@ void arm64kernelstart(Fdtinfo *);
 int arm64contextprobe(void);
 #ifdef ARM64_RK3566_NPU_PROBE
 void rk3566npuprobe(Fdtinfo *, u64);
+void rk3566gpuprobe(Fdtinfo *);
 #endif
 extern char arm64vectors[];
 extern char _start[], __image_end[];
@@ -872,8 +873,10 @@ arm64main(usize dtb)
 	 * without a root compatible.
 	 */
 	if(info.board == Fdtboardrk3566 ||
-	   (info.board == Fdtboardunknown && info.uartbase == 0xfe660000ULL))
+	   (info.board == Fdtboardunknown && info.uartbase == 0xfe660000ULL)){
 		rk3566npuprobe(&info, page1);
+		rk3566gpuprobe(&info);
+	}
 #endif
 #ifdef ARM64_FULL_KERNEL
 	if(arm64physprobe() < 0){

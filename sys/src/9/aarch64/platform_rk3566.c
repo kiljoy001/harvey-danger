@@ -362,4 +362,80 @@ rk3566npuprobe(Fdtinfo *info, u64 dmapage)
 	uartputs("HARVEY-ARM64 RK3566-NPU PROBE-DONE\n");
 }
 
+/*
+ * The GPU (Mali-G52) sits in PD_GPU and its clock belongs to the same
+ * TF-A SCMI service as the NPU's.  The muxes and dividers in
+ * CLKSEL_CON(6) are read-only (the firmware owns them), so bringing the
+ * block up is: enable SCMI clock 1, open the two CRU gates, then power
+ * the domain -- reading the block before that wedges the bus, exactly as
+ * for the NPU.
+ */
+void
+rk3566gpuprobe(Fdtinfo *info)
+{
+	volatile u32 *pmu = (volatile u32 *)0xfdd90000ULL;
+	volatile u32 *cru = (volatile u32 *)0xfdd20000ULL;
+	volatile u32 *gpu = (volatile u32 *)0xfde60000ULL;
+	u32 st, attr = 0;
+	int i;
+
+	USED(info);
+	scmiprint(1);
+	st = scmicall(Scmiprotoclock, Scmiclockcfgset, 1, Scmiclockenable, &attr);
+	uartputs("gpu clk enable st ");
+	uarthex(st);
+	uartputs(" smcret ");
+	uarthex(scmiret);
+	uartputs("\n");
+
+	/* CLKGATE_CON(2): clk_gpu_src (bit 0) and clk_gpu (bit 3) */
+	cru[0x308/4] = (0x9U<<16) | 0;
+	__asm__ volatile("dsb sy" ::: "memory");
+
+	uartputs("gpu pmu before st ");
+	uarthex(pmu[0x0098/4]);
+	uartputs(" req ");
+	uarthex(pmu[0x0050/4]);
+	uartputs("\n");
+
+	/* PD_GPU: power bit 0 and idle request bit 1 are active low. */
+	pmu[0x00a0/4] = 0x00010000U;
+	for(i = 0; i < 100000; i++){
+		if((pmu[0x0098/4] & 1) == 0)
+			break;
+		__asm__ volatile("nop");
+	}
+	pmu[0x0050/4] = 0x00020000U;
+	__asm__ volatile("dsb sy" ::: "memory");
+	for(i = 0; i < 1000000; i++){
+		if((pmu[0x0060/4] & 2) == 0 && (pmu[0x0068/4] & 2) == 0)
+			break;
+		__asm__ volatile("nop");
+	}
+	uartputs("gpu pmu st ");
+	uarthex(pmu[0x0098/4]);
+	uartputs(" ack ");
+	uarthex(pmu[0x0060/4]);
+	uartputs(" idle ");
+	uarthex(pmu[0x0068/4]);
+	uartputs(" w ");
+	uarthex(i);
+	uartputs("\n");
+
+	if((pmu[0x0098/4] & 1) != 0 || (pmu[0x0060/4] & 2) != 0){
+		uartputs("gpu domain stays off; not touching 0xfde60000\n");
+		return;
+	}
+	uartputs("gpu id ");
+	uarthex(gpu[0x000/4]);
+	uartputs(" l2 ");
+	uarthex(gpu[0x004/4]);
+	uartputs(" core ");
+	uarthex(gpu[0x008/4]);
+	uartputs(" threads ");
+	uarthex(gpu[0x0a0/4]);
+	uartputs("\n");
+	uartputs("HARVEY-ARM64 RK3566-GPU PROBE-DONE\n");
+}
+
 #endif
