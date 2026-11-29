@@ -187,6 +187,7 @@ int arm64irqenable(u32);
 void arm64irqedge(u32);
 void arm64irqdisable(u32, int);
 int arm64irqwait(u32, int);
+void arm64irqwake(u32);
 u64 arm64timerdiag(void);
 extern volatile u32 arm64ticks;
 extern volatile u32 arm64el0irqs;

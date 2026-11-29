@@ -176,26 +176,35 @@ arm64irqwait(u32 irq, int id)
 	return (int)w->count;
 }
 
-static void
-irqnote(u32 irq)
+/*
+ * Wake the waiters on a line without a hardware interrupt.  The kernel uses
+ * this when it must break a driver out of wait: an IOMMU fault revokes the
+ * claim, and a driver blocked on the device's line has to come back and see
+ * the error instead of sleeping on a device it no longer owns.
+ */
+void
+arm64irqwake(u32 irq)
 {
 	Irqwait *w;
+	int i;
 
-	if(gicdist != nil && irq >= 32){
-		gicdist[0x180/4 + irq/32] = 1U << (irq % 32);
-		__asm__ volatile("dsb sy" ::: "memory");
-	}
 	if((w = irqslot(irq)) == nil || w->nused == 0)
 		return;
 	w->count++;
 	/* wake every waiter; each re-checks its own seen counter */
-	{
-		int i;
+	for(i = 0; i < Nirqwaiter; i++)
+		if(w->w[i].used)
+			wakeup(&w->w[i].r);
+}
 
-		for(i = 0; i < Nirqwaiter; i++)
-			if(w->w[i].used)
-				wakeup(&w->w[i].r);
+static void
+irqnote(u32 irq)
+{
+	if(gicdist != nil && irq >= 32){
+		gicdist[0x180/4 + irq/32] = 1U << (irq % 32);
+		__asm__ volatile("dsb sy" ::: "memory");
 	}
+	arm64irqwake(irq);
 }
 #else
 #define irqnote(irq)

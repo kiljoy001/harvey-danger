@@ -43,14 +43,17 @@ main(int argc, char **argv)
 {
 	char node[64], path[128], buf[256];
 	Dir *d;
-	int n, i, fd, claim, clone, enable = 0, dom = 0;
+	int n, i, fd, claim, clone, enable = 0, fault = 0, dom = 0;
 
 	ARGBEGIN{
 	case 'e':
 		enable = 1;
 		break;
+	case 'f':
+		fault = 1;
+		break;
 	default:
-		fprint(2, "usage: iommutest [-e]\n");
+		fprint(2, "usage: iommutest [-e] [-f]\n");
 		exits("usage");
 	}ARGEND;
 
@@ -137,11 +140,51 @@ main(int argc, char **argv)
 		}
 	}
 
+	if(fault){
+		/*
+		 * The interrupt would call the same path: the domain is
+		 * emptied and the claim revoked.  From here the claim must
+		 * be inert -- the registers refuse it, and a new chunk is
+		 * not handed to the device.
+		 */
+		snprint(path, sizeof path, "#P/%s/iommu", node);
+		if((fd = open(path, OWRITE)) < 0)
+			fail("fault", smprint("%s: %r", path));
+		if(write(fd, "fault", 5) != 5){
+			close(fd);
+			fail("fault", smprint("write: %r"));
+		}
+		close(fd);
+		if(readfile(path, buf, sizeof buf) == nil ||
+		   strstr(buf, "revoked") == nil)
+			fail("fault", buf ? buf : "no status");
+		print("HARVEY-ARM64 IOMMU FAULTED %s", buf);
+
+		{
+			char rpath[128];
+
+			snprint(rpath, sizeof rpath, "#P/%s/regs", node);
+			if((fd = open(rpath, OREAD)) >= 0){
+				close(fd);
+				fail("revoke", "regs still reachable");
+			}
+			print("HARVEY-ARM64 IOMMU REVOKED regs: %r\n");
+		}
+	}
+
 	close(clone);
 	snprint(path, sizeof path, "#P/%s/iommu", node);
-	if(readfile(path, buf, sizeof buf) == nil || strstr(buf, "mapped 0") == nil)
-		fail("unmap", buf);
-	print("HARVEY-ARM64 IOMMU UNMAPPED %s", buf);
+	if(fault){
+		if(readfile(path, buf, sizeof buf) == nil ||
+		   strstr(buf, "revoked") == nil)
+			fail("unmap", buf ? buf : "no status");
+		print("HARVEY-ARM64 IOMMU UNMAPPED (revoked) %s", buf);
+	}else{
+		if(readfile(path, buf, sizeof buf) == nil ||
+		   strstr(buf, "mapped 0") == nil)
+			fail("unmap", buf);
+		print("HARVEY-ARM64 IOMMU UNMAPPED %s", buf);
+	}
 
 	close(claim);
 	if(readfile(path, buf, sizeof buf) == nil ||

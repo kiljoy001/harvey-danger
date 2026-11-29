@@ -165,6 +165,15 @@ true when written: check the code and `git log` before relying on them.
     cannot program a device it has not isolated.  A device whose unit
     another domain already drives (VOP2's) needs `unisolated` in the claim
     write (`"<name> unisolated"`, combinable with `shared`).
+  - a fault revokes the claim: the fault interrupt (`rkiommufault`, with a
+    handler kproc per unit) reports the IOVA, `rkiommurevoke` empties the
+    tables so the master faults rather than escaping, the fault stays
+    stalled, and `regs`/`wait`/the window/new chunk maps all error.  A
+    driver asleep in `wait` is woken (`arm64irqwake`).  Resetting the
+    *master* is the driver's job -- its clock and reset gates are the CRU
+    claim it holds -- so it resets, closes and re-claims.  `iommutest -f`
+    walks this path (the `iommu` ctl takes a `fault` diagnostic write)
+    on the VENC, which has no driver.
     Only VOP/VDEC/VENC on the RK3568 have one; SDHCI/GMAC/USB do not.
   - `harvey,group = "<name>"` turns separate nodes into one item:
     `#P/group/<name>/{members,claim,owner}`, claimed all at once or not

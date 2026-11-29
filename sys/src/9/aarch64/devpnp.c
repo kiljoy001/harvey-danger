@@ -144,6 +144,9 @@ struct Pnpdom {
 	Rkdomain *dom;
 	int	refs;		/* claim files holding it */
 	int	unisolated;	/* the claim asked to run without it */
+	int	faulted;	/* the device faulted: the claim is revoked */
+	u64	faultaddr;
+	char	fault[96];	/* why, for whoever asks next */
 	u32	nmapped;	/* chunks mapped through it */
 };
 static Pnpdom pnpdom[Maxfdtdev];
@@ -163,6 +166,18 @@ pnpiommuof(u32 dev)
 		if(pnpdev[i].phandle == ph)
 			return rkiommubybase(pnpdev[i].base);
 	return nil;
+}
+
+/* The device behind a unit, or -1 when the kernel drives it itself. */
+static int
+pnpdevofio(Rkiommu *io)
+{
+	u32 dev;
+
+	for(dev = 0; dev < npnpdev; dev++)
+		if(pnpdev[dev].iommu != 0 && pnpiommuof(dev) == io)
+			return dev;
+	return -1;
 }
 
 /*
@@ -232,6 +247,9 @@ pnpdomtake(u32 dev, int unisolated)
 		pnpdom[dev].io = io;
 		pnpdom[dev].dom = d;
 		pnpdom[dev].unisolated = (r < 0);
+		pnpdom[dev].faulted = 0;
+		pnpdom[dev].faultaddr = 0;
+		pnpdom[dev].fault[0] = 0;
 	}else{
 		/* a claim raced us: keep the domain already there */
 		qunlock(&pnpdomlk);
@@ -242,10 +260,13 @@ pnpdomtake(u32 dev, int unisolated)
 	pnpdom[dev].refs++;
 	qunlock(&pnpdomlk);
 
-	if(pnpdom[dev].dom != nil)
+	if(pnpdom[dev].dom != nil){
 		print("#P: %s behind %s, domain 0x%llux (enable it to use the device)\n",
 		      pnpdev[dev].name, pnpdom[dev].io->name,
 		      pnpdom[dev].dom->dtpa);
+		/* Now that a claim owns it, faults have somewhere to go. */
+		rkiommuwatch(pnpdom[dev].io);
+	}
 	else
 		print("#P: %s claimed UNISOLATED: %s\n",
 		      pnpdev[dev].name, iommufail);
@@ -257,6 +278,23 @@ pnpdomtake(u32 dev, int unisolated)
  * enforcing, or the claim said "unisolated".  This is what keeps a driver
  * from using a device before its domain is in place.
  */
+/* The error a refusing path should report. */
+static char*
+pnpdomwhy(int dev)
+{
+	static char why[112];
+
+	if(dev < 0 || dev >= (int)npnpdev || pnpdev[dev].iommu == 0)
+		return "not isolated";
+	qlock(&pnpdomlk);
+	if(pnpdom[dev].faulted)
+		snprint(why, sizeof why, "claim revoked");
+	else
+		snprint(why, sizeof why, "iommu not enabled");
+	qunlock(&pnpdomlk);
+	return why;
+}
+
 static int
 pnpdomready(int dev)
 {
@@ -267,10 +305,56 @@ pnpdomready(int dev)
 		return 1;
 	qlock(&pnpdomlk);
 	io = pnpdom[dev].io;
-	ok = pnpdom[dev].refs == 0 || pnpdom[dev].unisolated ||
+	ok = pnpdom[dev].faulted ? 0 :
+	     pnpdom[dev].refs == 0 || pnpdom[dev].unisolated ||
 	     (pnpdom[dev].dom != nil && io != nil && io->enabled);
 	qunlock(&pnpdomlk);
 	return ok;
+}
+
+/*
+ * A device behind the unit touched an address it does not own.  Revoke the
+ * claim: empty the domain so nothing else is reachable, leave the master
+ * stalled inside the unit so the access in flight cannot be replayed, and
+ * wake the driver if it is waiting on the device's line.  Every later use of
+ * the claim -- regs, wait, the window, a chunk map -- fails, so the driver
+ * gets an error and is the one that resets its block (the CRU and its clock
+ * gates are its claim, not #P's).  Closing the claim clears the unit.
+ */
+static int
+pnpdomfault(Rkiommu *io, u64 iova)
+{
+	int dev;
+	u32 irq;
+
+	dev = pnpdevofio(io);
+	if(dev < 0)
+		return 0;
+	qlock(&pnpdomlk);
+	if(pnpdom[dev].refs == 0 || pnpdom[dev].faulted){
+		qunlock(&pnpdomlk);
+		return 0;
+	}
+	pnpdom[dev].faulted = 1;
+	pnpdom[dev].faultaddr = iova;
+	snprint(pnpdom[dev].fault, sizeof pnpdom[dev].fault,
+		"%s: iommu fault at 0x%llux, claim revoked",
+		pnpdev[dev].name, iova);
+	irq = pnpdev[dev].irq;
+	qunlock(&pnpdomlk);
+	print("#P: %s\n", pnpdom[dev].fault);
+	rkiommurevoke(io);
+	/*
+	 * Masking touches the unit's registers, which is only safe once the
+	 * driver's clocks are on.  A unit that never got enabled also never
+	 * raised a fault (its master had nowhere to go), so there is no line
+	 * to mask -- a claim revoked before enable is simply inert.
+	 */
+	if(io->enabled)
+		rkiommumask(io);
+	if(irq >= 32)
+		arm64irqwake(irq);
+	return 1;
 }
 
 /* Called when the last claim file on a device closes. */
@@ -290,6 +374,9 @@ pnpdomdrop(u32 dev)
 	pnpdom[dev].io = nil;
 	pnpdom[dev].dom = nil;
 	pnpdom[dev].nmapped = 0;
+	pnpdom[dev].faulted = 0;
+	pnpdom[dev].faultaddr = 0;
+	pnpdom[dev].fault[0] = 0;
 	qunlock(&pnpdomlk);
 	if(io != nil)
 		rkiommudetach(io);
@@ -309,7 +396,9 @@ pnpdommapone(u32 dev, u64 pa, u64 len)
 	qlock(&pnpdomlk);
 	io = pnpdom[dev].io;
 	d = pnpdom[dev].dom;
-	if(io != nil && d != nil &&
+	/* A revoked domain takes nothing new: the device must not be given
+	 * a fresh chunk to reach after it has faulted. */
+	if(io != nil && d != nil && !pnpdom[dev].faulted &&
 	   rkiommumap(io, pa, pa, len, 1) == 0)
 		pnpdom[dev].nmapped++;
 	qunlock(&pnpdomlk);
@@ -544,6 +633,8 @@ pnpregs(Chan *c, void *a, i32 n, i64 off, int write)
 	u32 v32;
 
 	d = &pnpdev[DEV(c)];
+	if(!pnpdomready(DEV(c)))
+		error(pnpdomwhy(DEV(c)));
 	if((n != 4 && n != 8) || off < 0 || (off & (n - 1)) != 0 ||
 	   (u64)off >= d->size || (u64)n > d->size - off)
 		error("regs: one aligned 4- or 8-byte register");
@@ -987,6 +1078,12 @@ arm64pnpinit(Fdtinfo *info)
 
 	consolebase = info->uartbase;
 	pnpinfo = info;
+	/*
+	 * Faults are delivered to the claim that owns the unit.  The kernel's
+	 * own rkiommu driver raises this from the fault interrupt, after the
+	 * unit's tables were handed to a claim here.
+	 */
+	rkiommufaulthook = pnpdomfault;
 	npnpdev = 0;
 	for(i = 0; i < info->ndev && npnpdev < Maxfdtdev; i++){
 		/*
@@ -1470,8 +1567,8 @@ pnpopen(Chan *c, int omode)
 	}else if(t == Qdmaclone || t == Qchunkctl || t == Qchunkdata ||
 	         t == Qteesmc || t == Qteeclean || t == Qteeinval ||
 	         t == Qteecivac || t == Qclaim || t == Qregs ||
-	         t == Qgfclaim || t == Qresmemctl){
-		/* DMA chunks, the SMC gate and claims accept writes. */
+	         t == Qiommu || t == Qgfclaim || t == Qresmemctl){
+		/* DMA chunks, the SMC gate, claims and an IOMMU accept writes. */
 	}else if(m != OREAD)
 		error(Eperm);
 	if(t == Qdmaclone){
@@ -1520,7 +1617,7 @@ pnpopen(Chan *c, int omode)
 		if(DEV(c) < 0 || DEV(c) >= (int)npnpdev || !pnpholds(DEV(c)))
 			error("device not claimed");
 		if(!pnpdomready(DEV(c)))
-			error("iommu not enabled");
+			error(pnpdomwhy(DEV(c)));
 	}
 	if(t == Qwait || t == Qwait2 || t == Qirqline || t == Qirqedge){
 		int dev;
@@ -1539,7 +1636,7 @@ pnpopen(Chan *c, int omode)
 			if(!pnpholds(dev))
 				error("device not claimed");
 			if(!pnpdomready(dev))
-				error("iommu not enabled");
+				error(pnpdomwhy(dev));
 			irq = (t == Qwait2) ? pnpdev[dev].irq2 : pnpdev[dev].irq;
 			if(t == Qwait && (pnpdev[dev].irqflags & 3) != 0)
 				arm64irqedge(irq);
@@ -1990,6 +2087,13 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 		}else if(strcmp(cmd, "disable") == 0){
 			if(rkiommudisable(io) < 0)
 				error("iommu disable failed");
+		}else if(strcmp(cmd, "fault") == 0){
+			/*
+			 * Diagnostic: run the revoke path the interrupt would
+			 * run, for a device whose master cannot be made to
+			 * fault yet.  iommutest uses it.
+			 */
+			pnpdomfault(io, 0xfee1bad0);
 		}else
 			error(Ebadarg);
 		return n;
@@ -2212,6 +2316,8 @@ pnpread(Chan *c, void *a, i32 n, i64 off)
 		cnt = arm64irqwait(DEV(c), *(int*)c->aux);
 		if(cnt < 0)
 			error("no interrupt");
+		if(!pnpdomready(DEV(c)))
+			error(pnpdomwhy(DEV(c)));
 		snprint(buf, sizeof buf, "%d\n", cnt);
 		return readstr(off, a, n, buf);
 	}
@@ -2252,6 +2358,8 @@ pnpread(Chan *c, void *a, i32 n, i64 off)
 		n = arm64irqwait(TYPE(c) == Qwait2 ? d->irq2 : d->irq, *(int*)c->aux);
 		if(n < 0)
 			error("no interrupt");
+		if(!pnpdomready(dev))
+			error(pnpdomwhy(dev));
 		snprint(buf, sizeof buf, "%d\n", n);
 		break;
 	}
@@ -2332,6 +2440,11 @@ pnpread(Chan *c, void *a, i32 n, i64 off)
 		else if(pnpdom[dev].unisolated)
 			snprint(buf, sizeof buf, "iommu 0x%ux (unisolated)\n",
 				pnpdev[dev].iommu);
+		else if(pnpdom[dev].faulted)
+			snprint(buf, sizeof buf,
+				"iommu %s fault 0x%llux revoked\n",
+				pnpdom[dev].io != nil ? pnpdom[dev].io->name : "?",
+				pnpdom[dev].faultaddr);
 		else if(pnpdom[dev].dom == nil)
 			snprint(buf, sizeof buf, "iommu 0x%ux (no domain)\n",
 				pnpdev[dev].iommu);

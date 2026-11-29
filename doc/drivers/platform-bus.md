@@ -208,12 +208,16 @@ for as long as its claim lives.  Every chunk the claimant allocates is
 **identity-mapped** in that domain -- the IOVA is the chunk's physical
 address -- so a driver programs exactly the address `#P` gave it and sees
 no difference.  The device can then reach the chunks its claimant holds
-and nothing else; a chunk is unmapped when it is freed, and the domain is
-disabled and released when the last claim file closes.
+and nothing else; a chunk is unmapped when it is freed, and the unit is
+reset and released when the last claim file closes.
 
 ```
 #P/<node>/iommu        read:  "iommu <name> domain <pa> mapped <n> enabled <0|1>"
+                              "iommu <name> fault <iova> revoked"
+                              "iommu 0x<phandle> (unisolated)"
+                              "none"
                        write: "enable" | "disable"
+                              "fault"   (diagnostic: run the revoke path)
 ```
 
 Clocks and power stay the driver's: it claims the CRU and the PMU like any
@@ -226,20 +230,28 @@ a driver cannot program a device it has not isolated.  A device whose
 IOMMU another domain already drives (VOP2's) cannot be isolated for a new
 claimant, so claiming it needs `unisolated` in the claim write:
 `"<name> unisolated"` (which combines with `shared`).
-A unit another domain already drives -- VOP2 owns the display's in the
-kernel -- is left alone and the device is simply not isolated; the file
-says `(no domain)`.
+
+**A fault revokes the claim.**  When the device touches an address outside
+its domain the fault interrupt reports the IOVA, empties the domain's
+tables (the directory stays valid, so the master faults rather than walking
+untranslated), masks the line, and leaves the access that faulted stalled
+inside the unit.  The claim is then inert: `regs`, `wait`, the window and
+new chunk mappings all return an error, and a driver blocked in `wait` is
+woken to see it.  Resetting the *master* is the driver's, not #P's -- the
+master's clock and reset gates are part of the CRU claim the driver already
+holds -- so the sequence for a driver is: fault seen, reset the block,
+close the claim, claim again.  Closing the claim resets the IOMMU and frees
+the tables.
+
+The `fault` write is a diagnostic for a device whose master cannot yet be
+made to misbehave; it runs the same revoke path the interrupt does.
+`iommutest -f` uses it.
 
 Limits: these are two-level tables over a 4 GiB IOVA window, so a chunk
 above 4 GiB is not mapped (the arena is placed below 4 GiB on boards
 where a 32-bit engine exists).  Only the RK3568's VOP, VDEC and VENC
 masters have an IOMMU; SDHCI, GMAC and USB have none and keep the
-CPU-side-only rule above.  A fault stalls the device and is logged by
-`rkiommufault`; revoking the offending claim is not implemented yet.
-
-This isolates chunks from the CPU's side only: a device can still be
-programmed with any physical address.  Per-device IOMMU contexts are what
-close that.
+CPU-side-only rule above.
 
 ## Worked example
 
@@ -287,6 +299,7 @@ string works.  Paths are therefore built into stack buffers (`snprint`).
   so a holder can reach the registers of other devices in the same block.
   Granting the window alone (page granular) changes the mapping rule
   above for every driver.
-* Device-side isolation: a device can be programmed with any physical
-  address.  Per-claim IOMMU contexts (rkiommu on the RK3566, an ARM SMMU
-  driver for Qualcomm parts) are what close that.
+* Device-side isolation covers only the RK3568's VOP, VDEC and VENC (the
+  masters with an `iommus` node).  SDHCI, GMAC, USB and the rest still
+  reach any physical address; an ARM SMMU driver for Qualcomm parts and
+  a failure policy for units #P does not own are the next steps.
