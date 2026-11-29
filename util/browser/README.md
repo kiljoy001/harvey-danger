@@ -27,11 +27,42 @@ A stage mounts its immediate upstream by name, so the namespace (and the
 | `sys/src/cmd/browser/textfs.c` | terminal stage: re-exports layoutfs as text |
 | `sys/src/cmd/browser/browsertest.c` | end-to-end pipeline self-test |
 
+## Transports
+
+`ringfs` accepts either a `#~` service name or a network address:
+
+- local stage: `browser.htmlfs` -> `#~!browser.htmlfs/listen`
+- remote stage: `il!host!port` -> `announce`/`listen`/`accept` in the
+  serving stage, `dial` + `mount` with the control fd in the consumer
+  (so 9P authentication works).  `tcp!` is accepted for the HTTP edge.
+
+A network name makes the serving stage announce the port itself; the
+controller's announce is a no-op for those names.  Local stages are
+unchanged and stay on `#~`.
+
+## Web stage
+
+`webfs.c` is the plain-HTTP input stage: write a URL to `url`, then read
+the body on `src` and the response code on `status`.  TLS, redirects and
+cookies are left to the full webfs server; htmlfs takes the body from
+`src` exactly as the controller writes it today.
+
+## JS engine
+
+`jsfs.c` uses `/js/d8` unless a vp98 job server is mounted at `/n/vp98`
+(or `/js/vp98` names one, e.g. `il!cpu!5640`).  With vp98 it clones a
+job, writes `src`, writes `run` to `ctl`, then reads `out`, `val` and
+`err` -- the same interface the browser will use when the engine runs on
+a CPU server.
+
 ## Build and test
 
 ```sh
 python3 util/browser/test-browser.py --build
 ```
+
+`build-browser.py` also builds `cs` (the connection server) so
+`dial("il!...")` works in the arm64 userland image.
 
 The test builds `build/arm64-browser/browsertest`, wraps it as init with
 `util/arm64/mkrun.py`, boots it under QEMU virt, and expects

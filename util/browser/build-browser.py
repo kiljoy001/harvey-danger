@@ -20,6 +20,7 @@ import build_userland  # noqa: E402
 
 # A free slot in the ARM64 userland address map (see build_userland.py).
 BROWSER_BASE = 0xCE00000
+CS_BASE = 0xF000000
 
 
 def main() -> None:
@@ -40,6 +41,7 @@ def main() -> None:
         src / "layoutfs.c",
         src / "paintfs.c",
         src / "textfs.c",
+        src / "webfs.c",
     ]
     extra = [
         o9 / "lib9p.a",
@@ -55,6 +57,15 @@ def main() -> None:
         cflags=["-D__HARVEY__"],
     )
     print(f"built {out / 'browsertest'} ({len(image)} bytes, entry {entry:#x})")
+
+    # The connection server, for dial("il!...") in the browser userland.
+    image, entry = build_userland.build_elf(
+        out, libc, "cs", [ROOT / "sys/src/cmd/ndb/cs.c"], CS_BASE,
+        [o9 / "libauth.a", o9 / "libip.a", o9 / "libndb.a",
+         o9 / "libbio.a", o9 / "libString.a"],
+        cflags=["-D__HARVEY__"],
+    )
+    print(f"built {out / 'cs'} ({len(image)} bytes, entry {entry:#x})")
 
     # Aligned-allocation regression probe (APEX + libc++ driver).
     env = os.environ.copy()

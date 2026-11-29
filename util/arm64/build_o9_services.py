@@ -66,7 +66,8 @@ LIBRARIES = {
 LIBO9_SOURCES = [
     O9_ROOT / name for name in (
         "o9_dispatch.c", "o9_runtime.c", "o9_filetree.c", "o9_view.c",
-        "o9_crypto.c", "monocypher.c", "o9_tab_discard.c",
+        "o9_crypto.c", "o9_hxenv.c", "monocypher.c", "tweetnacl_p9.c",
+        "o9_tab_discard.c", "o9c/test/host_randombytes.c",
     )
 ] + [
     O9_ROOT / "libtab" / name for name in (
