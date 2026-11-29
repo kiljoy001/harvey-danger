@@ -21,7 +21,7 @@
  *		status	read	version, surface geometry, job counters
  *		surface	read	the surface as raw RGB888, stride-padded
  *		ctl	write	fill <aarrggbb> <x> <y> <w> <h>
- *				blit <sx> <sy> <w> <h> <dx> <dy>
+ *				blit <sx> <sy> <w> <h> <dx> <dy> [scale%] [alpha]
  *				sync	flush the surface back to memory
  *				test	fill+blit self-check, prints PASS/FAIL
  */
@@ -73,6 +73,10 @@ enum {
 	CmdDstBase0	= 0x3c,
 	CmdDstVir	= 0x48,
 	CmdDstAct	= 0x4c,
+	CmdAlpha0	= 0x50,
+	CmdAlpha1	= 0x54,
+	CmdFading	= 0x58,
+	CmdPatCon	= 0x5c,
 	CmdCfGrG	= 0x60,
 	CmdCfGrR	= 0x64,
 	CmdBytes	= 0x80,
@@ -242,25 +246,78 @@ fill(Rga *g, u32 argb, int x, int y, int w, int h)
 	return run(g);
 }
 
+/*
+ * Same format, no rotation.  scale is a percentage applied to both axes
+ * (100 = 1:1); an alpha below 255 blends the result over what is already
+ * there, dst = (256*src + (256-sa)*dst) / 256 -- the vendor's alpha_mode
+ * 0x3010 with a global alpha on both sides.
+ */
 static int
-blit(Rga *g, int sx, int sy, int w, int h, int dx, int dy)
+blit(Rga *g, int sx, int sy, int w, int h, int dx, int dy,
+     int scale, int alpha)
 {
-	if(!rectok(g, sx, sy, w, h) || !rectok(g, dx, dy, w, h))
+	u32 stride, words, xf, yf, si;
+	int dw, dh, xflag, yflag, vsp;
+
+	if(scale <= 0)
+		scale = 100;
+	dw = w*scale/100;
+	dh = h*scale/100;
+	if(dw < 1)
+		dw = 1;
+	if(dh < 1)
+		dh = 1;
+	if(!rectok(g, sx, sy, w, h) || !rectok(g, dx, dy, dw, dh))
 		return -1;
+	stride = g->sw * g->bpp;
+	words = stridewords(g);
+
+	/* downscale puts the factor in the low half of the register,
+	 * upscale in the high half; equal sizes send no factor at all. */
+	xflag = w > dw ? 1 : w < dw ? 2 : 0;
+	yflag = h > dh ? 1 : h < dh ? 2 : 0;
+	xf = yf = 0;
+	if(w > dw)
+		xf = (u32)((((u32)dw) << 16) / w) & 0xffff;
+	else if(w < dw && dw > 1)
+		xf = (u32)((((u32)w - 1) << 16) / (dw - 1)) << 16;
+	if(h > dh)
+		yf = (u32)((((u32)dh) << 16) / h) & 0xffff;
+	else if(h < dh && dh > 1)
+		yf = (u32)((((u32)h - 1) << 16) / (dh - 1)) << 16;
+	vsp = h < dh;			/* vertical upscale: bilinear */
+
 	memset(g->cmd, 0, CmdBytes);
 	cmdw(g, CmdMode, RenderBitblt | ModeIntr);
-	cmdw(g, CmdSrcInfo, (u32)g->fmt);
+	si = (u32)g->fmt;
+	si |= (u32)xflag << 14;		/* HSCL_MODE */
+	si |= (u32)yflag << 16;		/* VSCL_MODE */
+	si |= (u32)vsp << 26;		/* VSP_MODE_SEL */
+	cmdw(g, CmdSrcInfo, si);
 	cmdw(g, CmdSrcBase0,
 	     (u32)(g->surfpa + (u64)sy*g->sw*g->bpp + (u64)sx*g->bpp));
-	cmdw(g, CmdSrcVir, stridewords(g));
+	cmdw(g, CmdSrcVir, words);
 	cmdw(g, CmdSrcAct, (u32)(w - 1) | ((u32)(h - 1) << 16));
-	cmdw(g, CmdSrcXfac, 1);			/* 1:1, no scaling */
-	cmdw(g, CmdSrcYfac, 1);
+	cmdw(g, CmdSrcXfac, xf);
+	cmdw(g, CmdSrcYfac, yf);
 	cmdw(g, CmdDstInfo, (u32)g->fmt);
 	cmdw(g, CmdDstBase0,
 	     (u32)(g->surfpa + (u64)dy*g->sw*g->bpp + (u64)dx*g->bpp));
-	cmdw(g, CmdDstVir, stridewords(g));
-	cmdw(g, CmdDstAct, (u32)(w - 1) | ((u32)(h - 1) << 16));
+	cmdw(g, CmdDstVir, words);
+	cmdw(g, CmdDstAct, (u32)(dw - 1) | ((u32)(dh - 1) << 16));
+	if(alpha < 255){
+		if(alpha < 0)
+			alpha = 0;
+		/*
+		 * src*sa + dst*(1-sa).  The vendor's own PD3 (0x3010) is
+		 * src*1 + dst*(1-sa), which only fades toward the source;
+		 * a compositor needs the source weighted as well, so the
+		 * source factor is SRC_ALPHA (2) instead of ONE (1):
+		 * alpha_mode 0x3020, packed into both halves of CTRL1.
+		 */
+		cmdw(g, CmdAlpha0, 1 | ((u32)alpha << 4) | ((u32)alpha << 12));
+		cmdw(g, CmdAlpha1, 0x13004c);
+	}
 	return run(g);
 }
 
@@ -317,24 +374,82 @@ filltest(Rga *g)
 }
 
 static int
+near(u32 got, u32 want, int tol)
+{
+	int i, a, b;
+
+	for(i = 0; i < 3; i++){
+		a = (got >> (8*i)) & 0xff;
+		b = (want >> (8*i)) & 0xff;
+		if(a < b - tol || a > b + tol)
+			return 0;
+	}
+	return 1;
+}
+
+/* 1:1 copy, then both kinds of scaling, then a constant-alpha blend. */
+static int
 blittest(Rga *g)
 {
-	if(fill(g, 0, 0, 0, g->sw, g->sh) < 0)
+	u32 red, blue, blend;
+	int j;
+
+	memset(g->surf, 0, g->surflen);
+	drvdmacache(DrvClean, g->surfpa, g->surflen);
+	if(fill(g, 0xff0000, 10, 10, 20, 20) < 0)
 		return -1;
-	if(fill(g, 0xabcdef, 10, 10, 20, 20) < 0)
+	if(blit(g, 10, 10, 20, 20, 100, 60, 100, 255) < 0)
 		return -1;
-	if(blit(g, 10, 10, 20, 20, 100, 60) < 0)
-		return -1;
-	if(pixel(g, 100, 60) != pixel(g, 10, 10) ||
-	   pixel(g, 119, 79) != pixel(g, 10, 10)){
-		setwhy(g, "blit did not copy: %06ux", pixel(g, 100, 60));
+	red = pixel(g, 10, 10);
+	if(pixel(g, 100, 60) != red || pixel(g, 119, 79) != red){
+		setwhy(g, "1:1 blit copied %06ux", pixel(g, 100, 60));
 		return -1;
 	}
-	if(pixel(g, 99, 60) != 0){
-		setwhy(g, "blit wrote before the destination");
+	if(pixel(g, 99, 60) != 0 || pixel(g, 120, 60) != 0){
+		setwhy(g, "1:1 blit wrote outside the destination");
 		return -1;
 	}
-	print("rgafs: blit ok, %u jobs, %u us\n", g->jobs, g->lastus);
+
+	/* 200% upscale: 20x20 becomes 40x40 */
+	if(blit(g, 10, 10, 20, 20, 300, 300, 200, 255) < 0)
+		return -1;
+	for(j = 0; j < 40; j += 13)
+		if(pixel(g, 300+j, 300+j) != red){
+			setwhy(g, "upscale %d,%d is %06ux", 300+j, 300+j,
+			      pixel(g, 300+j, 300+j));
+			return -1;
+		}
+	if(pixel(g, 339, 339) != red || pixel(g, 299, 300) != 0 ||
+	   pixel(g, 340, 300) != 0){
+		setwhy(g, "upscale wrong extent");
+		return -1;
+	}
+
+	/* 50% downscale: 20x20 becomes 10x10 */
+	if(blit(g, 10, 10, 20, 20, 400, 400, 50, 255) < 0)
+		return -1;
+	if(pixel(g, 400, 400) != red || pixel(g, 409, 409) != red ||
+	   pixel(g, 410, 400) != 0 || pixel(g, 399, 400) != 0){
+		setwhy(g, "downscale wrong extent");
+		return -1;
+	}
+
+	print("rgafs: scale ok (200%%, 50%%)\n");
+
+	/* constant alpha 128 over blue: red and blue should meet halfway */
+	if(fill(g, 0x0000ff, 300, 100, 40, 40) < 0)
+		return -1;
+	if(blit(g, 10, 10, 20, 20, 300, 100, 100, 128) < 0)
+		return -1;
+	blue = pixel(g, 300, 100);
+	blend = 0x7f007f;	/* (red + blue)/2 per byte, BGR order */
+	if(!near(blue, blend, 2)){
+		setwhy(g, "alpha blend gave %06ux, wanted ~%06ux", blue, blend);
+		return -1;
+	}
+
+	print("rgafs: blit ok (1:1, 200%%, 50%%, alpha 128 -> %06ux), "
+	      "%ud jobs, %ud us\n", blue, g->jobs, g->lastus);
 	return 0;
 }
 
@@ -417,7 +532,7 @@ static void
 fswrite(Req *r, void *aux)
 {
 	Rga *g;
-	char cmd[64], *f[8];
+	char cmd[64], *f[10];
 	int n, nf, ok;
 	u32 argb;
 	int x, y, w, h;
@@ -445,13 +560,15 @@ fswrite(Req *r, void *aux)
 		w = strtol(f[4], nil, 0);
 		h = strtol(f[5], nil, 0);
 		ok = fill(g, argb, x, y, w, h);
-	}else if(nf == 7 && strcmp(f[0], "blit") == 0){
+	}else if(nf >= 7 && nf <= 9 && strcmp(f[0], "blit") == 0){
 		x = strtol(f[1], nil, 0);
 		y = strtol(f[2], nil, 0);
 		w = strtol(f[3], nil, 0);
 		h = strtol(f[4], nil, 0);
 		ok = blit(g, x, y, w, h, strtol(f[5], nil, 0),
-		          strtol(f[6], nil, 0));
+		          strtol(f[6], nil, 0),
+		          nf > 7 ? strtol(f[7], nil, 0) : 100,
+		          nf > 8 ? strtol(f[8], nil, 0) : 255);
 	}else if(nf == 1 && strcmp(f[0], "test") == 0){
 		/*
 		 * The driver's own check, the same one -t runs: fill, read

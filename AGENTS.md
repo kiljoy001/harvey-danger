@@ -270,10 +270,19 @@ true when written: check the code and `git log` before relying on them.
   `INT |= 1<<8|1<<9|1<<10`, `CMD_CTRL = 1`; completion is INT bit 2.
   Solid fill is render mode 2, bitblt is 0.
 - Format 0x2 ("RGB_888") stores bytes B,G,R in memory; the driver records
-  the order it sees in `status`.  `iommutest`-style evidence:
-  `echo test > /mnt/rga/ctl` prints `fill ok, bgr order` and `blit ok`,
-  a 640x480 fill takes ~3 us.  `/boot/rgafs -t` does the same but cannot
-  run while the boot service holds the claim.
+  the order it sees in `status`.
+- Scaling: `SRC_X_FACTOR` takes the downscale ratio in the low 16 bits and
+  the upscale ratio in the high 16 (`(sw-1)<<16/(dw-1)`), with HSCL/VSCL
+  mode in `SRC_INFO` bits 14/16 and VSP_MODE_SEL (bit 26) for vertical
+  upscale.
+- Alpha: the vendor's PD3 (`alpha_mode 0x3010`) is `src*1 + dst*(1-sa)`,
+  which only fades toward the source -- measured on the board as ff007e.
+  A compositor needs `src*sa + dst*(1-sa)`, which is `alpha_mode 0x3020`,
+  packed into ALPHA_CTRL1 as 0x13004c with the global alpha in
+  ALPHA_CTRL0 bits 4-11 and 12-19.  Measured: 80007e for sa=128 over blue.
+- `echo test > /mnt/rga/ctl` runs the self-check (`fill`, `scale`, `blit`,
+  `alpha`) and prints PASS; a 640x480 fill is ~3 us.  `/boot/rgafs -t`
+  does the same but cannot run while the boot service holds the claim.
 - Register source: `~/Repo/9rock/linux-rockchip/drivers/video/rockchip/rga2`
   (`rga2_reg_info.c`, `rga2.h`).
 

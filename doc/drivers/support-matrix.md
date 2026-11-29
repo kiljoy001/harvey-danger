@@ -39,7 +39,7 @@ unsupported   no native driver; use a compatibility host or sponsor a port
 | PCIe 2x1 | `#P` | DWC PCIe + combphy | — | — | unsupported | M.2 slot; no NVMe |
 | VPU (decode) | `#P` | rkvdec | — | — | unsupported | H.264/H.265 decode |
 | VEPU (encode) | `#P` | vepu | — | — | unsupported | — |
-| RGA (2D) | `#P` | RGA2 | rgafs | `/srv/rga` | partial | version 3.2, 640x480 RGB888 surface; solid fill and 1:1 bitblt through the command buffer; no YUV, alpha/ROP, rotation or scaling yet |
+| RGA (2D) | `#P` | RGA2 | rgafs | `/srv/rga` | partial | version 3.2, 640x480 RGB888 surface; solid fill, bitblt with uniform scaling and constant-alpha blend; no YUV, ROP3, per-pixel alpha or rotation |
 | NPU | `#P` | rknpu (NVDLA-derived) | npufs | `/srv/npu` | experimental | vdd_npu/PD_NPU/clocks/resets and the register window; no jobs or IOMMU yet |
 | GPU | `#P` | Mali G52 | gpufs | `/srv/gpu` | partial | power/clock/reset + GPU_ID/feature block on hardware; no GPU MMU, jobs or graphics |
 | ISP / camera | `#P` | rkisp + vicap | — | — | unsupported | MIPI CSI |
