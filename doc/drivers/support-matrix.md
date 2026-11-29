@@ -41,7 +41,7 @@ unsupported   no native driver; use a compatibility host or sponsor a port
 | VEPU (encode) | `#P` | vepu | — | — | unsupported | — |
 | RGA (2D) | `#P` | RGA2 | rgafs | `/srv/rga` | partial | version 3.2, 640x480 RGB888 surface; solid fill, bitblt with uniform scaling and constant-alpha blend; no YUV, ROP3, per-pixel alpha or rotation |
 | NPU | `#P` | rknpu (NVDLA-derived) | npufs | `/srv/npu` | experimental | vdd_npu/PD_NPU/clocks/resets and the register window; no jobs or IOMMU yet |
-| GPU | `#P` | Mali G52 | gpufs | `/srv/gpu` | partial | power/clock/reset + GPU_ID/feature block on hardware; no GPU MMU, jobs or graphics |
+| GPU | `#P` | Mali G52 | gpufs | `/srv/gpu` | partial | power/clock/reset, LPAE MMU, tiler+fragment jobs and precompiled Bifrost shaders; a rect fill of any colour/position renders and reads back; no client draw protocol, geometry or textures beyond the 1:1 blit |
 | ISP / camera | `#P` | rkisp + vicap | — | — | unsupported | MIPI CSI |
 | eFuse / OTP | `#P` | RK efuse | — | — | unsupported | — |
 | TPM 2.0 (add-on) | `#P` | CRB/TIS | tpmfs | `/mnt/tpm` | experimental | SPI/CRB module, PCR and seal/unseal |

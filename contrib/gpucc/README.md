@@ -18,8 +18,14 @@ attribute path avoids that and is what the tiler job will feed.
 
 ## Build
 
-Use Mesa 26.1.6 source. Configure it so the panfrost compiler and tools are
-built without Gallium/Vulkan:
+Use Mesa 26.1.6 source.  It needs meson >= 1.4 (Debian's 1.3.2 is too old;
+`pip install --user "meson>=1.4"` then use `~/.local/bin/meson`), and the
+append below must keep `idep_vtn` in the dependency list -- that is the
+SPIR-V front end, and `-Dvulkan-drivers=` does not pull it in, so the link
+fails on `spirv_to_nir` without it.
+
+Configure it so the panfrost compiler and tools are built without
+Gallium/Vulkan:
 
 ```sh
 meson setup build mesa \

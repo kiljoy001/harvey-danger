@@ -316,6 +316,21 @@ true when written: check the code and `git log` before relying on them.
   at boot (`HARVEY-ARM64 GPU PROBE g52`), `/srv/gpu` mounts, and
   `echo test > /mnt/gpu/ctl` reports `job pass value 0xcafebabedeadbeef`.
   The Qualcomm entry has not been booted on the phone.
+- The shader toolchain is `contrib/gpucc`: Mesa 26.1.6's NIR + Bifrost
+  backend, no Gallium/Vulkan, built with `-DPAN_ARCH=7`.  It reproduces the
+  committed `shaderpack.h` byte for byte (`frag.bin`, `vert.bin`,
+  `verts.bin`, `vert1920.bin` all match), so shaders are regenerable from
+  `blit.frag`/`blit.vert`.  Build needs meson >= 1.4 (pip, not the distro's
+  1.3.2) and `idep_vtn` in the link, or it fails on `spirv_to_nir`.
+  Descriptor layout comes from panfrost's genxml via `pan_pack`, so the
+  vertex stride/count and attribute list are parameters in `gpucc.c`
+  (`stride = 16`, `size = 48`, `index_count = 3`), which is what a quad
+  with a per-vertex colour needs.
+- The GPU draws today without new shaders: `gpuclr` builds a tiled
+  fragment job, so `echo fill <x> <y> <w> <h> <rgba> > /srv/gpu/ctl` fills
+  any rect on the scanout.  Verified on the board: fill 100 100 200 200
+  red -> `clear tiles 13 x 13 PASS`, `peek 768400` = `0xff0000ff` inside
+  and `0xff0d0d0d` outside.  Colour is RGBA bytes (`0xff0000ff` = red).
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The
