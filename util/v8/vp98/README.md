@@ -83,6 +83,22 @@ Paths are relative; absolute paths and `..` that would leave the workspace
 are rejected.  The API is synchronous within a job; other jobs run on their
 own workers.
 
+### Service mounts
+
+`-M srvname:path` mounts a posted `/srv` service into the world before the
+workers start.  The workers chroot to `-r`, so the service appears at
+`/<path>` inside every job's namespace.  A browser posts its DOM, draw or
+network servers and starts vp98 with the mounts a page needs:
+
+```sh
+vp98 -s page123 -r /tmp/page123 -M dom:/dom -M draw:/dev/draw
+```
+
+The page's `ns` job then reads and writes `/dom` with the ordinary `fs`
+API, and an application can mount another vp98's job tree the same way.
+The mount is made by the server before `rfork(RFNAMEG)`, so each worker's
+copy contains it.
+
 ### Worker namespaces
 
 Every worker takes a private namespace when it starts.  The worker thread

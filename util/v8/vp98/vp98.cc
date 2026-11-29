@@ -72,6 +72,7 @@ enum {
 	SysCreate = 22,
 	SysRemove = 25,
 	SysRfork  = 19,
+	SysMount  = 46,
 	SysErrstr = 41,
 };
 
@@ -116,6 +117,13 @@ static int
 p9_remove(const char *path)
 {
 	return (int)plan9syscall6(SysRemove, (long)path, 0, 0, 0, 0, 0);
+}
+
+static int
+p9_mount(int fd, int afd, const char *old, int flag, const char *aname)
+{
+	return (int)plan9syscall6(SysMount, fd, afd, (long)old, flag,
+	    (long)aname, 0);
 }
 #else
 extern "C" int __remove(const char*);
@@ -200,6 +208,7 @@ p9_bind(const char *name, const char *old, int flags)
 extern "C" int rfork(int);
 /* Plan 9 bind; the POSIX socket entry is pbind() in libap. */
 extern "C" int bind(char *, char *, int);
+extern "C" int mount(int, int, const char *, int, const char *);
 
 static int
 p9_rfork(int flags)
@@ -211,6 +220,12 @@ static int
 p9_bind(const char *name, const char *old, int flags)
 {
 	return bind((char *)name, (char *)old, flags);
+}
+
+static int
+p9_mount(int fd, int afd, const char *old, int flag, const char *aname)
+{
+	return mount(fd, afd, old, flag, aname);
 }
 #endif
 
@@ -2972,8 +2987,55 @@ usage()
 {
 	fprintf(stderr,
 	    "usage: vp98 [-a] [-s srvname] [-t timeoutms] [-r root] "
-	    "[-u user] [-j workers]\n");
+	    "[-u user] [-j workers] [-M srvname:path]...\n");
 	exit(1);
+}
+
+struct ServiceMount {
+	std::string srv;
+	std::string path;
+};
+
+/*
+ * Mount a posted /srv service into the world before the workers start.
+ * The workers chroot to -r, so the service appears at <path> inside every
+ * job's namespace.  This is how a page gets its DOM, draw or network
+ * servers: the browser posts them and passes -M.
+ */
+static bool
+mountServices(const std::vector<ServiceMount> &svcs)
+{
+	char path[1024];
+	size_t i, n;
+	int fd;
+
+	for(const auto &m : svcs){
+		std::string target = g_baseRoot + "/" + m.path;
+		n = target.size();
+		for(i = 1; i < n; i++)
+			if(target[i] == '/')
+				mkdir(target.substr(0, i).c_str(), 0700);
+		mkdir(target.c_str(), 0700);
+
+		std::string srv = "/srv/" + m.srv;
+		fd = p9_open(srv.c_str(), 2);
+		if(fd < 0){
+			fprintf(stderr, "vp98: open %s: %s\n", srv.c_str(),
+			    p9errstr().c_str());
+			return false;
+		}
+		snprintf(path, sizeof path, "%s", target.c_str());
+		if(p9_mount(fd, -1, path, MREPL | MCREATE, "") < 0){
+			fprintf(stderr, "vp98: mount %s at %s: %s\n",
+			    srv.c_str(), path, p9errstr().c_str());
+			p9_close(fd);
+			return false;
+		}
+		p9_close(fd);
+		fprintf(stderr, "vp98: mounted %s at /%s\n", srv.c_str(),
+		    m.path.c_str());
+	}
+	return true;
 }
 
 int
@@ -2985,6 +3047,7 @@ main(int argc, char **argv)
 	int timeout = 5000;
 	int servefd;
 	int nworkers = 0;
+	std::vector<ServiceMount> services;
 
 	for(int i = 1; i < argc; i++){
 		std::string a = argv[i];
@@ -2998,7 +3061,15 @@ main(int argc, char **argv)
 			user = argv[++i];
 		else if(a == "-j" && i + 1 < argc)
 			nworkers = atoi(argv[++i]);
-		else if(a == "-a")
+		else if(a == "-M" && i + 1 < argc){
+			std::string spec = argv[++i];
+			size_t c = spec.find(':');
+			if(c == std::string::npos || c == 0 ||
+			   c + 1 == spec.size())
+				usage();
+			services.push_back(
+			    {spec.substr(0, c), spec.substr(c + 1)});
+		}else if(a == "-a")
 			g_authRequired = true;
 		else
 			usage();
@@ -3015,6 +3086,8 @@ main(int argc, char **argv)
 		    g_baseRoot.c_str(), strerror(errno));
 		return 1;
 	}
+	if(!mountServices(services))
+		return 1;
 
 	if(nworkers <= 0){
 		nworkers = ncpu();
