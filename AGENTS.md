@@ -250,6 +250,16 @@ true when written: check the code and `git log` before relying on them.
     shmem address first.  Skipping either hangs in EL3.
 - The NPU probe keeps its own build flag; only the SCMI client and the GPU
   hand-off moved out from under it.
+- `gpufs` is the GPU *dispatcher* as well as the Mali implementation: init
+  starts it on every boot, it looks for a node whose compatible matches
+  `arm,mali-bifrost`/`rockchip,rk3568-mali` before claiming anything, and
+  hands any other GPU to the driver in its table (`qcom,adreno`/`qcom,kgsl`
+  -> `/boot/adrenofs`).  The match is on the compatible string, not on scan
+  order, because class "gpu" also holds the phone's camera blocks
+  (`drvfindcompat` in drvkit).  Verified on the OPI: the service is posted
+  at boot (`HARVEY-ARM64 GPU PROBE g52`), `/srv/gpu` mounts, and
+  `echo test > /mnt/gpu/ctl` reports `job pass value 0xcafebabedeadbeef`.
+  The Qualcomm entry has not been booted on the phone.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The
