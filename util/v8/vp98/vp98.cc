@@ -846,6 +846,219 @@ fsAppend(const v8::FunctionCallbackInfo<v8::Value> &info)
 	fsWriteCommon(info, true);
 }
 
+/*
+ * Open file handles.  fs.read/fs.write open and close the file on every
+ * call, which is fine for a workspace file but not for a channel: a
+ * bound pipe or 9P service is a live duplex connection, and the open
+ * itself can block or fail.  fs.open returns a handle whose read,
+ * readbytes and write use one descriptor for the life of the handle,
+ * the same way libdraw keeps the devdraw data file open.
+ */
+struct IoHandle {
+	int fd;
+};
+
+static IoHandle*
+ioHandle(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	v8::Local<v8::Object> self = info.This();
+	IoHandle *h;
+
+	if(self.IsEmpty() || self->InternalFieldCount() < 1){
+		throwErr(iso, "io: not a handle");
+		return nullptr;
+	}
+	h = (IoHandle *)self->GetAlignedPointerFromInternalField(0,
+	    v8::kEmbedderDataTypeTagDefault);
+	if(h == nullptr || h->fd < 0){
+		throwErr(iso, "io: handle is closed");
+		return nullptr;
+	}
+	return h;
+}
+
+static bool
+ioData(v8::Isolate *iso, v8::Local<v8::Value> v, const char *&p, size_t &n)
+{
+	if(v->IsString()){
+		v8::String::Utf8Value u(iso, v);
+		if(*u == nullptr){
+			throwErr(iso, "io: cannot encode string");
+			return false;
+		}
+		p = *u;
+		n = u.length();
+		return true;
+	}
+	if(v->IsArrayBuffer()){
+		v8::Local<v8::ArrayBuffer> ab = v.As<v8::ArrayBuffer>();
+		p = (const char *)ab->Data();
+		n = ab->ByteLength();
+		return true;
+	}
+	if(v->IsArrayBufferView()){
+		v8::Local<v8::ArrayBufferView> av = v.As<v8::ArrayBufferView>();
+		v8::Local<v8::ArrayBufferBase> ab = av->GetBuffer();
+		p = (const char *)ab->Data() + av->ByteOffset();
+		n = av->ByteLength();
+		return true;
+	}
+	throwErr(iso, "io: data must be a string, ArrayBuffer or view");
+	return false;
+}
+
+static void
+ioWrite(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	const char *p = nullptr;
+	size_t n = 0;
+	double total = 0;
+	IoHandle *h = ioHandle(info);
+
+	if(h == nullptr)
+		return;
+	if(info.Length() < 1 || !ioData(iso, info[0], p, n))
+		return;
+	while(n > 0){
+		ssize_t w = write(h->fd, p, n);
+		if(w <= 0){
+			throwErr(iso, "io: write: " + std::string(strerror(errno)));
+			return;
+		}
+		p += w;
+		n -= (size_t)w;
+		total += (double)w;
+	}
+	info.GetReturnValue().Set(total);
+}
+
+static void
+ioReadCommon(const v8::FunctionCallbackInfo<v8::Value> &info, bool bytes)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	IoHandle *h = ioHandle(info);
+	int n = 4096;
+	char *buf;
+	ssize_t r;
+
+	if(h == nullptr)
+		return;
+	if(info.Length() >= 1 && info[0]->IsNumber())
+		n = (int)info[0].As<v8::Number>()->Value();
+	if(n <= 0 || n > 16 * 1024 * 1024){
+		throwErr(iso, "io: bad read size");
+		return;
+	}
+	buf = (char *)malloc((size_t)n);
+	if(buf == nullptr){
+		throwErr(iso, "io: out of memory");
+		return;
+	}
+	r = read(h->fd, buf, (size_t)n);
+	if(r < 0){
+		int e = errno;
+		free(buf);
+		throwErr(iso, "io: read: " + std::string(strerror(e)));
+		return;
+	}
+	if(bytes){
+		v8::Local<v8::ArrayBuffer> ab = v8::ArrayBuffer::New(iso,
+		    (size_t)r);
+		if(r > 0)
+			memcpy(ab->Data(), buf, (size_t)r);
+		info.GetReturnValue().Set(ab);
+	}else{
+		info.GetReturnValue().Set(v8::String::NewFromUtf8(iso, buf,
+		    v8::NewStringType::kNormal, (int)r).ToLocalChecked());
+	}
+	free(buf);
+}
+
+static void
+ioRead(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	ioReadCommon(info, false);
+}
+
+static void
+ioReadBytes(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	ioReadCommon(info, true);
+}
+
+static void
+ioClose(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Local<v8::Object> self = info.This();
+	IoHandle *h;
+
+	if(self.IsEmpty() || self->InternalFieldCount() < 1)
+		return;
+	h = (IoHandle *)self->GetAlignedPointerFromInternalField(0,
+	    v8::kEmbedderDataTypeTagDefault);
+	if(h == nullptr)
+		return;
+	if(h->fd >= 0)
+		close(h->fd);
+	h->fd = -1;
+	self->SetAlignedPointerInInternalField(0, nullptr,
+	    v8::kEmbedderDataTypeTagDefault);
+	delete h;
+}
+
+static void
+fsOpen(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	v8::Isolate *iso = info.GetIsolate();
+	std::string path, mode = "r";
+	int flags, fd;
+	IoHandle *h;
+	v8::Local<v8::ObjectTemplate> tmpl;
+	v8::Local<v8::Object> obj;
+
+	if(!fsPath(info, path))
+		return;
+	if(info.Length() >= 2 && !argString(iso, info[1], mode)){
+		throwErr(iso, "fs: open mode must be a string");
+		return;
+	}
+	if(mode == "r")
+		flags = O_RDONLY;
+	else if(mode == "w")
+		flags = O_WRONLY | O_TRUNC;
+	else if(mode == "a")
+		flags = O_WRONLY | O_APPEND;
+	else if(mode == "r+" || mode == "rw")
+		flags = O_RDWR;
+	else if(mode == "w+")
+		flags = O_RDWR | O_TRUNC;
+	else{
+		throwErr(iso, "fs: unknown open mode " + mode);
+		return;
+	}
+	fd = open(path.c_str(), flags);
+	if(fd < 0){
+		throwErr(iso, "fs: " + path + ": " + strerror(errno));
+		return;
+	}
+	h = new IoHandle;
+	h->fd = fd;
+
+	tmpl = v8::ObjectTemplate::New(iso);
+	tmpl->SetInternalFieldCount(1);
+	tmpl->Set(iso, "read", v8::FunctionTemplate::New(iso, ioRead));
+	tmpl->Set(iso, "readbytes",
+	    v8::FunctionTemplate::New(iso, ioReadBytes));
+	tmpl->Set(iso, "write", v8::FunctionTemplate::New(iso, ioWrite));
+	tmpl->Set(iso, "close", v8::FunctionTemplate::New(iso, ioClose));
+	obj = tmpl->NewInstance(iso->GetCurrentContext()).ToLocalChecked();
+	obj->SetAlignedPointerInInternalField(0, h,
+	    v8::kEmbedderDataTypeTagDefault);
+	info.GetReturnValue().Set(obj);
+}
+
 static void
 fsList(const v8::FunctionCallbackInfo<v8::Value> &info)
 {
@@ -1541,6 +1754,7 @@ makeContext(v8::Isolate *iso)
 	fs->Set(iso, "readbytes", v8::FunctionTemplate::New(iso, fsReadBytes));
 	fs->Set(iso, "write", v8::FunctionTemplate::New(iso, fsWrite));
 	fs->Set(iso, "append", v8::FunctionTemplate::New(iso, fsAppend));
+	fs->Set(iso, "open", v8::FunctionTemplate::New(iso, fsOpen));
 	fs->Set(iso, "list", v8::FunctionTemplate::New(iso, fsList));
 	fs->Set(iso, "stat", v8::FunctionTemplate::New(iso, fsStat));
 	fs->Set(iso, "exists", v8::FunctionTemplate::New(iso, fsExists));

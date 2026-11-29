@@ -76,6 +76,10 @@ Globals available to a script:
   - `fs.read(path)` / `fs.readbytes(path)`
   - `fs.write(path, data)` / `fs.append(path, data)` (string, ArrayBuffer,
     typed array)
+  - `fs.open(path, mode)` — a duplex handle (`"r"`, `"w"`, `"a"`, `"r+"`,
+    `"w+"`) with `read(n)`, `readbytes(n)`, `write(data)` and `close()`.
+    A live channel such as a `-B` pipe must use one open handle, not a
+    path open per call: the open itself is the connection.
   - `fs.list(path)`, `fs.stat(path)`, `fs.exists(path)`
   - `fs.mkdir(path)`, `fs.remove(path)`, `fs.root()`
 
@@ -99,6 +103,14 @@ The page's `ns` job then reads and writes `/dom` with the ordinary `fs`
 API, and an application can mount another vp98's job tree the same way.
 The mount is made by the server before `rfork(RFNAMEG)`, so each worker's
 copy contains it.
+
+A `-B` channel is opened once for the life of the page:
+
+```js
+h = fs.open("/dom", "r+");
+h.write(ops);            // bytes to the browser
+frame = h.readbytes(4096); // events and replies from it
+```
 
 ### Worker namespaces
 
