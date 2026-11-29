@@ -120,20 +120,15 @@ userprobe(void *arg)
 static void
 kspin(void *arg)
 {
-	volatile u32 n;
+	volatile u32 n = 0;
 	u32 lastt;
 
 	USED(arg);
 	lastt = 0;
 	for(;;){
 		n++;
-#ifdef BOARD_GOYAVE
-		/* With a polled clock a pure compute loop would stop time
-		 * for the whole machine; the spinner must poll too. */
-		arm32pollclock();
-#endif
-		/* Silent: it must still poll (see above), but its output
-		 * would scroll the useful lines off the panel. */
+		if(!arm32hwtimer())
+			arm32pollclock();
 		USED(lastt);
 	}
 }

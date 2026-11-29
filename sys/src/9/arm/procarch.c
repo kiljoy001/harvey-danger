@@ -65,17 +65,10 @@ idlehands(void)
 {
 	arm32stage = "idle";
 	arm32mark(StIdle);
-#ifdef BOARD_GOYAVE
-	/*
-	 * Nothing on this board can wake the core from WFI yet: the
-	 * only clocked interrupt source would be a hardware timer, and
-	 * every counter the SoC has reads back frozen.  Poll the cycle
-	 * counter instead so the clock keeps running while idle.
-	 */
-	arm32pollclock();
-#else
-	__asm__ volatile("wfi");
-#endif
+	if(arm32hwtimer())
+		__asm__ volatile("wfi");
+	else
+		arm32pollclock();
 }
 
 void

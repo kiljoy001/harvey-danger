@@ -24,54 +24,31 @@ timer APB clocks; `sci_enable_timer_early()` sets
 `BIT_AON_TMR|BIT_AP_SYST|BIT_AP_TMR0` (EB0 bits 11/10/12) and
 `BIT_AP_TMR1|BIT_AP_TMR2` (EB1 bits 9/10).
 
-## What the tablet actually does
+## Root cause & verified hardware timer setup (2026-11-29)
 
-* The APB enables **stick** (EB0/EB1 read back the bits).
-* Every counter still reads back the value that was written and never
-  advances: AON timer 0 `VALUE`/`CNT_RD`, AON timer 1 `CNT_RD`, and the
-  SYSCNT millisecond counter that the bootloader itself uses.
-* `CNTFRQ` is 0 and `CNTVCT` does not advance either.
-* Forcing the AON APB mux (`REG_AON_CLK_AON_APB_CFG` bits 1:0) to
-  ext_26m changes nothing, and the vendor clock tree gives `ext_32k` no
-  enable gate at all.
-
-The common cause is therefore the count source, not the register bus,
-the mux, the IRQ path or the programming sequence: the OS-visible clocks
-are left off by the bootloader and are turned on by Linux-only init
-(`of_clk_init`, `clk-sc.c`, the ANA/ADI 32 kHz), which we have not
-reproduced.  In other words, writing the timer is fine; nothing is
-ticking it.
-
-## The clock we actually use
-
-`PMCCNTR`, the PMU cycle counter, counts the core's own clock, so it
-advances whenever instructions execute - it cannot be gated away from
-under us.  Enabled with `PMCR.E` (`PMCNTENSET` bit 31 for CCNTR) and read
-with `mrc p15, 0, r0, c9, c13, 0`; the helpers are `arm32pmcctl`,
-`arm32pmcrread`, `arm32pmcntenset` and `arm32pmcread` in `l.S`.
-
-Because there is no interrupt to hang a clock on, the clock is **polled**
-(`arm32pollclock()` in `timer.c`):
-
-* probe mode (`portclock == 0`): it advances `fasttime` and the probe
-  `ticks` at `HZ`;
-* port mode: it adds the elapsed microseconds to `fasttime` and calls
-  `timerintr()` when the deadline set by `timerset()` is reached.
-
-Poll sites: the boot spin and the `splprobe` calibration loop, syscall
-entry, and `idlehands()`.  `arm32fastnow()` adds the not-yet-folded part
-of the interval, so `fastticks()` has microsecond resolution between
-polls.
-
-Consequences worth remembering:
-
-* Any kernel or user loop that never polls stops time for the machine.
-  `kspin` (the preemption self-test) polls for that reason.
-* There is no user-mode preemption: a CPU-bound user process is only
-  interrupted when it traps.  A real interrupt source is still wanted.
-* The nominal rate is 1.2 GHz (`PmcHz`), uncalibrated; time may run a
-  few percent fast or slow until we can compare against a clocked
-  reference.
+1. **`SCI_IOMAP` virtual vs physical addresses**: Every `0xf5......` address
+   in Spreadtrum's 3.10 DTS (`0xf51f4000`, `0xf5204000`, `0xf5250000`,
+   `0xf5362000`) is a static Linux virtual address (`SCI_IOMAP_BASE =
+   0xf5000000` in `arch/arm/mach-sc/include/mach/__hardware-sc8830.h`), not
+   a physical MMIO address. Identity-mapping `0xf5000000` hit unallocated
+   physical space above DRAM, which latched written values and never
+   counted. The real SC8830 / SCX30G physical addresses are:
+   - `SPRD_GPTIMER0_PHYS` (`AonTmrBase`): `0x40050000` (Timer 0 `+0x00`, Timer 1 `+0x20`, GIC SPI 28 = ID `60`)
+   - `SPRD_INT_PHYS` (`SprdInt` AON wakeup INTC): `0x40200000`
+   - `SPRD_APTIMER0_PHYS`: `0x40220000` (GIC SPI 29 = ID `61`)
+   - `SPRD_SYSCNT_PHYS` (`Syscnt`): `0x40230000` (GIC SPI 118 = ID `150`)
+   - `SPRD_AONCKG_PHYS`: `0x402d0000`
+   - `SPRD_AONAPB_PHYS` (`AonApb`): `0x402e0000`
+   - `SPRD_UART1_PHYS`: `0x70100000`
+   - `SPRD_APBREG_PHYS`: `0x71300000`
+   - `SPRD_INTC0_PHYS`: `0x71400000`
+2. **32.768 kHz count-clock & WFI wakeup gates**:
+   - `REG_AON_APB_APB_EB0` (`0x402e0000 + 0x1000` set alias): `BIT_AON_TMR_EB (1<<11) | BIT_AP_SYST_EB (1<<10) | BIT_AP_TMR0_EB (1<<12) | BIT_INTC_EB (1<<15)`
+   - `REG_AON_APB_APB_RTC_EB` (`0x402e0000 + 0x1010` set alias): `BIT_AON_TMR_RTC_EB (1<<4) | BIT_AP_SYST_RTC_EB (1<<3) | BIT_AP_TMR0_RTC_EB (1<<5)`
+   - Because GIC-400 stops its clock when all cores enter `WFI` (`arch/arm/mach-sc/irq.c`), SPI 28 (`IRQ_AONTMR0_INT`) must also be unmasked in `SPRD_INTC0` (`0x71400008 = 1<<28`) and `SPRD_INT` (`0x40200008 = 1<<2`).
+3. **Live configuration in `sys/src/9/arm/timer.c`**:
+   - **AON Timer 1** (`0x40050020`, `32768 Hz`, `PERIOD | ENABLE | TIMER_NEW`, `~CNT_RD`) provides monotonic hardware `fastticks()`.
+   - **AON Timer 0** (`0x40050000`, `32768 Hz`, GIC ID `60`) delivers real hardware timer interrupts (`arm32timerack` clears `TIMER_INT_CLR`, `timerset` programs one-shot deadlines) and wakes `WFI`, preempting CPU-bound threads (`kspin`) and user processes cleanly.
 
 ## Hardware bugs QEMU hid
 

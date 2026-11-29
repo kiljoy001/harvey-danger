@@ -42,7 +42,7 @@ true when written: check the code and `git log` before relying on them.
 
 ### ARMv7 / `goyave` (SM-T113): branch `arm32-port`
 
-- Worktree `/tmp/opencode/harvey-arm32`.  A separate kernel port:
+- Worktree `~/Repo/harvey-goyave`.  A separate kernel port:
   `sys/src/9/arm` and `util/arm`, sharing `sys/src/9/port` unchanged.
   It is not aarch64 and does not use `#P`; hardware is reached by kernel
   drivers, which is what the 9P-only tablet plan wants anyway.
@@ -55,33 +55,32 @@ true when written: check the code and `git log` before relying on them.
 - Silent by default.  `ARM32DIAG=1 python3 util/arm/build_kernel.py`
   enables the self-tests, the namespace read-back, the fault trace and a
   spinner used to prove clock preemption.
-- Next: boot the goyave target on the tablet.  The board layer is in:
-  `-DBOARD_GOYAVE` selects DRAM at `0x80000000`, GIC-400 at
-  `0x12001000`/`0x12002000`, console `uart1` at `0xf5362000` (Spreadtrum
-  layout, not PL011), the conservative 120 MiB founding below the SMEM
-  carve-out, and an inherited-framebuffer console at `0x9eef4000`
-  (RGB565, stride 2048 - the bootloader's `lcd_base` buffer is a 16-bit
-  logo buffer per the vendor kernel's `sprdfb_dispc_logo_proc` - with
-  an 8x16 text mirror, so the panel is the first output channel).
-  Verified on the tablet: the kernel boots, the panel shows the right
-  colours, and the diagnostic console runs the whole bring-up path -
-  MMU, GIC, allocator, process table, scheduler, first process, ELF exec,
-  user mode, a syscall and exit.  Time comes from the PMU cycle counter
-  (`PMCCNTR`), polled, because no hardware counter on this SoC is
-  clocked: the AON timers, the SYSCNT even the bootloader times with,
-  and the ARM generic counter all read back frozen, while the APB
-  enables stick and the mux changes nothing.  The vendor turns those
-  clocks on from Linux-only init (of_clk_init, clk-sc.c, the ANA/ADI
-  32 kHz), which is still to be ported; see
-  `ports/goyave/docs/timers.md` for the register map, the evidence and
-  the polled-clock consequences (no user-mode preemption yet).
-  Two bugs appeared on hardware that QEMU does not model: page tables
-  must be cleaned to PoC before TTBR0 is loaded, and the panel must be
-  mapped Normal Non-cacheable (Device memory made the scroll stall).
-  `util/arm/mkbootimg.py`: the stock boot image's `kernel_addr` is
-  `0x8000` from the RAM base and Heimdall takes the result as `KERNEL`.
-  Addresses and the boot-image offsets are in
-  `ports/goyave/docs/hardware.md`.
+  - Next: userland (`sys/src/libc/arm`, `/boot/rc`, `/boot/init`) and the
+    goyave kernel drivers (USB CDC-ACM / 9P on DWC2 OTG `0x20200000`,
+    Melfas MMS-449 touch on I2C1 `0x70600000`, `#i` draw framebuffer at
+    `0x9eef4000`, eMMC `sdhci-shark` at `0x20600000`).
+  - Verified on the tablet (2026-11-29): the whole kernel bring-up runs
+    end-to-end on real hardware interrupts with **no polling** (`AONTMR1`
+    at `0x40050020` as 32768 Hz hardware clocksource, `AONTMR0` at
+    `0x40050000` delivering GIC SPI 28 / ID 60 through `SPRD_INTC0` +
+    `SPRD_INT`, preempting an infinite `kspin` loop across `tsleep`,
+    demand-paging ELF32 `/boot/init`, executing user syscalls, and exiting
+    cleanly).
+  - Key SC8830 hardware lessons (`ports/goyave/docs/timers.md` and
+    `ports/goyave/docs/hardware.md`):
+    1. Every `0xf5......` address in Spreadtrum's 3.10 DTS is a Linux
+       static `SCI_IOMAP` *virtual* address, not a physical address
+       (`__hardware-sc8830.h`: `UART1` is `0x70100000`, `AON_TMR`
+       `0x40050000`, `SYSCNT` `0x40230000`, `AON_APB` `0x402e0000`,
+       `USB` `0x20200000`, `EMMC` `0x20600000`).
+    2. `REG_AON_APB_APB_RTC_EB` (`0x402e0010` bits 3..5) gates the
+       32.768 kHz count clocks, and `SPRD_INTC0` (`0x71400008`) +
+       `SPRD_INT` (`0x40200008`) must unmask wakeup IRQs because GIC-400
+       stops its clock during `WFI`.
+    3. Page tables and `HVECTORS` (`0xffff0000`) must be cleaned to PoC
+       (plus I-cache invalidated for vectors), the panel (`0x9eef4000`,
+       RGB565 stride 2048) must be `AttrNormalNC`, and `arm32irq` must
+       save/restore `{sp, lr}^` across user-mode preemption.
 
 ### Bengal phone bring-up
 

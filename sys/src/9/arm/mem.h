@@ -41,11 +41,11 @@
  */
 #ifdef BOARD_GOYAVE
 /*
- * Samsung goyave (SM-T113, Spreadtrum SC8830): DRAM at 0x80000000
- * (1 GiB), the bootloader loads the kernel at RAM+0x10000 (the
- * boot image's kernel_addr), the console UART is uart1 at 0xf5362000
- * and the GIC-400 sits at 0x12001000.  The bootloader programs the
- * panel and leaves a 1024x600 framebuffer at 0x9eef4000.
+ * Samsung goyave (SM-T113, Spreadtrum SC8830 / SCX30G): DRAM at 0x80000000
+ * (1 GiB), bootloader loads the kernel at RAM+0x8000, console UART is
+ * uart1 at physical 0x70100000 (Linux maps it to SCI_IOMAP 0xf5362000),
+ * GIC-400 at 0x12001000, AON GPTIMER0 at 0x40050000 (GIC SPI 28 = ID 60),
+ * and inherited 1024x600 RGB565 framebuffer at 0x9eef4000.
  */
 #define PHYSDRAM	0x80000000
 #define DRAMTOP		0xc0000000	/* end of the 1 GiB */
@@ -101,15 +101,15 @@
  * Device map.
  */
 #ifdef BOARD_GOYAVE
-#define UARTBASE	0xf5362000	/* uart1, Spreadtrum layout */
-#define UARTIRQ		3
+#define UARTBASE	0x70100000	/* SPRD_UART1_PHYS (uart1) */
+#define UARTIRQ		35		/* SCI_IRQ(3) = 32 + 3 */
 #define GICD		((u32*)0x12001000)
 #define GICC		((u32*)0x12002000)
 #define FBASE		0x9eef4000	/* inherited bootloader framebuffer */
 #define FBW		1024
 #define FBH		600
 #define FBSTRIDE	2048		/* bytes per line (RGB565) */
-#define TIMERIRQ	150		/* SYSCNT compare: GIC SPI 118 */
+#define TIMERIRQ	60		/* IRQ_AONTMR0_INT: GIC SPI 28 (32+28) */
 #else
 #define UARTBASE	0x09000000	/* PL011 */
 #define UARTIRQ		1

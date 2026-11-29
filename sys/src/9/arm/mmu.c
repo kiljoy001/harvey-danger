@@ -71,18 +71,20 @@ arm32mmuinit(void)
 	for(pa = PHYSDRAM; pa < DRAMTOP; pa += MiB)
 		arm32l1[pa >> 20] = section(pa, AttrNormal);
 	arm32l1[((u32)GICD) >> 20] = section(((u32)GICD) & ~(MiB-1), AttrDevice);
-	/* The peripheral window: uart1, the timer blocks, GPIO, the
-	 * clock controller.  Everything the early drivers touch is in
-	 * 0xf5000000..0xf6000000, and an unmapped section here is a
-	 * data abort, not a bus stall. */
-	for(pa = 0xf5000000; pa < 0xf6000000; pa += MiB)
+	/*
+	 * SC8830 physical peripheral windows (__hardware-sc8830.h):
+	 *   0x20000000..0x22000000 AHB: USB, SDIO0..2, eMMC, LCDC, AHB, DSI
+	 *   0x40000000..0x40500000 AON: ADI/ANA, GPTIMER0, INT, EIC, APTIMER0,
+	 *                               SYSCNT, GPIO, PIN, PMU, AONCKG, AONAPB
+	 *   0x70000000..0x71800000 APB: UART0..4, I2C0..4, APBCKG, APBREG, INTC0..3
+	 * (0xf5...... in the vendor DTS are Linux static SCI_IOMAP VAs.)
+	 */
+	for(pa = 0x20000000; pa < 0x22000000; pa += MiB)
 		arm32l1[pa >> 20] = section(pa, AttrDevice);
-	/* The ADI controller (0x40030000), the ANA slave window
-	 * (0x40038000) and the PMU APB (0x402b0000): the clock gates and
-	 * the 32 kHz live here. */
-	for(pa = 0x40000000; pa < 0x40300000; pa += MiB)
+	for(pa = 0x40000000; pa < 0x40500000; pa += MiB)
 		arm32l1[pa >> 20] = section(pa, AttrDevice);
-	arm32l1[UARTBASE >> 20] = section(UARTBASE & ~(MiB-1), AttrDevice);
+	for(pa = 0x70000000; pa < 0x71800000; pa += MiB)
+		arm32l1[pa >> 20] = section(pa, AttrDevice);
 	/* The inherited framebuffer: normal non-cacheable, so the LCDC
 	 * sees every write and the console's copies do not stall. */
 	for(pa = FBASE & ~(MiB-1); pa < FBASE + FBH * FBSTRIDE; pa += MiB)
@@ -161,15 +163,15 @@ kernmap(u32 *l1)
 
 #ifdef BOARD_GOYAVE
 	/*
-	 * The panel console and the clock/GPIO window.  Without these a
-	 * print while a user process runs takes a data abort on the
-	 * framebuffer, and the diagnostic reads abort on the timer block.
+	 * The panel console and the SC8830 physical peripheral windows.
 	 */
 	for(i = (FBASE & ~(MiB-1)) >> 20; i < ((FBASE + FBH * FBSTRIDE + MiB-1) >> 20); i++)
 		l1[i] = arm32l1[i];
-	for(i = 0xf5000000 >> 20; i < 0xf6000000 >> 20; i++)
+	for(i = 0x20000000 >> 20; i < 0x22000000 >> 20; i++)
 		l1[i] = arm32l1[i];
-	for(i = 0x40000000 >> 20; i < 0x40300000 >> 20; i++)
+	for(i = 0x40000000 >> 20; i < 0x40500000 >> 20; i++)
+		l1[i] = arm32l1[i];
+	for(i = 0x70000000 >> 20; i < 0x71800000 >> 20; i++)
 		l1[i] = arm32l1[i];
 #endif
 }

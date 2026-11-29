@@ -111,9 +111,16 @@ arm32irq:
 	sub	lr, lr, #4
 	srsdb	sp!, #0x13		/* save LR_irq, SPSR_irq on SVC stack */
 	cpsid	if, #0x13
-	push	{r0-r3, r12, lr}
+	push	{r0-r4, r12, lr}
+	sub	sp, sp, #12
+	stmia	sp, {sp, lr}^		/* preserve user bank across preemption */
+	mov	r4, sp
+	bic	sp, sp, #7		/* guarantee 8-byte AAPCS stack alignment */
 	bl	arm32irqhandler
-	pop	{r0-r3, r12, lr}
+	mov	sp, r4
+	ldmia	sp, {sp, lr}^
+	add	sp, sp, #12
+	pop	{r0-r4, r12, lr}
 	rfeia	sp!
 
 /*

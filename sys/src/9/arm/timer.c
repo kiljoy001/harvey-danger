@@ -45,21 +45,39 @@ static u32 lastus;
 
 #ifdef BOARD_GOYAVE
 /*
- * The cycle counter is the one clock on this board that cannot be
- * stopped by a missing clock-tree or 32 kHz enable: it counts the
- * core's own cycles.  pmclast is the counter value fasttime was last
- * updated at, so fastticks() can report the part of the interval that
- * has not been folded in yet.
+ * On SC8830 / SCX30G, AON Timer 1 (0x40050020) is a continuous 32-bit
+ * 32768 Hz hardware counter and AON Timer 0 (0x40050000) delivers GIC
+ * SPI 28 (ID 60) interrupts.  Keep PMCCNTR initialized as a fallback.
  */
 static u32 pmclast;
 static u32 pmcperus;		/* cycles per microsecond, capped at 1 */
 static u64 timerdeadline;	/* fastticks() deadline, see timerset */
+static int aonhw;		/* 1 when AON 32768 Hz timer is live */
+static u32 aonlast;
+static u64 aonticks;
 #endif
+
+int
+arm32hwtimer(void)
+{
+#ifdef BOARD_GOYAVE
+	return aonhw;
+#else
+	return 1;
+#endif
+}
 
 u64
 arm32fastnow(void)
 {
 #ifdef BOARD_GOYAVE
+	if(aonhw){
+		u32 now = ~(*(volatile u32*)(0x40050020 + 0x10));
+		u32 d = now - aonlast;
+		aonlast = now;
+		aonticks += d;
+		return (aonticks * 1000000ULL) >> 15;
+	}
 	if(pmcperus != 0)
 		return fasttime + (arm32pmcread() - pmclast) / pmcperus;
 #endif
@@ -104,67 +122,59 @@ arm32gicinit(void)
 
 #ifdef BOARD_GOYAVE
 /*
- * The SC8830's always-on timer (AONTMR0) is a fixed 32768 Hz clock and
- * is the one the vendor kernel uses on this SoC ("timer1 fixed 32768
- * clk").  The AP timer blocks are not clocked at boot: writing them
- * stalls the bus.  Timer 0 of the AON block: LOAD 0x00, VALUE 0x04,
- * CTL 0x08 (bit 6 period, bit 7 enable), INT 0x0c (bit 0 enable,
- * bit 3 clear).  GIC: SPI 28, ID 60.
+ * SC8830 / SCX30G physical addresses (__hardware-sc8830.h & chip_x30g):
+ *   AonTmrBase  0x40050000  (SPRD_GPTIMER0_PHYS: T0 +0x00, T1 +0x20, 32768 Hz)
+ *   SprdInt     0x40200000  (SPRD_INT_PHYS: AON wakeup INTC, bit 2 = timers)
+ *   Syscnt      0x40230000  (SPRD_SYSCNT_PHYS: 1 kHz millisecond counter)
+ *   AonClk      0x402d0000  (SPRD_AONCKG_PHYS)
+ *   AonApb      0x402e0000  (SPRD_AONAPB_PHYS: EB0 +0x00, RTC_EB +0x10)
+ *   ApbReg      0x71300000  (SPRD_APBREG_PHYS: APB_EB +0x00)
+ *   SprdIntc0   0x71400000  (SPRD_INTC0_PHYS: bit 28 = IRQ_AONTMR0_INT)
  */
 enum {
-	AonTmrBase	= 0xf51f4000,
+	AonTmrBase	= 0x40050000,
+	AonTmr1		= 0x20,
 	AonLoad		= 0x00,
+	AonValue	= 0x04,
 	AonCtl		= 0x08,
 	AonInt		= 0x0c,
+	AonCntRd	= 0x10,
 	AonPeriod	= 1 << 6,
 	AonEnable	= 1 << 7,
+	AonNew		= 1 << 8,
 	AonIntEn	= 1 << 0,
 	AonIntClr	= 1 << 3,
-	AonHz		= 26000000,	/* ext_26m, the source we select below */
-};
+	AonIntBusy	= 1 << 4,
+	AonHz		= 32768,
 
-#define TMR(r)	(*(volatile u32*)(AonTmrBase + (r)))
+	SprdInt		= 0x40200000,
+	ApbReg		= 0x71300000,
+	SprdIntc0	= 0x71400000,
+	IntcIrqEn	= 0x08,
+	BitUart1Eb	= 1 << 14,
+	BitIntc0Eb	= 1 << 19,
 
-/*
- * The AON APB clock enables.  The vendor's sci_enable_timer_early()
- * sets these before touching the timers:
- *
- *   sci_glb_set(REG_AON_APB_APB_EB0,
- *               BIT_AON_TMR_EB | BIT_AP_SYST_EB | BIT_AP_TMR0_EB);
- *   sci_glb_set(REG_AON_APB_APB_EB1, BIT_AP_TMR2_EB | BIT_AP_TMR1_EB);
- *
- * REG_AON_APB_APB_EB0 is 0xf5250000+0x0000, EB1 +0x0004, and the GREG
- * set alias is +0x1000.  They stick on the tablet, yet no counter
- * advances, so the count source (not the bus) is what is missing.
- */
-enum {
-	AonApb		= 0xf5250000,
-	AonClk		= 0xf5242000,	/* REG_AON_CLK_BASE */
-	AonApbCfg	= 0x28,		/* REG_AON_CLK_AON_APB_CFG */
+	AonApb		= 0x402e0000,
+	AonClk		= 0x402d0000,
 	GlbSet		= 0x1000,
 	Eb0		= 0x00,
-	Eb1		= 0x04,
-	BitAonTmr	= 1 << 11,
+	RtcEb		= 0x10,
 	BitApSyst	= 1 << 10,
+	BitAonTmr	= 1 << 11,
 	BitApTmr0	= 1 << 12,
-	BitApTmr1	= 1 << 9,
-	BitApTmr2	= 1 << 10,
-};
+	BitAonIntc	= 1 << 15,
+	BitApSystRtc	= 1 << 3,
+	BitAonTmrRtc	= 1 << 4,
+	BitApTmr0Rtc	= 1 << 5,
 
-/*
- * The SYSCNT system counter (0xf5204000, which the stock DTB's timer
- * node lists first): +0x00 compare, +0x04 count in milliseconds,
- * +0x08 control, +0x0c shadow.  The vendor's get_sys_cnt() and its
- * wakeup timer use it.  Frozen on the tablet like the AON timers;
- * kept in the diagnostic because it is cheap evidence.
- */
-enum {
-	Syscnt		= 0xf5204000,
+	Syscnt		= 0x40230000,
 	Syscmp		= 0x00,
 	Syscount	= 0x04,
 	Sysctl		= 0x08,
+	Sysshadow	= 0x0c,
 };
 
+#define TMR(r)	(*(volatile u32*)(AonTmrBase + (r)))
 #define SYS(r)	(*(volatile u32*)(Syscnt + (r)))
 
 /*
@@ -299,30 +309,68 @@ pmcinit(void)
 void
 arm32timerinit(void)
 {
+	u32 t1, t2;
+
+	pmcinit();
+	anaclockinit();
+
+	/* Enable AON APB + 32 kHz RTC count clocks + INTC wakeup routing (irq.c). */
+	*(volatile u32*)(AonApb + GlbSet + Eb0) =
+		BitAonTmr | BitApSyst | BitApTmr0 | BitAonIntc;
+	*(volatile u32*)(AonApb + GlbSet + RtcEb) =
+		BitAonTmrRtc | BitApSystRtc | BitApTmr0Rtc;
+	*(volatile u32*)(ApbReg + GlbSet) = BitIntc0Eb | BitUart1Eb;
+	*(volatile u32*)(SprdIntc0 + IntcIrqEn) = 1u << 28;
+	*(volatile u32*)(SprdInt + IntcIrqEn) = 1u << 2;
+
+	/* Start AON Timer 1 (32768 Hz continuous 32-bit clocksource). */
+	TMR(AonTmr1 + AonInt) = 0;
+	TMR(AonTmr1 + AonCtl) = AonPeriod | AonNew;
+	TMR(AonTmr1 + AonLoad) = 0xffffffffu;
+	TMR(AonTmr1 + AonCtl) = AonPeriod | AonNew | AonEnable;
+
+	t1 = ~TMR(AonTmr1 + AonCntRd);
+	microdelay(2000);
+	t2 = ~TMR(AonTmr1 + AonCntRd);
+
+	if(t1 != t2){
+		aonhw = 1;
+		aonlast = t2;
+		aonticks = 0;
+		timerfreq = AonHz;
+		probeinterval = AonHz / HZ;
+		if(probeinterval < 4)
+			probeinterval = 4;
+		lastus = 1000000 / HZ;
+
+		/* Arm AON Timer 0 (GIC SPI 28 = ID 60) periodic for boot probe. */
+		while(TMR(AonInt) & AonIntBusy)
+			;
+		TMR(AonCtl) = 0;
+		TMR(AonInt) = AonIntClr;
+		TMR(AonLoad) = probeinterval;
+		TMR(AonCtl) = AonPeriod | AonEnable;
+		TMR(AonInt) = AonIntEn;
+		return;
+	}
+
+	/* Fallback to polled PMCCNTR if AON Timer 1 did not advance. */
+	aonhw = 0;
 	timerfreq = PmcHz;
 	probeinterval = PmcHz / HZ;
 	lastus = 1000000 / HZ;
-
-	pmcinit();
 	timerdeadline = fasttime + lastus;
 }
 
-/*
- * Polled clock.  There is no interrupt armed on this board (every
- * hardware counter reads back but does not count), so the clock is
- * advanced where the kernel spends time: the boot spin, the scheduler's
- * idle loop, syscall entry and the spl calibration loop.  In probe mode
- * (portclock is still off) it only maintains `ticks' and fasttime at
- * HZ; afterwards it hands the elapsed time to timerintr(), which runs
- * expired timers and re-arms through timerset().  hzclock() is run once
- * per timerintr, so sys->ticks still advances at HZ.
- */
 void
 arm32pollclock(void)
 {
 	u32 d, now;
 	u64 us;
 	Proc *up;
+
+	if(aonhw)
+		return;
 
 	now = arm32pmcread();
 	d = now - pmclast;
@@ -344,20 +392,10 @@ arm32pollclock(void)
 	if(fasttime < timerdeadline)
 		return;
 
-	/*
-	 * Run expired timers even while idle: idlehands() is called from
-	 * inside runproc(), and this poll is the only place the sleep
-	 * timers can expire, because there is no clock interrupt.
-	 * timerintr never switches processes itself, so it is safe here;
-	 * only the explicit sched() below must be skipped (sched is not
-	 * reentrant with runproc).
-	 */
 	arm32mark(StPoll);
 	arm32stage = "poll timerintr";
 	arm32mark(StPollIntr);
 	timerintr(nil, 0);
-	/* timerintr re-arms through timerset() when a timer is queued;
-	 * if the queue was empty, keep the HZ cadence ourselves. */
 	if(timerdeadline <= fasttime)
 		timerdeadline = fasttime + 1000000 / HZ;
 
@@ -380,39 +418,26 @@ arm32timerprobe(void)
 void
 arm32timerack(void)
 {
+	if(aonhw)
+		TMR(AonInt) = TMR(AonInt) | AonIntClr;
 }
 
-/*
- * One digit per clock, so a single line off the panel settles each
- * question: CLK <cgm26m><rtcclk><rtc-counts>, PMC (cycle counter),
- * AON (timer 0 counts), SYS (the millisecond counter).
- */
 void
 arm32timerdiag(void)
 {
 	u32 p1, p2, t1, t2, y1, y2;
 
-	anaclockinit();
-
 	p1 = arm32pmcread();
-	microdelay(2000);
+	t1 = ~TMR(AonTmr1 + AonCntRd);
+	y1 = SYS(Sysshadow);
+	microdelay(3000);
 	p2 = arm32pmcread();
-	printk("PMC %d\n", p1 != p2);
-
-	/* Program AON timer 0 the vendor way, then read its counter. */
-	TMR(AonInt) = AonIntClr;
-	TMR(AonCtl) = AonPeriod;
-	TMR(AonLoad) = 0x8000;
-	TMR(AonCtl) = AonPeriod | AonEnable;
-	t1 = TMR(0x10);
-	microdelay(2000);
-	t2 = TMR(0x10);
-	printk("AON %d\n", t1 != t2);
-
-	y1 = SYS(Syscount);
-	microdelay(2000);
-	y2 = SYS(Syscount);
-	printk("SYS %d\n", y1 != y2);
+	t2 = ~TMR(AonTmr1 + AonCntRd);
+	y2 = SYS(Sysshadow);
+	printk("PMC %d AON %d (%ud->%ud) SYS %d (%ud->%ud) EB %ux/%ux\n",
+		p1 != p2, t1 != t2, t1, t2, y1 != y2, y1, y2,
+		*(volatile u32*)(AonApb + Eb0),
+		*(volatile u32*)(AonApb + RtcEb));
 }
 
 u32
@@ -433,15 +458,30 @@ arm32timerirq(void)
 	timerintr(nil, 0);
 }
 
-/*
- * Record the deadline; arm32pollclock() compares fastticks() against it
- * and calls timerintr() when it arrives.  No MMIO: the poll interval is
- * whatever the callers give us.
- */
 void
 timerset(u64 when)
 {
-	timerdeadline = when;
+	u64 hz, now, delta;
+	u32 cyc;
+
+	if(!aonhw){
+		timerdeadline = when;
+		return;
+	}
+	now = fastticks(&hz);
+	delta = (when <= now) ? 1 : (when - now);
+	if(delta > 10000000ULL)
+		delta = 10000000ULL;
+	cyc = (u32)((delta * AonHz + 999999ULL) / 1000000ULL);
+	if(cyc < 4)
+		cyc = 4;
+	lastus = (u32)delta;
+	while(TMR(AonInt) & AonIntBusy)
+		;
+	TMR(AonCtl) = 0;		/* ONETIME_MODE | TIMER_DISABLE */
+	TMR(AonLoad) = cyc;
+	TMR(AonCtl) = AonEnable;
+	TMR(AonInt) = AonIntEn;
 }
 
 #else /* !BOARD_GOYAVE */

@@ -132,18 +132,20 @@ def build_port(out: Path) -> list[Path]:
     """The first slice of the shared kernel that the bring-up exercises."""
     objdir = out / "port"
     objdir.mkdir(parents=True, exist_ok=True)
-    objects = []
-    for name in port_sources():
+
+    def compile_one(name: str) -> Path:
         source = ARCH / name
         obj = objdir / (name.replace("/", "_").replace("..", "") + ".o")
         subprocess.run([CC, *CFLAGS,
                         "-I", str(ROOT / "sys/src/9/port"),
-    "-I", str(ROOT / "sys/src/9/ip"),
+                        "-I", str(ROOT / "sys/src/9/ip"),
                         "-I", str(ROOT / "sys/include"),
                         "-c", str(source), "-o", str(obj)],
                        check=True, capture_output=True)
-        objects.append(obj)
-    return objects
+        return obj
+
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+        return list(pool.map(compile_one, port_sources()))
 
 
 def build_userelf(out: Path, source: str, base: int, tag: str) -> Path:

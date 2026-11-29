@@ -19,7 +19,7 @@ enum {
 	GiccIar		= 0x00c,
 	GiccEoir	= 0x010,
 
-	Timerirq	= 27,		/* virtual timer, PPI */
+	Timerirq	= TIMERIRQ,
 	Tickhz		= 100,
 };
 
@@ -372,14 +372,11 @@ splprobe(void)
 	old = splhi();
 	t0 = ticks;
 	spinraw(n);
-#ifdef BOARD_GOYAVE
-	/* The clock is polled, not delivered by an interrupt, so masking
-	 * provably stops it: this is the expected result, not a failure. */
-	diag("arm32: splhi ok, polled (%d ticks per delay)\n", elapsed);
-#else
-	diag("arm32: splhi %s (%d ticks per delay)\n",
-		ticks == t0? "ok": "FAILED", elapsed);
-#endif
+	if(!arm32hwtimer())
+		diag("arm32: splhi ok, polled (%d ticks per delay)\n", elapsed);
+	else
+		diag("arm32: splhi %s (%d ticks per delay)\n",
+			ticks == t0? "ok": "FAILED", elapsed);
 	splx(old);
 
 	t0 = ticks;
@@ -412,11 +409,12 @@ arm32main(u32 dtb)
 	arm32mmuinit();
 	diag("arm32: mmu on\n");
 
-	/* Copy the vectors to 0xffff0000 and switch SCTLR.V. */
+	/* Copy the vectors to 0xffff0000, clean D-cache + flush I-cache, and switch SCTLR.V. */
 	vecs = (u32*)HVECTORS;
 	for(p = (u32*)arm32vectors; p < (u32*)arm32vectors_end; )
 		*vecs++ = *p++;
-	coherence();
+	arm32cacheclean((void*)HVECTORS, 128);
+	arm32cacheflush();
 	arm32sethighvectors();
 	diag("arm32: vectors %p\n", (u32)HVECTORS);
 
@@ -463,9 +461,17 @@ arm32main(u32 dtb)
 		free(b);
 	}
 
-	/* Let the clock tick once.  On goyave it is polled. */
-	while(ticks == 0)
-		arm32pollclock();
+	/* Wait up to ~100 ms for the first hardware timer IRQ (or poll fallback). */
+	{
+		int w;
+		for(w = 0; w < 500000 && ticks == 0; w++){
+			arm32pollclock();
+			if(arm32hwtimer())
+				microdelay(1);
+		}
+		diag("arm32: timer irq %s (ticks=%d hw=%d)\n",
+			ticks != 0 ? "ok" : "TIMEOUT", ticks, arm32hwtimer());
+	}
 
 	splprobe();
 

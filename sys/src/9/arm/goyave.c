@@ -21,7 +21,7 @@
 enum {
 	Fbcols	= 8,
 	Fbrows	= 16,
-	Fbtop	= 340,		/* text area starts below the stripes */
+	Fbtop	= 56,		/* 34 text rows below compact 48px RGB565 header */
 };
 
 static int fbx, fby;
@@ -139,12 +139,9 @@ fbinit(void)
 	fbfill(0, 0, FBW, FBH, 0x101010);
 	w = FBW / 6;
 	for(i = 0; i < 6; i++){
-		fbfill(i * w, 0, w - 4, 320, stripes[i].rgb);
+		fbfill(i * w, 0, w - 4, 48, stripes[i].rgb);
 		fbx = i * w + 8;
 		fby = 16;
-		fbputs(stripes[i].name);
-		fbx = i * w + 8;
-		fby = 296;
 		fbputs(stripes[i].name);
 	}
 	fbx = 8;

@@ -11,7 +11,7 @@ set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
 image=${IMAGE:-$root/build/arm32-kernel/harvey-arm32}
 port=${GDBPORT:-1235}
-serial=${SERIAL:-/tmp/opencode/arm32-serial.log}
+serial=${SERIAL:-$root/build/arm32-serial.log}
 brk=${BREAK:-sleep}
 
 if [ ! -f "$image" ]; then
@@ -32,7 +32,7 @@ fi
 
 qemu-system-arm -M virt -cpu "${CPU:-cortex-a7}" -m "${MEM:-512}" \
 	-kernel "$image" -display none -serial "file:$serial" \
-	-gdb "tcp::$port" -S >"${QEMULOG:-/tmp/opencode/arm32-qemu.log}" 2>&1 &
+	-gdb "tcp::$port" -S >"${QEMULOG:-$root/build/arm32-qemu.log}" 2>&1 &
 qpid=$!
 trap 'kill $qpid 2>/dev/null' EXIT INT TERM
 

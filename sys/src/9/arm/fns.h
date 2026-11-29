@@ -60,6 +60,7 @@ void arm32timerprobe(void);
 void arm32timerack(void);
 void arm32timerdiag(void);
 void arm32pollclock(void);
+int arm32hwtimer(void);
 u64 arm32cntvct(void);
 u32 arm32sp(void);
 u32 arm32lr(void);
