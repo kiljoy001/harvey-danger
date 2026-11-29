@@ -60,6 +60,8 @@ enum {
 	Fdtclassiommu,
 	Fdtclasspower,
 	Fdtclassrtc,
+	Fdtclassrga,
+	Fdtclasscrypto,
 };
 
 enum { Maxfdtwin = 4 };		/* MMIO windows a node may describe */

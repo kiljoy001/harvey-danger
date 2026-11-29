@@ -28,6 +28,7 @@ GPUS_BASE = 0xD000000
 NPUFS_BASE = 0xD400000
 ADRENOFS_BASE = 0xD800000
 IOMT_BASE = 0xDC00000
+RGA_BASE = 0xE000000
 HUBFS_BASE = 0x1E00000
 DRVMAN_BASE = 0x2200000
 I2CFS_BASE = 0x2600000
@@ -388,6 +389,11 @@ def build_gpufs(out: Path, libc: Path) -> tuple[bytes, int]:
 def build_adrenofs(out: Path, libc: Path) -> tuple[bytes, int]:
     return build_fs(out, libc, "adrenofs",
                     ROOT / "sys/src/cmd/adrenofs/adrenofs.c", ADRENOFS_BASE)
+
+
+def build_rgafs(out: Path, libc: Path) -> tuple[bytes, int]:
+    return build_fs(out, libc, "rgafs",
+                    ROOT / "sys/src/cmd/rgafs/rgafs.c", RGA_BASE)
 
 
 def build_npufs(out: Path, libc: Path) -> tuple[bytes, int]:
@@ -1916,6 +1922,14 @@ main(int argc, char **argv)
 			exec(gpuav[0], gpuav);
 			_exits("exec");
 		}
+		/* The 2D engine, where the board has one. */
+		pid = rfork(RFPROC|RFNOWAIT|RFFDG|RFNAMEG|RFENVG|RFREND|RFNOTEG);
+		if(pid == 0){
+			char *rgaav[] = { "/boot/rgafs", nil };
+
+			exec(rgaav[0], rgaav);
+			_exits("exec");
+		}
 	}
 	{
 		char *rcargv[] = { "/boot/rc", "-i", "-m", "/boot/rcmain", nil };
@@ -1947,6 +1961,7 @@ main(int argc, char **argv)
     uartfs, _ = build_uartfs(out, libc)
     gpiofs, _ = build_gpiofs(out, libc)
     gpufs, _ = build_gpufs(out, libc)
+    rgafs, _ = build_rgafs(out, libc)
     adrenofs, _ = build_adrenofs(out, libc)
     iommutest, _ = build_elf(out, libc, "iommutest",
                              ROOT / "sys/src/cmd/iommutest/iommutest.c",
@@ -2828,6 +2843,7 @@ main(int argc, char **argv)
     emit_array(lines, "arm64testaudioelf", testaudio)
     emit_array(lines, "arm64uartfself", uartfs)
     emit_array(lines, "arm64gpufself", gpufs)
+    emit_array(lines, "arm64rgafself", rgafs)
     emit_array(lines, "arm64adrenofself", adrenofs)
     emit_array(lines, "arm64iommutestelf", iommutest)
     emit_array(lines, "arm64npufself", npufs)
@@ -2906,6 +2922,7 @@ main(int argc, char **argv)
         "test-audio": testaudio,
         "uartfs": uartfs,
         "gpufs": gpufs,
+        "rgafs": rgafs,
         "adrenofs": adrenofs,
         "iommutest": iommutest,
         "npufs": npufs,

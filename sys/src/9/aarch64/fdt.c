@@ -218,6 +218,9 @@ static const Fdtclass classtab[] = {
 	{ "rockchip,rk3568-vpu", Fdtclassvpu },
 	{ "rockchip,rk3568-vdec", Fdtclassvpu },
 	{ "rockchip,rk3568-vepu", Fdtclassvpu },
+	{ "rockchip,rk3568-rga", Fdtclassrga },
+	{ "rockchip,rk3288-rga", Fdtclassrga },
+	{ "rockchip,rk3568-crypto", Fdtclasscrypto },
 	{ "rockchip,rk3568-iommu", Fdtclassiommu },
 	{ "rockchip,iommu-v2", Fdtclassiommu },
 	{ "rockchip,iommu", Fdtclassiommu },
@@ -341,7 +344,7 @@ fdtclassname(u32 clas)
 		"none", "uart", "i2c", "spi", "gpio", "pwm", "gmac", "mmc",
 		"usb", "pcie", "saradc", "tsadc", "wdt", "rng", "i2s", "cru", "grf",
 		"npu", "gpu", "vop", "hdmi", "dsi", "edp", "sfc", "vpu",
-		"iommu", "power", "rtc",
+		"iommu", "power", "rtc", "rga", "crypto",
 	};
 
 	if(clas >= sizeof(name)/sizeof(name[0]))

@@ -720,6 +720,7 @@ arm64kernelstart(Fdtinfo *info)
 		    sizeof(arm64testaudioelf));
 	addbootfile("uartfs", (u8 *)arm64uartfself, sizeof(arm64uartfself));
 	addbootfile("gpufs", (u8 *)arm64gpufself, sizeof(arm64gpufself));
+	addbootfile("rgafs", (u8 *)arm64rgafself, sizeof(arm64rgafself));
 	addbootfile("emmclog", (u8 *)arm64emmclogelf, sizeof(arm64emmclogelf));
 	addbootfile("adrenofs", (u8 *)arm64adrenofself, sizeof(arm64adrenofself));
 	addbootfile("iommutest", (u8 *)arm64iommutestelf,

@@ -253,6 +253,30 @@ true when written: check the code and `git log` before relying on them.
   Harvey sees `/mnt/lkl/mnt/p2` (only `lost+found`).  Nothing here
   writes to the card; that needs a deliberate step.
 
+### Orange Pi 3B (RK3566) RGA2: `rgafs`, branch `dtb-pdma`
+
+- The 2D engine at `rga@fdeb0000` was invisible to `#P` until
+  `rockchip,rk3568-rga` was added to `classtab` (`fdt.c`); it needs no
+  `iommus` and programs physical addresses from `drvdma` chunks.
+- `rgafs` claims the device, claims the CRU shared, opens
+  CLKGATE_CON(23) bits 4-6 (aclk/hclk/sclk_rga) and releases
+  SOFTRST_CON(18) bits 4-6 (SRST_A_RGA/H_RGA/RGA_CORE = 292-294, the DT's
+  own reset ids), then soft-resets the block and reads the version at
+  0x028.  Verified on the board: version 3.2.63318, which is the vendor
+  `rga2` (not `rga3`) register set.
+- A job is a 128-byte command buffer in DMA memory (`CMD_BASE` gets its
+  physical address); MODE_CTRL is word 0, then source, destination, alpha
+  and MMU words, mirrored at 0x100.  Start is `SYS_CTRL = master mode`,
+  `INT |= 1<<8|1<<9|1<<10`, `CMD_CTRL = 1`; completion is INT bit 2.
+  Solid fill is render mode 2, bitblt is 0.
+- Format 0x2 ("RGB_888") stores bytes B,G,R in memory; the driver records
+  the order it sees in `status`.  `iommutest`-style evidence:
+  `echo test > /mnt/rga/ctl` prints `fill ok, bgr order` and `blit ok`,
+  a 640x480 fill takes ~3 us.  `/boot/rgafs -t` does the same but cannot
+  run while the boot service holds the claim.
+- Register source: `~/Repo/9rock/linux-rockchip/drivers/video/rockchip/rga2`
+  (`rga2_reg_info.c`, `rga2.h`).
+
 ### Orange Pi 3B (RK3566) Mali-G52: `gpufs`, branch `dtb-pdma`
 
 - `gpufs` is the native Mali driver (power, MMU, job descriptors, shader
