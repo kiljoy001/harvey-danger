@@ -55,6 +55,46 @@ job, writes `src`, writes `run` to `ctl`, then reads `out`, `val` and
 `err` -- the same interface the browser will use when the engine runs on
 a CPU server.
 
+## Page channel
+
+The page talks to the browser over one duplex pipe, not a file server.
+The wire format is IL-shaped: an 18-byte big-endian header with a
+checksum, total length, type, spec, two reserved ports, sequence and
+ack, followed by the payload.  The type byte **is** the message letter
+(`c` create, `t` text, `a` attribute, `n` append, `P` present, `q`
+query, `Q` reply, `E` event, `K` ack, `S` sync, ...), so there is no
+second opcode.
+
+```
+sum  len  type spec  src  dst  id       ack
+2    2    1    1     2    2    4        4     header
+```
+
+The pipe is reliable, so IL's retransmission is not used.  Sequence
+and ack detect a truncated frame; credit (bytes consumed) is the flow
+control that keeps a producer from overrunning a slow layout pass.
+`K` is sent when there is no reverse traffic to piggyback the ack on.
+
+`sys/src/cmd/browser/dom.h` and `dom.c` are the C side; `dom.js` is the
+prototype prelude for vp98.  A page opens the bound channel once:
+
+```js
+h = fs.open("/dom", "r+");
+```
+
+`dompeer.c` is the browser-side conformance test.  Build it with
+`mk -f dompeer.mk` (or `6c dom.c; 6c dompeer.c; 6l -o dompeer dom.6
+dompeer.6`), then run `domtest.rc` on 9front.  It posts a pipe,
+`vp98 -B dompeer:dom` binds it into the page world, and the job sends a
+sync and a DOM batch; the peer verifies length, checksum, sequence,
+payloads, ack and credit, then sends a sync, a reply and an event back.
+
+```sh
+rc domtest.rc /path/to/vp98
+```
+
+Both sides print `result PASS`.
+
 ## Build and test
 
 ```sh
