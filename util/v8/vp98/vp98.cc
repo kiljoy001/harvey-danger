@@ -47,6 +47,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <signal.h>
 #include <string>
 #include <thread>
 #include <vector>
@@ -854,8 +855,43 @@ fsAppend(const v8::FunctionCallbackInfo<v8::Value> &info)
  * readbytes and write use one descriptor for the life of the handle,
  * the same way libdraw keeps the devdraw data file open.
  */
+enum {
+	kPumpMax	= 1<<20,	/* bytes queued by a pump */
+	kPumpBuf	= 8192,
+};
+
+struct IoHandle;
+
+/*
+ * A pumped handle has one reader thread blocked in read(2).  The thread
+ * only moves bytes into the queue; it never touches V8.  The worker
+ * drains the queue from a timer or a task, so a page can wait for an
+ * event without stopping its timers.  The pipe's kernel queue is the
+ * first stage of backpressure; kPumpMax is the second.
+ */
 struct IoHandle {
-	int fd;
+	int fd = -1;
+	std::mutex mu;
+	std::condition_variable cv;	/* data or eof */
+	std::condition_variable space;	/* queue room */
+	std::vector<unsigned char> q;
+	size_t qoff = 0;
+	bool eof = false;
+	bool pumping = false;
+	bool pump_ready = false;
+	int pump_pid = 0;
+	volatile sig_atomic_t stop = 0;
+	std::thread pump;
+};
+
+static thread_local IoHandle *g_pump;
+
+extern "C" int notify(void (*)(void*, char*));
+extern "C" int noted(int);
+
+enum {
+	IoNCont	= 0,
+	IoNDflt	= 1,
 };
 
 static IoHandle*
@@ -876,6 +912,128 @@ ioHandle(const v8::FunctionCallbackInfo<v8::Value> &info)
 		return nullptr;
 	}
 	return h;
+}
+
+/*
+ * Stop a blocked pump read.  Plan 9 has no poll, so the reader is
+ * interrupted with a note and noted(NCONT), which makes the pending
+ * read return "interrupted" instead of restarting it.  #p is the
+ * process device; /proc is only a fallback for namespaces that lack it.
+ */
+static void
+ioPostnote(int pid)
+{
+	char path[64], note[] = "pumpdie";
+	int f;
+
+	snprintf(path, sizeof path, "#p/%d/note", pid);
+	f = p9_open(path, 1);
+	if(f < 0){
+		snprintf(path, sizeof path, "/proc/%d/note", pid);
+		f = p9_open(path, 1);
+	}
+	if(f >= 0){
+		p9_write(f, note, (long)(sizeof note - 1));
+		p9_close(f);
+	}
+}
+
+static void
+ioPumpNote(void*, char *msg)
+{
+	if(g_pump != nullptr && strncmp(msg, "pumpdie", 7) == 0){
+		g_pump->stop = 1;
+		noted(IoNCont);
+	}
+	noted(IoNDflt);
+}
+
+static void
+ioPump(IoHandle *h)
+{
+	char buf[kPumpBuf];
+	ssize_t n;
+
+	g_pump = h;
+	notify(ioPumpNote);
+	{
+		std::lock_guard<std::mutex> lk(h->mu);
+		h->pump_pid = getpid();
+		h->pump_ready = true;
+	}
+	h->cv.notify_all();
+
+	for(;;){
+		{
+			std::unique_lock<std::mutex> lk(h->mu);
+			while(!h->stop && h->q.size() - h->qoff >= kPumpMax)
+				h->space.wait(lk);
+			if(h->stop)
+				break;
+		}
+		n = read(h->fd, buf, sizeof buf);
+		if(n <= 0){
+			if(n < 0 && errno == EINTR && !h->stop)
+				continue;
+			std::lock_guard<std::mutex> lk(h->mu);
+			h->eof = true;
+			h->cv.notify_all();
+			break;
+		}
+		{
+			std::lock_guard<std::mutex> lk(h->mu);
+			h->q.insert(h->q.end(), buf, buf + n);
+		}
+		h->cv.notify_all();
+	}
+	{
+		std::lock_guard<std::mutex> lk(h->mu);
+		h->eof = true;
+	}
+	h->cv.notify_all();
+}
+
+static void
+ioPumpStart(const v8::FunctionCallbackInfo<v8::Value> &info)
+{
+	IoHandle *h = ioHandle(info);
+
+	if(h == nullptr)
+		return;
+	{
+		std::lock_guard<std::mutex> lk(h->mu);
+		if(h->pumping)
+			return;
+		h->pumping = true;
+		h->pump_ready = false;
+		h->stop = 0;
+		h->eof = false;
+	}
+	h->pump = std::thread(ioPump, h);
+	std::unique_lock<std::mutex> lk(h->mu);
+	h->cv.wait(lk, [&]{ return h->pump_ready || h->eof; });
+}
+
+static void
+ioPumpStop(IoHandle *h)
+{
+	int pid = 0;
+
+	{
+		std::unique_lock<std::mutex> lk(h->mu);
+		if(!h->pumping)
+			return;
+		h->stop = 1;
+		h->space.notify_all();
+		h->cv.notify_all();
+		pid = h->pump_pid;
+	}
+	if(pid > 0)
+		ioPostnote(pid);
+	if(h->pump.joinable())
+		h->pump.join();
+	std::lock_guard<std::mutex> lk(h->mu);
+	h->pumping = false;
 }
 
 static bool
@@ -939,14 +1097,17 @@ ioReadCommon(const v8::FunctionCallbackInfo<v8::Value> &info, bool bytes)
 {
 	v8::Isolate *iso = info.GetIsolate();
 	IoHandle *h = ioHandle(info);
-	int n = 4096;
+	int n = 4096, timeout = -1;
 	char *buf;
 	ssize_t r;
+	bool pumped;
 
 	if(h == nullptr)
 		return;
 	if(info.Length() >= 1 && info[0]->IsNumber())
 		n = (int)info[0].As<v8::Number>()->Value();
+	if(info.Length() >= 2 && info[1]->IsNumber())
+		timeout = (int)info[1].As<v8::Number>()->Value();
 	if(n <= 0 || n > 16 * 1024 * 1024){
 		throwErr(iso, "io: bad read size");
 		return;
@@ -956,12 +1117,46 @@ ioReadCommon(const v8::FunctionCallbackInfo<v8::Value> &info, bool bytes)
 		throwErr(iso, "io: out of memory");
 		return;
 	}
-	r = read(h->fd, buf, (size_t)n);
-	if(r < 0){
-		int e = errno;
-		free(buf);
-		throwErr(iso, "io: read: " + std::string(strerror(e)));
-		return;
+	{
+		std::lock_guard<std::mutex> lk(h->mu);
+		pumped = h->pumping;
+	}
+	if(pumped){
+		std::unique_lock<std::mutex> lk(h->mu);
+		auto data = [&]{ return h->q.size() > h->qoff || h->eof; };
+		if(timeout != 0){
+			if(timeout < 0)
+				h->cv.wait(lk, data);
+			else
+				h->cv.wait_for(lk,
+				    std::chrono::milliseconds(timeout), data);
+		}
+		size_t avail = h->q.size() - h->qoff;
+		size_t take = (size_t)n < avail ? (size_t)n : avail;
+		if(take > 0){
+			memcpy(buf, h->q.data() + h->qoff, take);
+			h->qoff += take;
+			if(h->qoff == h->q.size()){
+				h->q.clear();
+				h->qoff = 0;
+			}else if(h->qoff >= 65536 &&
+			    h->qoff * 2 >= h->q.size()){
+				h->q.erase(h->q.begin(),
+				    h->q.begin() + h->qoff);
+				h->qoff = 0;
+			}
+			h->space.notify_all();
+		}
+		r = (ssize_t)take;
+	}else{
+		r = read(h->fd, buf, (size_t)n);
+		if(r < 0){
+			int e = errno;
+			free(buf);
+			throwErr(iso, "io: read: " +
+			    std::string(strerror(e)));
+			return;
+		}
 	}
 	if(bytes){
 		v8::Local<v8::ArrayBuffer> ab = v8::ArrayBuffer::New(iso,
@@ -1000,6 +1195,7 @@ ioClose(const v8::FunctionCallbackInfo<v8::Value> &info)
 	    v8::kEmbedderDataTypeTagDefault);
 	if(h == nullptr)
 		return;
+	ioPumpStop(h);
 	if(h->fd >= 0)
 		close(h->fd);
 	h->fd = -1;
@@ -1052,6 +1248,7 @@ fsOpen(const v8::FunctionCallbackInfo<v8::Value> &info)
 	tmpl->Set(iso, "readbytes",
 	    v8::FunctionTemplate::New(iso, ioReadBytes));
 	tmpl->Set(iso, "write", v8::FunctionTemplate::New(iso, ioWrite));
+	tmpl->Set(iso, "pump", v8::FunctionTemplate::New(iso, ioPumpStart));
 	tmpl->Set(iso, "close", v8::FunctionTemplate::New(iso, ioClose));
 	obj = tmpl->NewInstance(iso->GetCurrentContext()).ToLocalChecked();
 	obj->SetAlignedPointerInInternalField(0, h,

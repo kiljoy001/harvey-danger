@@ -1,0 +1,49 @@
+#!/bin/rc
+# Blocking read vs pumped read on the page channel.
+#
+# Stage dom.js, domblock.js and the compiled dompeer in /tmp, then:
+#
+#   rc domblock.rc [/path/to/vp98]
+#
+# The peer delays the first reply by 400 ms.  The page registers an
+# interval timer, then does a blocking read: vp98 cannot run timers
+# while the script is in the read, so ticks must be zero and the read
+# must take about 400 ms.  The page then starts h.pump(), polls with a
+# zero timeout from the timer, and must see the second event on a
+# later tick.
+
+vp98=/tmp/v7
+if(! ~ $#* 0)
+	vp98=$1
+
+kill dompeer v6 v7 >/dev/null >[2=1]
+sleep 1
+rm /srv/dompeer /srv/vp98d >/dev/null >[2=1]
+mkdir -p /tmp/wb
+cp /tmp/dom.js /tmp/wb/dom.js
+cp /tmp/domblock.js /tmp/wb/domblock.js
+/tmp/dompeer block > /tmp/domblockpeer.log &
+sleep 1
+$vp98 -s vp98d -r /tmp/wb -B dompeer:dom >[2]/tmp/vp98d.log &
+sleep 1
+mnt=/tmp/nvp98d
+unmount $mnt >/dev/null >[2=1]
+if(! test -d $mnt)
+	mkdir $mnt
+mount -n /srv/vp98d $mnt
+id=`{cat $mnt/clone}
+echo ns > $mnt/$id/ctl
+echo app > $mnt/$id/ctl
+cat > $mnt/$id/src <<'JS'
+eval(fs.read("/dom.js"));
+eval(fs.read("/domblock.js"));
+JS
+echo run > $mnt/$id/ctl
+sleep 3
+echo '--- job ---'
+cat $mnt/$id/out
+cat $mnt/$id/err
+echo '--- peer ---'
+cat /tmp/domblockpeer.log
+unmount $mnt >[2]/dev/null
+echo DONE

@@ -89,6 +89,15 @@ dompeer.6`), then run `domtest.rc` on 9front.  It posts a pipe,
 sync and a DOM batch; the peer verifies length, checksum, sequence,
 payloads, ack and credit, then sends a sync, a reply and an event back.
 
+A page that waits for events must not block the engine.  `h.pump()`
+starts one reader thread for the handle; it queues bytes and never
+calls V8.  `d.poll()` drains the queue with a zero timeout, so timers
+keep running while the channel is idle.  `domblock.js` and
+`domblock.rc` test the difference: a blocking read shows `ticks=0` and
+about 420 ms elapsed, while a pumped poll shows the 20 ms timer at
+tick 21 when the delayed event arrives, then closes the pump from a
+blocked read (`close ok`).
+
 ```sh
 rc domtest.rc /path/to/vp98
 ```

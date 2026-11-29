@@ -22,6 +22,7 @@ static int nbuf;
 static int pos;
 static ulong lastid;
 static int failed;
+static int block;
 
 static void
 fail(char *fmt, ...)
@@ -201,12 +202,13 @@ readbatch(void)
 }
 
 void
-main(void)
+main(int argc, char **argv)
 {
 	uchar *m, *p, out[4096];
 	int len, n, fds[2], post, o, q, e;
 	ulong credit;
 
+	block = argc > 1 && strcmp(argv[1], "block") == 0;
 	if(pipe(fds) < 0)
 		sysfatal("pipe: %r");
 	fd = fds[0];
@@ -238,6 +240,11 @@ main(void)
 	readbatch();
 	if(failed)
 		goto done;
+
+	/* Blocking mode delays the first reply so the page side can show
+	 * that a blocking read stops its timers. */
+	if(block)
+		sleep(400);
 
 	o = mkmsg(out, DomSync, 10, 1, lastid, DomFlow);
 	p = out+DomHdr;
@@ -280,6 +287,24 @@ main(void)
 	}
 	print("ok    sent sync, reply, event (split frame)\n");
 
+	if(block){
+		sleep(400);
+		e = mkmsg(out, DomEvent, 15, 4, lastid, 0);
+		p = out+DomHdr;
+		Domput4(p, 3);
+		Domput2(p+4, 2);
+		Domput4(p+6, 8);
+		Domput2(p+10, 30);
+		Domput2(p+12, 40);
+		p[14] = 1;
+		domseal(out, e);
+		if(write(fd, out, e) != e){
+			fail("write second event: %r");
+			goto done;
+		}
+		print("ok    sent second event\n");
+	}
+
 	m = nextmsg(&len);
 	if(m == nil || Domtype(m) != DomAck){
 		fail("missing ack");
@@ -287,8 +312,8 @@ main(void)
 	}
 	if(!checkhdr(m, len))
 		goto done;
-	if(Domack(m) != 3){
-		fail("ack %lud, want 3", Domack(m));
+	if(Domack(m) != (ulong)(block ? 4 : 3)){
+		fail("ack %lud, want %d", Domack(m), block ? 4 : 3);
 		goto done;
 	}
 	if(len != DomHdr+4){
@@ -300,6 +325,11 @@ main(void)
 		fail("zero credit");
 	else
 		print("ok    ack %lud credit %lud\n", Domack(m), credit);
+
+	/* Keep the pipe open while the page closes its pumped handle, so
+	 * the reader is stopped from a blocked read rather than EOF. */
+	if(block)
+		sleep(500);
 
 done:
 	if(failed){

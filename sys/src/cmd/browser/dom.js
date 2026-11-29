@@ -147,57 +147,75 @@ var Dom = (function(){
         return this.msg('K', u32(this.credit));
     };
 
-    Dom.prototype.read = function(){
-        var r, b, n, m, id, out, i, nb;
+    Dom.prototype.pump = function(){
+        this.h.pump();
+    };
+
+    Dom.prototype._split = function(){
+        var out = [], b, n, m, id, hex, k;
 
         for(;;){
-            r = new Uint8Array(this.h.readbytes(4096));
-            if(!r.length)
-                throw new Error("dom: channel closed");
-            if(r.length){
-                nb = new Uint8Array(this.pending.length + r.length);
-                nb.set(this.pending, 0);
-                nb.set(r, this.pending.length);
-                this.pending = nb;
+            b = this.pending;
+            if(b.length < HDR)
+                break;
+            n = get16(b, 2);
+            if(n < HDR || n > 65535){
+                hex = "";
+                for(k = 0; k < b.length && k < 40; k++)
+                    hex += (b[k] < 16 ? "0" : "") + b[k].toString(16);
+                throw new Error("dom: bad frame length " + n +
+                    " len=" + b.length + " hex=" + hex);
             }
-            out = [];
-            for(;;){
-                b = this.pending;
-                if(b.length < HDR)
-                    break;
-                n = get16(b, 2);
-                if(n < HDR || n > 65535){
-                    var hex = "", k;
-                    for(k = 0; k < b.length && k < 40; k++)
-                        hex += (b[k] < 16 ? "0" : "") + b[k].toString(16);
-                    throw new Error("dom: bad frame length " + n +
-                        " len=" + b.length + " hex=" + hex);
-                }
-                if(b.length < n)
-                    break;
-                m = b.slice(0, n);
-                this.pending = b.slice(n);
-                if(!check(m))
-                    throw new Error("dom: bad checksum or length");
-                id = get32(m, 10);
-                if(id !== this.rack + 1)
-                    throw new Error("dom: sequence " + id +
-                        " want " + (this.rack + 1));
-                this.rack = id;
-                this.ack = id;
-                this.credit += n;
-                out.push({
-                    type: String.fromCharCode(m[4]),
-                    spec: m[5],
-                    id: id,
-                    ack: get32(m, 14),
-                    payload: m.slice(HDR),
-                    len: n
-                });
-            }
+            if(b.length < n)
+                break;
+            m = b.slice(0, n);
+            this.pending = b.slice(n);
+            if(!check(m))
+                throw new Error("dom: bad checksum or length");
+            id = get32(m, 10);
+            if(id !== this.rack + 1)
+                throw new Error("dom: sequence " + id +
+                    " want " + (this.rack + 1));
+            this.rack = id;
+            this.ack = id;
+            this.credit += n;
+            out.push({
+                type: String.fromCharCode(m[4]),
+                spec: m[5],
+                id: id,
+                ack: get32(m, 14),
+                payload: m.slice(HDR),
+                len: n
+            });
+        }
+        return out;
+    };
+
+    Dom.prototype.read = function(timeout){
+        var t = (timeout === undefined) ? -1 : timeout;
+        var out, r, nb;
+
+        for(;;){
+            out = this._split();
             if(out.length)
                 return out;
+            r = new Uint8Array(this.h.readbytes(4096, t < 0 ? -1 : t));
+            if(!r.length){
+                if(t < 0)
+                    throw new Error("dom: channel closed");
+                return out;
+            }
+            nb = new Uint8Array(this.pending.length + r.length);
+            nb.set(this.pending, 0);
+            nb.set(r, this.pending.length);
+            this.pending = nb;
+            if(t === 0)
+                return this._split();
         }
+    };
+
+    Dom.prototype.poll = function(){
+        return this.read(0);
     };
 
     Dom.u8 = u8;
