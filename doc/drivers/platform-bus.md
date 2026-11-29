@@ -219,6 +219,13 @@ disabled and released when the last claim file closes.
 Clocks and power stay the driver's: it claims the CRU and the PMU like any
 other device, turns its block on, and only then writes `enable`.  #P never
 touches an IOMMU register until then, so a claim on a cold block is safe.
+
+**The claim fails closed.**  Until the unit is enabled, #P refuses the
+device's `regs` and `wait` files and refuses to `segattach` its window, so
+a driver cannot program a device it has not isolated.  A device whose
+IOMMU another domain already drives (VOP2's) cannot be isolated for a new
+claimant, so claiming it needs `unisolated` in the claim write:
+`"<name> unisolated"` (which combines with `shared`).
 A unit another domain already drives -- VOP2 owns the display's in the
 kernel -- is left alone and the device is simply not isolated; the file
 says `(no domain)`.

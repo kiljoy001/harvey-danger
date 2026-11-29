@@ -143,10 +143,12 @@ struct Pnpdom {
 	Rkiommu	*io;
 	Rkdomain *dom;
 	int	refs;		/* claim files holding it */
+	int	unisolated;	/* the claim asked to run without it */
 	u32	nmapped;	/* chunks mapped through it */
 };
 static Pnpdom pnpdom[Maxfdtdev];
 static QLock pnpdomlk;	/* mapping faults in page tables: may sleep */
+static char iommufail[160];	/* why the last fail-closed claim refused */
 
 /* The IOMMU behind a device, by the phandle its node names. */
 static Rkiommu*
@@ -167,39 +169,69 @@ pnpiommuof(u32 dev)
  * Called when a claim is taken.  The domain is created outside pnplock:
  * allocating its page tables cannot happen under a spinlock.
  */
-static void
-pnpdomtake(u32 dev)
+static int
+pnpdomtake(u32 dev, int unisolated)
 {
 	Rkiommu *io;
 	Rkdomain *d;
+	int r;
 
 	if(dev >= npnpdev || pnpdev[dev].iommu == 0)
-		return;
+		return 0;
 	qlock(&pnpdomlk);
 	if(pnpdom[dev].refs > 0){
 		pnpdom[dev].refs++;
 		qunlock(&pnpdomlk);
-		return;
+		return 0;
 	}
 	qunlock(&pnpdomlk);
 
+	/*
+	 * Fail closed: a device behind an IOMMU is only handed over when the
+	 * claim can have a domain of its own.  The unit is not enabled here --
+	 * that touches a block whose clocks may be off -- but until the driver
+	 * enables it (after turning its clocks on) #P refuses the window, regs
+	 * and wait, so the device cannot be programmed unisolated.  A device
+	 * whose unit another domain already drives (VOP2's) has no way to be
+	 * isolated for this claimant, so that needs "unisolated" in the claim.
+	 */
+	r = -1;
 	io = pnpiommuof(dev);
 	d = nil;
-	if(io != nil && io->dom == nil){
+	if(io == nil)
+		snprint(iommufail, sizeof iommufail,
+			"%s: names an iommu #P does not have", pnpdev[dev].name);
+	else if(io->dom != nil)
+		snprint(iommufail, sizeof iommufail,
+			"%s: %s is driven by another domain", pnpdev[dev].name,
+			io->name);
+	else{
 		d = rkiommudomain();
-		if(d == nil || rkiommuattach(io, d) < 0){
-			if(d != nil)
-				rkiommudomainfree(d);
-			io = nil;
+		if(d == nil)
+			snprint(iommufail, sizeof iommufail,
+				"%s: no memory for a domain", pnpdev[dev].name);
+		else if(rkiommuattach(io, d) < 0){
+			rkiommudomainfree(d);
+			d = nil;
+			snprint(iommufail, sizeof iommufail,
+				"%s: cannot attach to %s", pnpdev[dev].name,
+				io->name);
+		}else
+			r = 0;
+	}
+	if(r < 0 && !unisolated){
+		if(io != nil && d != nil){
+			rkiommudetach(io);
 			d = nil;
 		}
-	}else
-		io = nil;		/* another domain drives this unit */
+		return -1;
+	}
 
 	qlock(&pnpdomlk);
 	if(pnpdom[dev].refs == 0){
 		pnpdom[dev].io = io;
 		pnpdom[dev].dom = d;
+		pnpdom[dev].unisolated = (r < 0);
 	}else{
 		/* a claim raced us: keep the domain already there */
 		qunlock(&pnpdomlk);
@@ -209,10 +241,36 @@ pnpdomtake(u32 dev)
 	}
 	pnpdom[dev].refs++;
 	qunlock(&pnpdomlk);
+
 	if(pnpdom[dev].dom != nil)
-		print("#P: %s behind %s, domain 0x%llux\n",
+		print("#P: %s behind %s, domain 0x%llux (enable it to use the device)\n",
 		      pnpdev[dev].name, pnpdom[dev].io->name,
 		      pnpdom[dev].dom->dtpa);
+	else
+		print("#P: %s claimed UNISOLATED: %s\n",
+		      pnpdev[dev].name, iommufail);
+	return 0;
+}
+
+/*
+ * Whether the claim on dev may program the device: no IOMMU, or the unit is
+ * enforcing, or the claim said "unisolated".  This is what keeps a driver
+ * from using a device before its domain is in place.
+ */
+static int
+pnpdomready(int dev)
+{
+	Rkiommu *io;
+	int ok;
+
+	if(dev < 0 || dev >= (int)npnpdev || pnpdev[dev].iommu == 0)
+		return 1;
+	qlock(&pnpdomlk);
+	io = pnpdom[dev].io;
+	ok = pnpdom[dev].refs == 0 || pnpdom[dev].unisolated ||
+	     (pnpdom[dev].dom != nil && io != nil && io->enabled);
+	qunlock(&pnpdomlk);
+	return ok;
 }
 
 /* Called when the last claim file on a device closes. */
@@ -519,7 +577,7 @@ pnpsegattach(Physseg *ps)
 
 	for(i = 0; i < npnpdev; i++)
 		if(strcmp(pnpdev[i].name, ps->name) == 0)
-			return pnpholds(i) ? 0 : -1;
+			return pnpholds(i) && pnpdomready(i) ? 0 : -1;
 	return -1;
 }
 static u64 consolebase;
@@ -1461,6 +1519,8 @@ pnpopen(Chan *c, int omode)
 	if(t == Qregs){
 		if(DEV(c) < 0 || DEV(c) >= (int)npnpdev || !pnpholds(DEV(c)))
 			error("device not claimed");
+		if(!pnpdomready(DEV(c)))
+			error("iommu not enabled");
 	}
 	if(t == Qwait || t == Qwait2 || t == Qirqline || t == Qirqedge){
 		int dev;
@@ -1478,6 +1538,8 @@ pnpopen(Chan *c, int omode)
 				error(Ebadarg);
 			if(!pnpholds(dev))
 				error("device not claimed");
+			if(!pnpdomready(dev))
+				error("iommu not enabled");
 			irq = (t == Qwait2) ? pnpdev[dev].irq2 : pnpdev[dev].irq;
 			if(t == Qwait && (pnpdev[dev].irqflags & 3) != 0)
 				arm64irqedge(irq);
@@ -1747,7 +1809,7 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 	if(TYPE(c) == Qgfclaim){
 		char name[48], *f[3];
 		Pnpgroup *g;
-		int nf, shared, gi;
+		int nf, shared, unisolated, gi, j;
 		u32 m;
 
 		gi = DEV(c);
@@ -1760,9 +1822,16 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 		memmove(name, a, n);
 		name[n] = 0;
 		nf = tokenize(name, f, nelem(f));
-		shared = nf == 2 && strcmp(f[1], "shared") == 0;
-		if(nf < 1 || nf > 2 || (nf == 2 && !shared) ||
-		   strlen(f[0]) >= sizeof g->owner)
+		shared = unisolated = 0;
+		for(j = 1; j < nf; j++){
+			if(strcmp(f[j], "shared") == 0)
+				shared = 1;
+			else if(strcmp(f[j], "unisolated") == 0)
+				unisolated = 1;
+			else
+				error(Ebadarg);
+		}
+		if(nf < 1 || strlen(f[0]) >= sizeof g->owner)
 			error(Ebadarg);
 		g = &pnpgroup[gi];
 		lock(&pnplock);
@@ -1793,8 +1862,24 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 		}
 		g->holders++;
 		unlock(&pnplock);
-		for(m = 0; m < g->nmemb; m++)
-			pnpdomtake(g->memb[m]);
+		for(m = 0; m < g->nmemb; m++){
+			if(pnpdomtake(g->memb[m], unisolated) < 0){
+				u32 k;
+
+				for(k = 0; k < m; k++)
+					pnpdomdrop(g->memb[k]);
+				lock(&pnplock);
+				for(k = 0; k < g->nmemb; k++)
+					if(pnpclaim[g->memb[k]].holders > 0 &&
+					   --pnpclaim[g->memb[k]].holders == 0)
+						memset(&pnpclaim[g->memb[k]], 0,
+						       sizeof(Pnpclaim));
+				if(g->holders > 0 && --g->holders == 0)
+					memset(g->owner, 0, sizeof g->owner);
+				unlock(&pnplock);
+				error(iommufail);
+			}
+		}
 		c->aux = mallocz(sizeof(int), 1);
 		if(c->aux == nil){
 			lock(&pnplock);
@@ -1813,7 +1898,7 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 	}
 	if(TYPE(c) == Qclaim){
 		char name[48], *f[3];
-		int nf, dev, shared;
+		int nf, dev, shared, unisolated, i;
 		Pnpclaim *cl;
 
 		dev = DEV(c);
@@ -1826,9 +1911,16 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 		memmove(name, a, n);
 		name[n] = 0;
 		nf = tokenize(name, f, nelem(f));
-		shared = nf == 2 && strcmp(f[1], "shared") == 0;
-		if(nf < 1 || nf > 2 || (nf == 2 && !shared) ||
-		   strlen(f[0]) >= sizeof cl->owner)
+		shared = unisolated = 0;
+		for(i = 1; i < nf; i++){
+			if(strcmp(f[i], "shared") == 0)
+				shared = 1;
+			else if(strcmp(f[i], "unisolated") == 0)
+				unisolated = 1;
+			else
+				error(Ebadarg);
+		}
+		if(nf < 1 || strlen(f[0]) >= sizeof cl->owner)
 			error(Ebadarg);
 		cl = &pnpclaim[dev];
 		lock(&pnplock);
@@ -1849,7 +1941,13 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 		}
 		cl->holders++;
 		unlock(&pnplock);
-		pnpdomtake(dev);
+		if(pnpdomtake(dev, unisolated) < 0){
+			lock(&pnplock);
+			if(cl->holders > 0 && --cl->holders == 0)
+				memset(cl, 0, sizeof *cl);
+			unlock(&pnplock);
+			error(iommufail);
+		}
 		c->aux = mallocz(sizeof(int), 1);	/* marks the file a holder */
 		if(c->aux == nil){
 			lock(&pnplock);
@@ -1870,6 +1968,8 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 		dev = DEV(c);
 		if(dev < 0 || dev >= (int)npnpdev)
 			error(Ebadarg);
+		if(!pnpholds(dev))
+			error("device not claimed");
 		if(n >= (int)sizeof cmd)
 			error(Ebadarg);
 		memmove(cmd, a, n);
@@ -2229,6 +2329,9 @@ pnpread(Chan *c, void *a, i32 n, i64 off)
 		qlock(&pnpdomlk);
 		if(pnpdev[dev].iommu == 0)
 			snprint(buf, sizeof buf, "none\n");
+		else if(pnpdom[dev].unisolated)
+			snprint(buf, sizeof buf, "iommu 0x%ux (unisolated)\n",
+				pnpdev[dev].iommu);
 		else if(pnpdom[dev].dom == nil)
 			snprint(buf, sizeof buf, "iommu 0x%ux (no domain)\n",
 				pnpdev[dev].iommu);

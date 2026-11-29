@@ -99,6 +99,21 @@ main(int argc, char **argv)
 	if(!dom)
 		fail("domain", buf);
 
+	/*
+	 * Fail closed: until the unit is enabled the claim cannot program the
+	 * device, so #P must refuse the window and the regs file.
+	 */
+	{
+		char rpath[128];
+
+		snprint(rpath, sizeof rpath, "#P/%s/regs", node);
+		if((fd = open(rpath, OREAD)) >= 0){
+			close(fd);
+			print("HARVEY-ARM64 IOMMU GATE already enabled\n");
+		}else
+			print("HARVEY-ARM64 IOMMU GATE refused as expected: %r\n");
+	}
+
 	/* A chunk is mapped into the claim's domain as soon as it exists. */
 	if((clone = open("#P/dma/clone", ORDWR)) < 0)
 		fail("dma", smprint("#P/dma/clone: %r"));

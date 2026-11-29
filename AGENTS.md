@@ -160,6 +160,11 @@ true when written: check the code and `git log` before relying on them.
     address), unmapped when freed, and the domain is released with the
     claim.  `#P/<node>/iommu` reads the state and takes `enable`/`disable`;
     clocks stay the driver's, so #P never touches the unit before then.
+    The claim fails closed: until the unit is enabled, `regs`, `wait` and
+    the window's `segattach` are refused ("iommu not enabled"), so a driver
+    cannot program a device it has not isolated.  A device whose unit
+    another domain already drives (VOP2's) needs `unisolated` in the claim
+    write (`"<name> unisolated"`, combinable with `shared`).
     Only VOP/VDEC/VENC on the RK3568 have one; SDHCI/GMAC/USB do not.
   - `harvey,group = "<name>"` turns separate nodes into one item:
     `#P/group/<name>/{members,claim,owner}`, claimed all at once or not
