@@ -803,8 +803,17 @@ fsWriteCommon(const v8::FunctionCallbackInfo<v8::Value> &info, bool append)
 		throwErr(iso, "fs: data must be a string, ArrayBuffer or view");
 		return;
 	}
-	flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC);
-	fd = open(path.c_str(), flags, 0600);
+	/*
+	 * Open the existing file first.  A bound pipe or service is not
+	 * creatable, and O_CREAT on it fails with EEXIST on 9front; only
+	 * fall back to create when the name really is missing.
+	 */
+	flags = O_WRONLY | (append ? O_APPEND : O_TRUNC);
+	fd = open(path.c_str(), flags);
+	if(fd < 0 && errno != ENOENT)
+		fd = open(path.c_str(), O_WRONLY);
+	if(fd < 0 && errno == ENOENT)
+		fd = open(path.c_str(), flags | O_CREAT, 0600);
 	if(fd < 0){
 		throwErr(iso, "fs: " + path + ": " + strerror(errno));
 		return;
@@ -2987,7 +2996,8 @@ usage()
 {
 	fprintf(stderr,
 	    "usage: vp98 [-a] [-s srvname] [-t timeoutms] [-r root] "
-	    "[-u user] [-j workers] [-M srvname:path]...\n");
+	    "[-u user] [-j workers] [-M srvname:path]... "
+	    "[-B srvname:path]...\n");
 	exit(1);
 }
 
@@ -2995,6 +3005,46 @@ struct ServiceMount {
 	std::string srv;
 	std::string path;
 };
+
+/*
+ * Bind a posted pipe (or other file) into the world.  This is the
+ * mini-devdraw channel: one bidirectional pipe carries instructions to
+ * the browser and events back, with the pipe queue as backpressure.
+ * The binding keeps its own descriptor so the pipe does not hang up
+ * between the page's per-call opens.
+ */
+static bool
+bindServices(const std::vector<ServiceMount> &svcs)
+{
+	size_t i, n;
+	int fd;
+
+	for(const auto &m : svcs){
+		std::string target = g_baseRoot + "/" + m.path;
+		n = target.size();
+		for(i = 1; i < n; i++)
+			if(target[i] == '/')
+				mkdir(target.substr(0, i).c_str(), 0700);
+		p9_create(target.c_str(), 1, 0666);
+		fd = p9_open(("/srv/" + m.srv).c_str(), 2);
+		if(fd < 0){
+			fprintf(stderr, "vp98: open /srv/%s: %s\n",
+			    m.srv.c_str(), p9errstr().c_str());
+			return false;
+		}
+		if(p9_bind(("/srv/" + m.srv).c_str(), target.c_str(),
+		    MREPL) < 0){
+			fprintf(stderr, "vp98: bind /srv/%s at %s: %s\n",
+			    m.srv.c_str(), target.c_str(), p9errstr().c_str());
+			p9_close(fd);
+			return false;
+		}
+		/* fd is deliberately kept: it holds the pipe open */
+		fprintf(stderr, "vp98: bound /srv/%s at /%s\n", m.srv.c_str(),
+		    m.path.c_str());
+	}
+	return true;
+}
 
 /*
  * Mount a posted /srv service into the world before the workers start.
@@ -3048,6 +3098,7 @@ main(int argc, char **argv)
 	int servefd;
 	int nworkers = 0;
 	std::vector<ServiceMount> services;
+	std::vector<ServiceMount> binds;
 
 	for(int i = 1; i < argc; i++){
 		std::string a = argv[i];
@@ -3069,6 +3120,14 @@ main(int argc, char **argv)
 				usage();
 			services.push_back(
 			    {spec.substr(0, c), spec.substr(c + 1)});
+		}else if(a == "-B" && i + 1 < argc){
+			std::string spec = argv[++i];
+			size_t c = spec.find(':');
+			if(c == std::string::npos || c == 0 ||
+			   c + 1 == spec.size())
+				usage();
+			binds.push_back(
+			    {spec.substr(0, c), spec.substr(c + 1)});
 		}else if(a == "-a")
 			g_authRequired = true;
 		else
@@ -3087,6 +3146,8 @@ main(int argc, char **argv)
 		return 1;
 	}
 	if(!mountServices(services))
+		return 1;
+	if(!bindServices(binds))
 		return 1;
 
 	if(nworkers <= 0){

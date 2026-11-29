@@ -85,10 +85,11 @@ own workers.
 
 ### Service mounts
 
-`-M srvname:path` mounts a posted `/srv` service into the world before the
-workers start.  The workers chroot to `-r`, so the service appears at
-`/<path>` inside every job's namespace.  A browser posts its DOM, draw or
-network servers and starts vp98 with the mounts a page needs:
+`-M srvname:path` mounts a posted `/srv` service into the world, and
+`-B srvname:path` binds a posted pipe or file (the mini-devdraw channel),
+before the workers start.  The workers chroot to `-r`, so the service
+appears at `/<path>` inside every job's namespace.  A browser posts its
+DOM, draw or network servers and starts vp98 with the mounts a page needs:
 
 ```sh
 vp98 -s page123 -r /tmp/page123 -M dom:/dom -M draw:/dev/draw
