@@ -399,6 +399,8 @@ struct Job {
 	std::string root;		/* workspace directory */
 	int timeout = 5000;
 	bool ns = false;		/* fs paths resolve in the worker namespace */
+	bool app = false;		/* long-lived context on the app worker */
+	bool resetctx = false;		/* drop the app context before the next run */
 	bool removed = false;
 	bool outTruncated = false;
 	time_t mtime = 0;
@@ -425,6 +427,16 @@ struct RunReq {
 static std::deque<RunReq> g_queue;
 static std::mutex g_qmu;
 static std::condition_variable g_qcv;
+
+/*
+ * App jobs run on one dedicated isolate and keep their context across
+ * runs, so globals and functions survive.  The map is only touched by
+ * the app worker; reset asks it to drop the context on the next run.
+ */
+static std::deque<RunReq> g_appq;
+static std::mutex g_appqmu;
+static std::condition_variable g_appqcv;
+static std::map<uint32_t, v8::Global<v8::Context>> g_appctx;
 static std::mutex g_tagmu;
 static std::set<uint16_t> g_pending;
 static std::set<uint16_t> g_flushed;
@@ -1601,7 +1613,20 @@ runScript(Job &j, const std::string &src, int timeout)
 	{
 		v8::Isolate::Scope is(iso);
 		v8::HandleScope hs(iso);
-		v8::Local<v8::Context> ctx = makeContext(iso);
+		v8::Local<v8::Context> ctx;
+		if(j.app){
+			if(j.resetctx){
+				g_appctx.erase(j.id);
+				j.resetctx = false;
+			}
+			auto it = g_appctx.find(j.id);
+			if(it == g_appctx.end()){
+				ctx = makeContext(iso);
+				g_appctx.emplace(j.id, v8::Global<v8::Context>(iso, ctx));
+			}else
+				ctx = it->second.Get(iso);
+		}else
+			ctx = makeContext(iso);
 		v8::Context::Scope cs(ctx);
 		v8::TryCatch tryc(iso);
 		bool ok = true;
@@ -1708,44 +1733,58 @@ runOn(const RunReq &req)
 }
 
 /*
+ * Make the per-worker directories and id files once, before any worker
+ * thread starts.  Concurrent mkdir() of the shared <base>/work raced and
+ * the loser's errno was not always EEXIST on 9front.
+ */
+static bool
+workerSetup(int n)
+{
+	char dir[1024], path[1024], id[32];
+	int fd, i, m;
+
+	snprintf(path, sizeof path, "%s/work", g_baseRoot.c_str());
+	if(mkdir(path, 0700) < 0 && errno != EEXIST){
+		fprintf(stderr, "vp98: mkdir %s: %s\n", path, strerror(errno));
+		return false;
+	}
+	for(i = 0; i <= n; i++){
+		snprintf(dir, sizeof dir, "%s/w%d", g_baseRoot.c_str(), i);
+		if(mkdir(dir, 0700) < 0 && errno != EEXIST){
+			fprintf(stderr, "vp98: mkdir %s: %s\n", dir,
+			    strerror(errno));
+			return false;
+		}
+		snprintf(path, sizeof path, "%s/id", dir);
+		fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+		if(fd >= 0){
+			m = snprintf(id, sizeof id, "%d\n", i);
+			write(fd, id, m);
+			close(fd);
+		}
+	}
+	return true;
+}
+
+/*
  * Give this worker a private namespace rooted at <base>/w<idx>.  Called
  * before the isolate, so the platform threads it creates inherit it.
  */
 static bool
 workerNamespace(int idx)
 {
-	char dir[1024], path[1024], id[32];
-	int fd, n;
+	char path[1024];
 
-	snprintf(dir, sizeof dir, "%s/w%d", g_baseRoot.c_str(), idx);
-	if(mkdir(dir, 0700) < 0 && errno != EEXIST){
-		fprintf(stderr, "vp98: worker %d: mkdir %s: %s\n", idx, dir,
-		    strerror(errno));
-		return false;
-	}
-	snprintf(path, sizeof path, "%s/work", g_baseRoot.c_str());
-	if(mkdir(path, 0700) < 0 && errno != EEXIST){
-		fprintf(stderr, "vp98: worker %d: mkdir %s: %s\n", idx, path,
-		    strerror(errno));
-		return false;
-	}
-	snprintf(path, sizeof path, "%s/id", dir);
-	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-	if(fd >= 0){
-		n = snprintf(id, sizeof id, "%d\n", idx);
-		write(fd, id, n);
-		close(fd);
-	}
-	if(p9_rfork(RFNAMEG) < 0){
-		fprintf(stderr, "vp98: worker %d: rfork: %s\n", idx,
-		    strerror(errno));
-		return false;
-	}
 	/*
 	 * The worker's world is the -r directory.  Non-ns jobs resolve their
 	 * workspace below it; ns jobs see it as /.  The worker's own
 	 * directory is mounted at /work so its mounts are distinguishable.
 	 */
+	if(p9_rfork(RFNAMEG) < 0){
+		fprintf(stderr, "vp98: worker %d: rfork: %s\n", idx,
+		    strerror(errno));
+		return false;
+	}
 	if(p9_bind(g_baseRoot.c_str(), "/", MREPL | MCREATE) < 0){
 		fprintf(stderr, "vp98: worker %d: bind %s: %s\n", idx,
 		    g_baseRoot.c_str(), strerror(errno));
@@ -1796,15 +1835,57 @@ workerMain(int idx)
 	}
 }
 
+static void
+appWorkerMain(int idx)
+{
+	if(!workerNamespace(idx)){
+		std::lock_guard<std::mutex> lk(g_readymu);
+		g_failed++;
+		g_readycv.notify_all();
+		return;
+	}
+	g_allocator = v8::ArrayBuffer::Allocator::NewDefaultAllocator();
+	v8::Isolate::CreateParams params;
+	params.array_buffer_allocator = g_allocator;
+	g_iso = v8::Isolate::New(params);
+	g_ts = new TimerState;
+	{
+		std::lock_guard<std::mutex> lk(g_readymu);
+		if(g_iso == nullptr)
+			g_failed++;
+		else
+			g_ready++;
+	}
+	g_readycv.notify_all();
+	if(g_iso == nullptr)
+		return;
+	for(;;){
+		RunReq req;
+		{
+			std::unique_lock<std::mutex> lk(g_appqmu);
+			g_appqcv.wait(lk, []{ return !g_appq.empty(); });
+			req = g_appq.front();
+			g_appq.pop_front();
+		}
+		runOn(req);
+	}
+}
+
 static bool
 startWorkers(int n)
 {
+	if(!workerSetup(n))
+		return false;
 	for(int i = 0; i < n; i++){
 		std::thread t(workerMain, i);
 		t.detach();
 	}
+	{
+		std::thread t(appWorkerMain, n);
+		t.detach();
+	}
 	std::unique_lock<std::mutex> lk(g_readymu);
-	g_readycv.wait(lk, [&]{ return g_ready + g_failed >= n; });
+	g_readycv.wait(lk, [&]{ return g_ready + g_failed >= n + 1; });
 	return g_failed == 0;
 }
 
@@ -1829,6 +1910,12 @@ ncpu()
 static void
 enqueueRun(Job *j, uint16_t tag, uint32_t count, bool sync)
 {
+	if(j->app){
+		std::lock_guard<std::mutex> lk(g_appqmu);
+		g_appq.push_back(RunReq{j, tag, count, sync});
+		g_appqcv.notify_one();
+		return;
+	}
 	{
 		std::lock_guard<std::mutex> lk(g_qmu);
 		g_queue.push_back(RunReq{j, tag, count, sync});
@@ -2343,6 +2430,13 @@ doWrite(In &in, Out &out, uint16_t tag)
 				return Rerror;
 			}
 			j->ns = cmd == "ns";
+		}else if(cmd == "app"){
+			std::lock_guard<std::mutex> lk(j->mu);
+			if(j->busy){
+				out.str("job is already queued or running");
+				return Rerror;
+			}
+			j->app = true;
 		}else if(cmd == "reset"){
 			std::lock_guard<std::mutex> lk(j->mu);
 			if(j->busy){
@@ -2355,6 +2449,8 @@ doWrite(In &in, Out &out, uint16_t tag)
 			j->val.clear();
 			j->status = "idle";
 			j->outTruncated = false;
+			if(j->app)
+				j->resetctx = true;
 			j->mtime = time(nullptr);
 		}else if(cmd == "remove"){
 			{

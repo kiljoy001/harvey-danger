@@ -15,7 +15,7 @@ confined workspace API, and a bundler for multi-file programs.  The engine can b
 ```
 /clone                 read: "<id>\n" (allocates a job)
 /<id>/ctl              write: "run" | "start" | "reset" | "remove" | "timeout <ms>" |
-                              "ns" | "workspace"
+                              "ns" | "workspace" | "app"
 /<id>/src              read/write the script
 /<id>/out              read the print() output of the last run
 /<id>/err              read the exception or timeout text
@@ -42,6 +42,11 @@ its timers are done (or the job timeout expires).  The server does not block
 while it runs, so other requests -- including other jobs -- are served at the
 same time.  Each run gets a fresh context, so globals do not leak between
 jobs.
+
+`echo app > ctl` puts the job on the dedicated app isolate: the context is
+created on the first run and kept for later runs, so globals and functions
+survive between evals.  `reset` drops it.  This is the engine the Duktape
+bridge will sit on; ordinary jobs keep the fresh-context rule.
 
 `start` is the asynchronous form: it queues the job and returns at once, and
 `status` goes `queued` -> `running` -> `ok`/`error`.  A reader can watch `out`
