@@ -50,6 +50,9 @@ def main() -> None:
     tree = stage / "tree" / "js"
     shutil.rmtree(stage / "tree", ignore_errors=True)
     tree.mkdir(parents=True, exist_ok=True)
+    cs = ROOT / "build" / "arm64-browser" / "cs"
+    if cs.exists():
+        shutil.copy2(cs, tree / "cs")
     if "apexfree" in modes:
         af = ROOT / "build" / "arm64-browser" / "apexfree"
         if not af.exists():
