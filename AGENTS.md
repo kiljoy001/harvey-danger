@@ -331,6 +331,23 @@ true when written: check the code and `git log` before relying on them.
   any rect on the scanout.  Verified on the board: fill 100 100 200 200
   red -> `clear tiles 13 x 13 PASS`, `peek 768400` = `0xff0000ff` inside
   and `0xff0d0d0d` outside.  Colour is RGBA bytes (`0xff0000ff` = red).
+- The quad (geometry with a per-vertex colour) is plumbed but not correct
+  yet.  `gpucc -q fill.frag.spv fill.vert.spv` emits the fill shaders and
+  the quad descriptors (attribute buffer stride 32 / size 192, two
+  attributes at offsets 0 and 16, varying buffer 96, `index_count = 6`);
+  `contrib/gpucc/mkpack.py --fill` turns them into
+  `sys/src/cmd/gpufs/shaderpack_fill.h`; `gpufs` mode 9 (`echo quad ... >
+  /srv/gpu/ctl`) submits the chain.  Both jobs do run (`draw tiler PASS`),
+  but two things are wrong on the board:
+  * the colour arrives with the channels shifted -- asking for
+    `0xff0000ff` (red) renders yellow `0xffff00ff`, so the varying packing
+    between the stages is off (the fragment disassembles to a single
+    fp16 read, `F16_TO_F32 t1, r1.h1`, not a vec4);
+  * a full-screen quad (1920x1080) makes the fragment job time out
+    (`js 0x8`) and `gpurecover` resets the GPU, so the tile range for a
+    big quad needs the same treatment the tiled clear already has.
+  The tiled `fill` path (`gpuclr`) is unaffected and still passes after
+  such a timeout.  Next: the fp16 varying layout, then the geometry.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The

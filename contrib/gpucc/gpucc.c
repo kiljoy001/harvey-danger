@@ -19,6 +19,13 @@
 static bool spv_has_texture;
 
 /*
+ * Quad mode (-q): a drawable four-vertex quad instead of the full-screen
+ * triangle.  Two interleaved attributes -- position at 0, colour at 16 --
+ * so one buffer carries both, six indices for two triangles.
+ */
+static bool quadmode;
+
+/*
  * On Bifrost (arch <= 7) the RENDERER_STATE descriptor *is* the shader
  * program descriptor: the blob pointer, register allocation, preload and
  * the message pair all live in it, and the job slot picks the stage.  So a
@@ -544,7 +551,7 @@ emit_jobs(uint64_t fbd, uint64_t tilerctx, uint64_t heap,
       prim.draw_mode = MALI_DRAW_MODE_TRIANGLES;
       prim.first_provoking_vertex = false;
       prim.job_task_split = 6;
-      prim.index_count = 3;
+      prim.index_count = quadmode ? 6 : 3;
    }
 
    pan_section_pack(&ivj, INDEXED_VERTEX_JOB, PRIMITIVE_SIZE, ps) {
@@ -630,12 +637,14 @@ emit_layout(uint64_t attrptr, uint64_t varyptr)
    struct mali_viewport_packed vp;
    FILE *f;
 
+   struct mali_attribute_packed attr2;
+
    memset(&abuf, 0, sizeof abuf);
    pan_pack(&abuf, ATTRIBUTE_BUFFER, cfg) {
       cfg.type = MALI_ATTRIBUTE_TYPE_1D;
       cfg.pointer = attrptr;
-      cfg.stride = 16;
-      cfg.size = 48;
+      cfg.stride = quadmode ? 32 : 16;
+      cfg.size = quadmode ? 192 : 48;
    }
    memset(&attr, 0, sizeof attr);
    pan_pack(&attr, ATTRIBUTE, cfg) {
@@ -644,12 +653,19 @@ emit_layout(uint64_t attrptr, uint64_t varyptr)
       cfg.offset_enable = false;
       cfg.buffer_index = 0;
    }
+   memset(&attr2, 0, sizeof attr2);
+   pan_pack(&attr2, ATTRIBUTE, cfg) {
+      cfg.format = MALI_PACK_FMT(RGBA32F, RGBA, L);
+      cfg.offset = 16;			/* the colour of the same vertex */
+      cfg.offset_enable = false;
+      cfg.buffer_index = 0;
+   }
    memset(&vbuf, 0, sizeof vbuf);
    pan_pack(&vbuf, ATTRIBUTE_BUFFER, cfg) {
       cfg.type = MALI_ATTRIBUTE_TYPE_1D;
       cfg.pointer = varyptr;
       cfg.stride = 16;
-      cfg.size = 48;
+      cfg.size = quadmode ? 96 : 48;
    }
    memset(&vary, 0, sizeof vary);
    pan_pack(&vary, ATTRIBUTE, cfg) {
@@ -676,7 +692,12 @@ emit_layout(uint64_t attrptr, uint64_t varyptr)
    }
 
    if((f = fopen("layout_abuf.bin", "wb")) != NULL){ fwrite(&abuf, 1, sizeof abuf, f); fclose(f); }
-   if((f = fopen("layout_attr.bin", "wb")) != NULL){ fwrite(&attr, 1, sizeof attr, f); fclose(f); }
+   if((f = fopen("layout_attr.bin", "wb")) != NULL){
+      fwrite(&attr, 1, sizeof attr, f);
+      if(quadmode)
+         fwrite(&attr2, 1, sizeof attr2, f);
+      fclose(f);
+   }
    if((f = fopen("layout_vbuf.bin", "wb")) != NULL){ fwrite(&vbuf, 1, sizeof vbuf, f); fclose(f); }
    if((f = fopen("layout_vary.bin", "wb")) != NULL){ fwrite(&vary, 1, sizeof vary, f); fclose(f); }
    if((f = fopen("layout_tls.bin", "wb")) != NULL){ fwrite(&tls, 1, sizeof tls, f); fclose(f); }
@@ -735,6 +756,11 @@ spv_shader(const char *path, mesa_shader_stage stage)
    /* SPIR-V leaves variable-based I/O; Bifrost wants load/store intrinsics. */
    NIR_PASS(_, nir, nir_lower_indirect_derefs_to_if_else_trees,
             nir_var_shader_in | nir_var_shader_out, UINT32_MAX);
+   /* There is no API to number the varyings, so hand each one its own
+    * driver location: without this every varying (and gl_Position) lands on
+    * handle 0 and pan_varying_collect_formats asserts. */
+   nir_assign_io_var_locations(nir, nir_var_shader_in);
+   nir_assign_io_var_locations(nir, nir_var_shader_out);
    NIR_PASS(_, nir, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
             cc_type_size, nir_lower_io_use_interpolated_input_intrinsics);
    if(stage == MESA_SHADER_FRAGMENT)
@@ -768,8 +794,11 @@ spv_shader(const char *path, mesa_shader_stage stage)
 
    /* spirv_to_nir does not fill inputs_read, which is what the compiler
     * uses for attribute_count. */
-   if(stage == MESA_SHADER_VERTEX)
+   if(stage == MESA_SHADER_VERTEX){
       nir->info.inputs_read |= 1ull << VERT_ATTRIB_GENERIC0;
+      if(quadmode)
+         nir->info.inputs_read |= 1ull << VERT_ATTRIB_GENERIC1;
+   }
 
    if(getenv("GPUCC_DUMP_NIR"))
       nir_print_shader(nir, stderr);
@@ -781,6 +810,11 @@ main(int argc, char **argv)
 {
    glsl_type_singleton_init_or_ref();
 
+   if(argc > 1 && strcmp(argv[1], "-q") == 0){
+      quadmode = true;
+      argc--;
+      argv++;
+   }
    if(argc == 3 && strcmp(argv[1], "dumpfb") == 0){
       dump_fb(argv[2]);
       glsl_type_singleton_decref();
@@ -788,13 +822,32 @@ main(int argc, char **argv)
    }
    if(argc == 3){
       nir_shader *fsn = spv_shader(argv[1], MESA_SHADER_FRAGMENT);
-      dump("blitfrag", fsn, NULL);
+      dump(quadmode ? "fillfrag" : "blitfrag", fsn, NULL);
 
       nir_shader *vsn = spv_shader(argv[2], MESA_SHADER_VERTEX);
       struct pan_varying_layout vl = {0};
       pan_varying_collect_formats(&vl, vsn, 0x74021000ull, true, false);
       pan_build_varying_layout_compact(&vl, vsn, 0x74021000ull);
-      dump("blitvert", vsn, &vl);
+      dump(quadmode ? "fillvert" : "blitvert", vsn, &vl);
+      if(quadmode){
+         /* The same layout and job blobs, with the quad's counts. */
+         emit_layout(0xa008000, 0xa019000);
+         emit_framebuffer(0xa004000, 0xa0094c0, 0xa000000);
+         emit_blend();
+         emit_test_data();
+         /* The job headers carry the index count, so they change too. */
+         {
+            struct mali_draw_packed fd, vd;
+            memset(&fd, 0, sizeof fd);
+            memset(&vd, 0, sizeof vd);
+            pack_draw(&fd, 0xa009240, 0, 0, 0, 0, 0xa009120, 0xa009100,
+                      0xa009220, 0, 0, 0xa009200, 0xa019000);
+            pack_draw(&vd, 0xa002000, 0xa009140, 0xa009160, 0xa0092a0,
+                      0xa002040, 0, 0xa009100, 0xa0091c0, 0xa0091d0, 0,
+                      0xa009180, 0);
+            emit_jobs(0xa009001, 0xa0094c0, 0xa009480, &fd, &vd);
+         }
+      }
       glsl_type_singleton_decref();
       return 0;
    }

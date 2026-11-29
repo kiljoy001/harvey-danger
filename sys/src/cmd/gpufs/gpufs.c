@@ -18,6 +18,7 @@
 #include <9p.h>
 #include "drv.h"
 #include "shaderpack.h"
+#include "shaderpack_fill.h"
 
 enum {
 	PmuBase		= 0xfdd90000,
@@ -330,6 +331,13 @@ model(u32 id)
 	}
 	return "bifrost";
 }
+
+/*
+ * The quad draw: a rectangle with a per-vertex colour, so a fill can carry a
+ * gradient.  Set by the ctl file and run by gpudraw mode 9.
+ */
+static int quadx, quady, quadw = 64, quadh = 64;
+static u32 quadc0 = 0xff0000ff, quadc1 = 0xff0000ff;
 
 static char *
 statustext(Gpu *g, char *buf, int nbuf)
@@ -1058,6 +1066,50 @@ submitat(Gpu *g, int slot, u64 head, u32 cfg, u32 *rawp, u32 *statp)
  * polygon list is what the driver hands over.
  */
 
+/* Six vertices: two triangles of (position, colour), 32 bytes each.  Screen
+ * coordinates go to clip space here; the shader's baked viewport transform
+ * maps them back. */
+static void
+quadverts(void *p)
+{
+	float *v, nx0, nx1, ny0, ny1, r0, g0, b0, a0, r1, g1, b1, a1;
+	int i;
+
+	v = p;
+	nx0 = 2.0f*quadx/1920.0f - 1.0f;
+	ny0 = 2.0f*quady/1080.0f - 1.0f;
+	nx1 = 2.0f*(quadx + quadw)/1920.0f - 1.0f;
+	ny1 = 2.0f*(quady + quadh)/1080.0f - 1.0f;
+	r0 = (quadc0 & 0xff) / 255.0f;
+	g0 = (quadc0 >> 8 & 0xff) / 255.0f;
+	b0 = (quadc0 >> 16 & 0xff) / 255.0f;
+	a0 = (quadc0 >> 24 & 0xff) / 255.0f;
+	r1 = (quadc1 & 0xff) / 255.0f;
+	g1 = (quadc1 >> 8 & 0xff) / 255.0f;
+	b1 = (quadc1 >> 16 & 0xff) / 255.0f;
+	a1 = (quadc1 >> 24 & 0xff) / 255.0f;
+	{
+		float xyz[12] = {
+			nx0, ny0, 0, 1, nx1, ny0, 0, 1, nx0, ny1, 0, 1,
+			nx1, ny0, 0, 1, nx1, ny1, 0, 1, nx0, ny1, 0, 1,
+		};
+		for(i = 0; i < 6; i++){
+			float *q = v + i*8;
+
+			q[0] = xyz[i*4+0];
+			q[1] = xyz[i*4+1];
+			q[2] = xyz[i*4+2];
+			q[3] = xyz[i*4+3];
+			/* the gradient runs down the quad */
+			if(i == 0 || i == 1 || i == 3){
+				q[4] = r0; q[5] = g0; q[6] = b0; q[7] = a0;
+			}else{
+				q[4] = r1; q[5] = g1; q[6] = b1; q[7] = a1;
+			}
+		}
+	}
+}
+
 static void
 gpudraw(Gpu *g, int mode)
 {
@@ -1118,7 +1170,12 @@ gpudraw(Gpu *g, int mode)
 	memmove(pool + 0x94c0, shader_job_tc, sizeof shader_job_tc);
 	memmove(pool + 0x9580, shader_job_frag, sizeof shader_job_frag);
 
-	if(mode == 8){
+	if(mode == 9){
+		memmove(pool + 0x3100, shader_fillfrag_bin,
+		        sizeof shader_fillfrag_bin);
+		memmove(pool + 0x9240, shader_fillfrag_rsd,
+		        sizeof shader_fillfrag_rsd);
+	} else if(mode == 8){
 		memmove(pool + 0x3100, shader_blitfrag_bin,
 		        sizeof shader_blitfrag_bin);
 		memmove(pool + 0x9240, shader_blitfrag_rsd,
@@ -1131,7 +1188,12 @@ gpudraw(Gpu *g, int mode)
 	}
 	*(u32 *)(pool + 0x9240) = 0xa003100;
 
-	if(mode == 7 || mode == 8){
+	if(mode == 9){
+		memmove(pool + 0x3000, shader_fillvert_bin,
+		        sizeof shader_fillvert_bin);
+		memmove(pool + 0x2000, shader_fillvert_rsd,
+		        sizeof shader_fillvert_rsd);
+	} else if(mode == 7 || mode == 8){
 		memmove(pool + 0x3000, shader_vert1920_bin,
 		        sizeof shader_vert1920_bin);
 		memmove(pool + 0x2000, shader_vert1920_rsd,
@@ -1143,6 +1205,15 @@ gpudraw(Gpu *g, int mode)
 		        sizeof shader_vert_rsd);
 	}
 	*(u32 *)(pool + 0x2000) = 0xa003000;
+
+	if(mode == 9){
+		/* Two attributes in one buffer, six vertices of varyings. */
+		memmove(pool + 0x9140, shader_qabuf, sizeof shader_qabuf);
+		memmove(pool + 0x9160, shader_qattr, sizeof shader_qattr);
+		memmove(pool + 0x92a0, shader_qvbuf, sizeof shader_qvbuf);
+		memmove(pool + 0x9300, shader_qjob_ivj, sizeof shader_qjob_ivj);
+		quadverts(pool + 0x8000);
+	}
 	print("gpufs: draw mode %d\n", mode);
 
 	d = (u32 *)(pool + 0x9000);
@@ -1198,13 +1269,20 @@ gpudraw(Gpu *g, int mode)
 		d[0xA0/4] = (u32)FbVa;
 		d[0xA4/4] = 0;
 		d[0xA8/4] = (u32)fi.stride;
-		if(mode == 7 || mode == 8){
+		if(mode == 7 || mode == 8 || mode == 9){
 			u32 wh = 1919 | (1079 << 16);
 			d[8] = wh;			/* FBD width/height */
 			d[10] = wh;			/* bound max */
 			d[0x4CC/4] = wh;		/* tiler context fb size */
 			d[0x5A0/4 + 1] = 119 | (67 << 16);	/* tile max */
 			d[0x13C/4] = wh;		/* viewport scissor max */
+			if(mode == 9){
+				/* The quad is the scissor, so the
+				 * full-screen triangle covers only it. */
+				d[0x138/4] = (u32)quadx | ((u32)quady << 16);
+				d[0x13C/4] = (u32)(quadx + quadw - 1) |
+				             ((u32)(quady + quadh - 1) << 16);
+			}
 		}
 		print("gpufs: draw target scanout %#llux stride %ud %s\n",
 		      FbVa, fi.stride,
@@ -2210,6 +2288,34 @@ fswrite(Req *r, void *aux)
 		print("gpufs: ctl fill %d,%d %ud x %ud %#ux\n", fx, fy, fw, fh, color);
 		if(g->powered || pmuon(g) == 0){
 			gpuclr(g, color, fw, fh, 0, 0, 0, fx, fy);
+			r->ofcall.count = r->ifcall.count;
+			respond(r, nil);
+		}else
+			respond(r, g->why);
+		qunlock(&g->lk);
+		return;
+	}
+	if(strncmp(cmd, "quad", 4) == 0){
+		char *q;
+
+		quadx = quady = 0;
+		quadw = quadh = 64;
+		quadc0 = quadc1 = 0xff0000ff;
+		if(cmd[4] == ' '){
+			quadx = strtoul(cmd + 5, &q, 0);
+			quady = strtoul(q, &q, 0);
+			quadw = strtoul(q, &q, 0);
+			quadh = strtoul(q, &q, 0);
+			quadc0 = strtoul(q, &q, 0);
+			if(*q != 0)
+				quadc1 = strtoul(q, &q, 0);
+			else
+				quadc1 = quadc0;
+		}
+		print("gpufs: ctl quad %d,%d %ud x %ud %#ux -> %#ux\n",
+		      quadx, quady, quadw, quadh, quadc0, quadc1);
+		if(g->powered || pmuon(g) == 0){
+			gpudraw(g, 9);
 			r->ofcall.count = r->ifcall.count;
 			respond(r, nil);
 		}else
