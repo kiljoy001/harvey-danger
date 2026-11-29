@@ -154,6 +154,13 @@ true when written: check the code and `git log` before relying on them.
     the region a claim maps and then each window, and `fdtdevmap()`
     makes that region one physseg, so a single `segattach` covers them
     all; `reg`/`size`/`regs` remain window 0;
+  - a device whose node names an IOMMU (`iommus = <&vop_mmu>`) gets a
+    domain for as long as its claim lives; chunks the claimant allocates
+    are identity-mapped in it (IOVA == PA, so drivers program the same
+    address), unmapped when freed, and the domain is released with the
+    claim.  `#P/<node>/iommu` reads the state and takes `enable`/`disable`;
+    clocks stay the driver's, so #P never touches the unit before then.
+    Only VOP/VDEC/VENC on the RK3568 have one; SDHCI/GMAC/USB do not.
   - `harvey,group = "<name>"` turns separate nodes into one item:
     `#P/group/<name>/{members,claim,owner}`, claimed all at once or not
     at all, with member and ancestor conflicts refused.

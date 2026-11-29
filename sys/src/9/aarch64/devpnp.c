@@ -7,6 +7,7 @@
 #include "../port/error.h"
 #include "fdt.h"
 #include "mmu.h"
+#include "rkiommu.h"
 
 enum {
 	Qtopdir,
@@ -24,6 +25,7 @@ enum {
 	Qwindows,
 	Qclaim,
 	Qowner,
+	Qiommu,
 	Qirq2,
 	Qwait2,
 	Qregs,
@@ -100,6 +102,7 @@ struct Pnpclaim {
 static Lock pnplock;
 static Pnpclaim pnpclaim[Maxfdtdev];
 
+
 /*
  * A group is several devices the tree marks with the same
  * "harvey,group" property: one grant for one compound, even when its
@@ -119,6 +122,214 @@ struct Pnpgroup {
 };
 static Pnpgroup pnpgroup[Maxfdtgroup];
 static u32 npnpgroup;
+
+/*
+ * Device-side isolation.  A device whose node names an IOMMU (the DT's
+ * "iommus" property) gets a domain for as long as its claim lives, and
+ * every chunk its claimant allocates is identity-mapped in it: the device
+ * can reach the driver's chunks and nothing else.  Identity mapping means
+ * no driver changes -- the address a driver programs is still the one #P
+ * took from the arena -- and #P's arena is below 4 GiB, the window these
+ * two-level tables cover.
+ *
+ * Clocks and power stay the driver's business: it claims the CRU and the
+ * PMU like any other device and turns its block on, then writes "enable"
+ * to #P/<node>/iommu.  A unit another domain already drives is left alone
+ * (VOP2 owns its own in the kernel), and that device is simply not
+ * isolated.
+ */
+typedef struct Pnpdom Pnpdom;
+struct Pnpdom {
+	Rkiommu	*io;
+	Rkdomain *dom;
+	int	refs;		/* claim files holding it */
+	u32	nmapped;	/* chunks mapped through it */
+};
+static Pnpdom pnpdom[Maxfdtdev];
+static QLock pnpdomlk;	/* mapping faults in page tables: may sleep */
+
+/* The IOMMU behind a device, by the phandle its node names. */
+static Rkiommu*
+pnpiommuof(u32 dev)
+{
+	u32 ph, i;
+
+	ph = pnpdev[dev].iommu;
+	if(ph == 0)
+		return nil;
+	for(i = 0; i < npnpdev; i++)
+		if(pnpdev[i].phandle == ph)
+			return rkiommubybase(pnpdev[i].base);
+	return nil;
+}
+
+/*
+ * Called when a claim is taken.  The domain is created outside pnplock:
+ * allocating its page tables cannot happen under a spinlock.
+ */
+static void
+pnpdomtake(u32 dev)
+{
+	Rkiommu *io;
+	Rkdomain *d;
+
+	if(dev >= npnpdev || pnpdev[dev].iommu == 0)
+		return;
+	qlock(&pnpdomlk);
+	if(pnpdom[dev].refs > 0){
+		pnpdom[dev].refs++;
+		qunlock(&pnpdomlk);
+		return;
+	}
+	qunlock(&pnpdomlk);
+
+	io = pnpiommuof(dev);
+	d = nil;
+	if(io != nil && io->dom == nil){
+		d = rkiommudomain();
+		if(d == nil || rkiommuattach(io, d) < 0){
+			if(d != nil)
+				rkiommudomainfree(d);
+			io = nil;
+			d = nil;
+		}
+	}else
+		io = nil;		/* another domain drives this unit */
+
+	qlock(&pnpdomlk);
+	if(pnpdom[dev].refs == 0){
+		pnpdom[dev].io = io;
+		pnpdom[dev].dom = d;
+	}else{
+		/* a claim raced us: keep the domain already there */
+		qunlock(&pnpdomlk);
+		if(io != nil)
+			rkiommudetach(io);
+		qlock(&pnpdomlk);
+	}
+	pnpdom[dev].refs++;
+	qunlock(&pnpdomlk);
+	if(pnpdom[dev].dom != nil)
+		print("#P: %s behind %s, domain 0x%llux\n",
+		      pnpdev[dev].name, pnpdom[dev].io->name,
+		      pnpdom[dev].dom->dtpa);
+}
+
+/* Called when the last claim file on a device closes. */
+static void
+pnpdomdrop(u32 dev)
+{
+	Rkiommu *io;
+
+	if(dev >= npnpdev)
+		return;
+	qlock(&pnpdomlk);
+	if(pnpdom[dev].refs == 0 || --pnpdom[dev].refs > 0){
+		qunlock(&pnpdomlk);
+		return;
+	}
+	io = pnpdom[dev].io;
+	pnpdom[dev].io = nil;
+	pnpdom[dev].dom = nil;
+	pnpdom[dev].nmapped = 0;
+	qunlock(&pnpdomlk);
+	if(io != nil)
+		rkiommudetach(io);
+}
+
+/*
+ * Identity-map a chunk in every domain the calling process holds, or take
+ * it out again.  A device reaches exactly the chunks its claimant
+ * allocated; a chunk freed after the claim is gone needs nothing.
+ */
+static void
+pnpdommapone(u32 dev, u64 pa, u64 len)
+{
+	Rkiommu *io;
+	Rkdomain *d;
+
+	qlock(&pnpdomlk);
+	io = pnpdom[dev].io;
+	d = pnpdom[dev].dom;
+	if(io != nil && d != nil &&
+	   rkiommumap(io, pa, pa, len, 1) == 0)
+		pnpdom[dev].nmapped++;
+	qunlock(&pnpdomlk);
+}
+
+static void
+pnpdommapgrp(u32 g, u64 pa, u64 len)
+{
+	u32 m;
+
+	for(m = 0; m < pnpgroup[g].nmemb; m++)
+		pnpdommapone(pnpgroup[g].memb[m], pa, len);
+}
+
+static void
+pnpdommaptake(u64 pa, u64 len)
+{
+	Proc *up = externup();
+	Fgrp *f;
+	Chan *c;
+	u32 dev, gi;
+	int i;
+
+	if(pa == 0 || len == 0)
+		return;
+	f = up->fgrp;
+	if(f == nil)
+		return;
+	u32 devs[Maxfdtdev];
+	int ndev;
+
+	ndev = 0;
+	lock(&f->r.l);
+	for(i = 0; i <= f->maxfd; i++){
+		c = f->fd[i];
+		if(c == nil || c->dev == nil || c->dev->dc != 'P' ||
+		   (c->flag & COPEN) == 0 || c->aux == nil)
+			continue;
+		switch(TYPE(c)){
+		case Qclaim:
+			if(ndev < Maxfdtdev)
+				devs[ndev++] = DEV(c);
+			break;
+		case Qgfclaim:
+			gi = *(int*)c->aux;
+			if(gi > 0 && gi <= npnpgroup){
+				u32 m;
+
+				for(m = 0; m < pnpgroup[gi-1].nmemb &&
+				    ndev < Maxfdtdev; m++)
+					devs[ndev++] = pnpgroup[gi-1].memb[m];
+			}
+			break;
+		}
+	}
+	unlock(&f->r.l);
+	for(i = 0; i < ndev; i++)
+		pnpdommapone(devs[i], pa, len);
+}
+
+/* Unmap from everywhere: the chunk may outlive the claim that mapped it. */
+static void
+pnpdomunmap(u64 pa, u64 len)
+{
+	u32 dev;
+
+	if(pa == 0 || len == 0)
+		return;
+	qlock(&pnpdomlk);
+	for(dev = 0; dev < npnpdev; dev++){
+		if(pnpdom[dev].io == nil || pnpdom[dev].dom == nil)
+			continue;
+		rkiommuunmap(pnpdom[dev].io, pa, len);
+		if(pnpdom[dev].nmapped > 0)
+			pnpdom[dev].nmapped--;
+	}
+	qunlock(&pnpdomlk);
+}
 
 /* Claim file for device d in this process, or nil. */
 static int
@@ -560,15 +771,21 @@ dmaalloc(u64 size, u64 align)
 }
 
 /* Frees a chunk whose last file and mapping are gone.  Called with
- * dmalock held. */
-static void
-dmachunkput(Dmachunk *ck)
+ * dmalock held.  The range goes into *pa/*len for the caller to take out of
+ * the IOMMU domains once it has dropped dmalock: unmapping may sleep. */
+static int
+dmachunkput(Dmachunk *ck, u64 *pa, u64 *len)
 {
+	*pa = 0;
+	*len = 0;
 	if(!ck->inuse || ck->nchan > 0 || ck->nmap > 0)
-		return;
+		return 0;
+	*pa = ck->pa;
+	*len = ck->len;
 	if(ck->len != 0)
 		dmaputhole(ck->pa, ck->len);
 	memset(ck, 0, sizeof *ck);
+	return 1;
 }
 
 /* Physseg.release: a segment mapping the chunk is gone. */
@@ -576,13 +793,17 @@ static void
 dmachunkrelease(Physseg *ps)
 {
 	Dmachunk *ck;
+	u64 pa, len;
+	int freed;
 
 	ck = (Dmachunk*)((uchar*)ps - offsetof(Dmachunk, ps));
 	lock(&dmalock);
 	if(ck->nmap > 0)
 		ck->nmap--;
-	dmachunkput(ck);
+	freed = dmachunkput(ck, &pa, &len);
 	unlock(&dmalock);
+	if(freed)
+		pnpdomunmap(pa, len);
 }
 
 /*
@@ -945,6 +1166,10 @@ pnpgen(Chan *c, char *name, Dirtab *tab, int ntab, int s, Dir *dp)
 			q.path = QPATH(dev, Qowner);
 			devdir(c, q, "owner", 0, eve, 0444, dp);
 			break;
+		case Qiommu:
+			q.path = QPATH(dev, Qiommu);
+			devdir(c, q, "iommu", 0, eve, 0666, dp);
+			break;
 		case Qirq2:
 			q.path = QPATH(dev, Qirq2);
 			devdir(c, q, "irq2", 0, eve, 0444, dp);
@@ -1293,12 +1518,17 @@ pnpclose(Chan *c)
 
 		dev = DEV(c);
 		if(dev >= 0 && dev < Maxdmachunk){
+			u64 pa, len;
+			int freed;
+
 			ck = &dmachunk[dev];
 			lock(&dmalock);
 			if(ck->nchan > 0)
 				ck->nchan--;
-			dmachunkput(ck);
+			freed = dmachunkput(ck, &pa, &len);
 			unlock(&dmalock);
+			if(freed)
+				pnpdomunmap(pa, len);
 		}
 	}
 	/*
@@ -1330,6 +1560,8 @@ pnpclose(Chan *c)
 			if(g->holders > 0 && --g->holders == 0)
 				memset(g->owner, 0, sizeof g->owner);
 			unlock(&pnplock);
+			for(m = 0; m < g->nmemb; m++)
+				pnpdomdrop(g->memb[m]);
 		}
 	}
 	/* The last claim file holding a device releases it. */
@@ -1339,6 +1571,7 @@ pnpclose(Chan *c)
 		if(pnpclaim[dev].holders > 0 && --pnpclaim[dev].holders == 0)
 			memset(&pnpclaim[dev], 0, sizeof pnpclaim[dev]);
 		unlock(&pnplock);
+		pnpdomdrop(dev);
 	}
 	free(c->aux);
 	c->aux = nil;
@@ -1419,6 +1652,8 @@ dmachunkctl(int n, char *cmd)
 		ck->ps.release = dmachunkrelease;
 		ck->allocating = 0;
 		unlock(&dmalock);
+		/* Let the caller's device reach it, and nothing else. */
+		pnpdommaptake(pa, size);
 		return;
 	}
 	if(ck->len == 0)
@@ -1430,10 +1665,15 @@ dmachunkctl(int n, char *cmd)
 		ck->nmap++;	/* the segment's reference, taken before it exists */
 		unlock(&dmalock);
 		if(waserror()){
+			u64 pa, len;
+			int freed;
+
 			lock(&dmalock);
 			ck->nmap--;
-			dmachunkput(ck);
+			freed = dmachunkput(ck, &pa, &len);
 			unlock(&dmalock);
+			if(freed)
+				pnpdomunmap(pa, len);
 			nexterror();
 		}
 		va = segattachps(up, SG_READ | SG_WRITE, &ck->ps, 0, ck->len);
@@ -1553,6 +1793,8 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 		}
 		g->holders++;
 		unlock(&pnplock);
+		for(m = 0; m < g->nmemb; m++)
+			pnpdomtake(g->memb[m]);
 		c->aux = mallocz(sizeof(int), 1);
 		if(c->aux == nil){
 			lock(&pnplock);
@@ -1607,6 +1849,7 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 		}
 		cl->holders++;
 		unlock(&pnplock);
+		pnpdomtake(dev);
 		c->aux = mallocz(sizeof(int), 1);	/* marks the file a holder */
 		if(c->aux == nil){
 			lock(&pnplock);
@@ -1619,6 +1862,38 @@ pnpwrite(Chan *c, void *a, i32 n, i64 off)
 	}
 	if(TYPE(c) == Qregs)
 		return pnpregs(c, a, n, off, 1);
+	if(TYPE(c) == Qiommu){
+		Rkiommu *io;
+		char cmd[16];
+		int dev, r;
+
+		dev = DEV(c);
+		if(dev < 0 || dev >= (int)npnpdev)
+			error(Ebadarg);
+		if(n >= (int)sizeof cmd)
+			error(Ebadarg);
+		memmove(cmd, a, n);
+		cmd[n] = 0;
+		while(n > 0 && (cmd[n-1] == '\n' || cmd[n-1] == ' '))
+			cmd[--n] = 0;
+		qlock(&pnpdomlk);
+		io = pnpdom[dev].io;
+		if(pnpdom[dev].dom == nil)
+			io = nil;
+		qunlock(&pnpdomlk);
+		if(io == nil)
+			error("no iommu domain");
+		if(strcmp(cmd, "enable") == 0){
+			r = rkiommuenable(io);
+			if(r < 0)
+				error("iommu enable failed");
+		}else if(strcmp(cmd, "disable") == 0){
+			if(rkiommudisable(io) < 0)
+				error("iommu disable failed");
+		}else
+			error(Ebadarg);
+		return n;
+	}
 	if(TYPE(c) == Qresmemctl){
 		Proc *up = externup();
 		Pnpresmem *rm;
@@ -1949,6 +2224,20 @@ pnpread(Chan *c, void *a, i32 n, i64 off)
 				snprint(buf, sizeof buf, "\n");
 		}
 		unlock(&pnplock);
+		break;
+	case Qiommu:
+		qlock(&pnpdomlk);
+		if(pnpdev[dev].iommu == 0)
+			snprint(buf, sizeof buf, "none\n");
+		else if(pnpdom[dev].dom == nil)
+			snprint(buf, sizeof buf, "iommu 0x%ux (no domain)\n",
+				pnpdev[dev].iommu);
+		else
+			snprint(buf, sizeof buf,
+				"iommu %s domain 0x%llux mapped %ud enabled %d\n",
+				pnpdom[dev].io->name, pnpdom[dev].dom->dtpa,
+				pnpdom[dev].nmapped, pnpdom[dev].io->enabled);
+		qunlock(&pnpdomlk);
 		break;
 	case Qregs:
 		return pnpregs(c, a, n, off, 0);

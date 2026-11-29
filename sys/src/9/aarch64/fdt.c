@@ -27,6 +27,7 @@ struct Fdtnode {
 	u8 *intrext;
 	u32 intrextlen;
 	u32 phandle;
+	u32 iommu;
 	u8 *compat;
 	u32 compatlen, pathlen, uarttype, gicversion;
 	u32 clas;
@@ -725,6 +726,7 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 			node->intrext = nil;
 			node->intrextlen = 0;
 			node->phandle = 0;
+			node->iommu = 0;
 			node->enabled = depth == 0 || nodes[depth-1].enabled;
 			node->reservedir = depth == 1 && same((char *)s+pos, "reserved-memory");
 			node->reserve = depth != 0 && nodes[depth-1].reservedir;
@@ -910,6 +912,10 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 				node->intrextlen = len;
 			}else if(same((char *)str+off, "phandle") && len == 4){
 				node->phandle = get4(value);
+			}else if(same((char *)str+off, "iommus") && len >= 4){
+				/* First phandle: rockchip IOMMUs take no extra
+				 * cells, and one unit serves one master. */
+				node->iommu = get4(value);
 			}
 			break;
 		case Fdtendnode:
@@ -1122,6 +1128,8 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 						dev->group[b] = node->group[b];
 					dev->group[b] = 0;
 					dev->clas = node->clas;
+					dev->phandle = node->phandle;
+					dev->iommu = node->iommu;
 					dev->depth = depth;
 					dev->parent = ~0u;
 					out->ndev++;

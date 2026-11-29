@@ -722,6 +722,8 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("gpufs", (u8 *)arm64gpufself, sizeof(arm64gpufself));
 	addbootfile("emmclog", (u8 *)arm64emmclogelf, sizeof(arm64emmclogelf));
 	addbootfile("adrenofs", (u8 *)arm64adrenofself, sizeof(arm64adrenofself));
+	addbootfile("iommutest", (u8 *)arm64iommutestelf,
+		    sizeof(arm64iommutestelf));
 	addbootfile("npufs", (u8 *)arm64npufself, sizeof(arm64npufself));
 	addbootfile("gpiofs", (u8 *)arm64gpiofself, sizeof(arm64gpiofself));
 	addbootfile("hubfs", (u8 *)arm64hubfself, sizeof(arm64hubfself));

@@ -51,6 +51,7 @@ Rkiommu *rkiommubybase(u64);
 Rkdomain *rkiommudomain(void);
 void rkiommudomainfree(Rkdomain *);
 int rkiommuattach(Rkiommu *, Rkdomain *);
+void rkiommudetach(Rkiommu *);
 int rkiommuenable(Rkiommu *);
 int rkiommudisable(Rkiommu *);
 int rkiommumap(Rkiommu *, u64 iova, u64 pa, usize size, int writable);

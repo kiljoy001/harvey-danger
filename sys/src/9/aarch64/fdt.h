@@ -73,6 +73,8 @@ struct Fdtdev {
 	u32 nwin;	/* windows in the node's reg, 1..Maxfdtwin */
 	u64 wbase[Maxfdtwin-1];	/* windows 1..nwin-1 */
 	u64 wsize[Maxfdtwin-1];
+	u32 phandle;	/* the node's own phandle; 0 when absent */
+	u32 iommu;	/* phandle of the IOMMU it sits behind; 0 when none */
 	u32 irq;	/* GIC interrupt ID (SPI+32, PPI+16); 0 when absent */
 	u32 irqflags;	/* trigger flags from the first interrupt cell */
 	u32 irq2;	/* second GIC interrupt ID; 0 when absent */

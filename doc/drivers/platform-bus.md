@@ -201,6 +201,35 @@ The OP-TEE static shared memory is not in the arena: its cache maintenance
 is `#P/tee/clean`, `/inval` and `/cleaninval`, taking `"<pa> <len>"` inside
 it.
 
+## Device isolation
+
+A device whose node names an IOMMU (`iommus = <&vop_mmu>`) gets a domain
+for as long as its claim lives.  Every chunk the claimant allocates is
+**identity-mapped** in that domain -- the IOVA is the chunk's physical
+address -- so a driver programs exactly the address `#P` gave it and sees
+no difference.  The device can then reach the chunks its claimant holds
+and nothing else; a chunk is unmapped when it is freed, and the domain is
+disabled and released when the last claim file closes.
+
+```
+#P/<node>/iommu        read:  "iommu <name> domain <pa> mapped <n> enabled <0|1>"
+                       write: "enable" | "disable"
+```
+
+Clocks and power stay the driver's: it claims the CRU and the PMU like any
+other device, turns its block on, and only then writes `enable`.  #P never
+touches an IOMMU register until then, so a claim on a cold block is safe.
+A unit another domain already drives -- VOP2 owns the display's in the
+kernel -- is left alone and the device is simply not isolated; the file
+says `(no domain)`.
+
+Limits: these are two-level tables over a 4 GiB IOVA window, so a chunk
+above 4 GiB is not mapped (the arena is placed below 4 GiB on boards
+where a 32-bit engine exists).  Only the RK3568's VOP, VDEC and VENC
+masters have an IOMMU; SDHCI, GMAC and USB have none and keep the
+CPU-side-only rule above.  A fault stalls the device and is logged by
+`rkiommufault`; revoking the offending claim is not implemented yet.
+
 This isolates chunks from the CPU's side only: a device can still be
 programmed with any physical address.  Per-device IOMMU contexts are what
 close that.

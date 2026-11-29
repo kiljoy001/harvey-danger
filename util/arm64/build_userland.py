@@ -27,6 +27,7 @@ GPIOFS_BASE = 0x1A00000
 GPUS_BASE = 0xD000000
 NPUFS_BASE = 0xD400000
 ADRENOFS_BASE = 0xD800000
+IOMT_BASE = 0xDC00000
 HUBFS_BASE = 0x1E00000
 DRVMAN_BASE = 0x2200000
 I2CFS_BASE = 0x2600000
@@ -1947,6 +1948,9 @@ main(int argc, char **argv)
     gpiofs, _ = build_gpiofs(out, libc)
     gpufs, _ = build_gpufs(out, libc)
     adrenofs, _ = build_adrenofs(out, libc)
+    iommutest, _ = build_elf(out, libc, "iommutest",
+                             ROOT / "sys/src/cmd/iommutest/iommutest.c",
+                             IOMT_BASE, [])
     npufs, _ = build_npufs(out, libc)
     hubfs, _ = build_hubfs(out, libc)
     drvman, _ = build_drvman(out, libc)
@@ -2825,6 +2829,7 @@ main(int argc, char **argv)
     emit_array(lines, "arm64uartfself", uartfs)
     emit_array(lines, "arm64gpufself", gpufs)
     emit_array(lines, "arm64adrenofself", adrenofs)
+    emit_array(lines, "arm64iommutestelf", iommutest)
     emit_array(lines, "arm64npufself", npufs)
     emit_array(lines, "arm64gpiofself", gpiofs)
     emit_array(lines, "arm64hubfself", hubfs)
@@ -2902,6 +2907,7 @@ main(int argc, char **argv)
         "uartfs": uartfs,
         "gpufs": gpufs,
         "adrenofs": adrenofs,
+        "iommutest": iommutest,
         "npufs": npufs,
         "gpiofs": gpiofs,
         "hubfs": hubfs,

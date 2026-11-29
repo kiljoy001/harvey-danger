@@ -220,6 +220,25 @@ rkiommuattach(Rkiommu *i, Rkdomain *d)
 	return 0;
 }
 
+/*
+ * Drop the domain #P attached: disable first (a running unit must not walk
+ * tables that are about to be freed), then release them.
+ */
+void
+rkiommudetach(Rkiommu *i)
+{
+	Rkdomain *d;
+
+	if(i == nil)
+		return;
+	d = i->dom;
+	if(i->enabled)
+		rkiommudisable(i);
+	i->dom = nil;
+	if(d != nil)
+		rkiommudomainfree(d);
+}
+
 int
 rkiommumap(Rkiommu *i, u64 iova, u64 pa, usize size, int writable)
 {
