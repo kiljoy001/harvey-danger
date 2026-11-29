@@ -173,7 +173,9 @@ true when written: check the code and `git log` before relying on them.
     *master* is the driver's job -- its clock and reset gates are the CRU
     claim it holds -- so it resets, closes and re-claims.  `iommutest -f`
     walks this path (the `iommu` ctl takes a `fault` diagnostic write)
-    on the VENC, which has no driver.
+    on the VENC.  A faulted unit stays enforcing with empty tables when
+    its claim closes and the next claim adopts that domain, so a master
+    still running never gets a window where translation is off.
     Only VOP/VDEC/VENC on the RK3568 have one; SDHCI/GMAC/USB do not.
   - `harvey,group = "<name>"` turns separate nodes into one item:
     `#P/group/<name>/{members,claim,owner}`, claimed all at once or not

@@ -240,8 +240,14 @@ new chunk mappings all return an error, and a driver blocked in `wait` is
 woken to see it.  Resetting the *master* is the driver's, not #P's -- the
 master's clock and reset gates are part of the CRU claim the driver already
 holds -- so the sequence for a driver is: fault seen, reset the block,
-close the claim, claim again.  Closing the claim resets the IOMMU and frees
-the tables.
+close the claim, claim again.
+
+A faulted unit is left **enforcing with empty tables** when its claim
+closes, and the next claim adopts that domain rather than resetting: a
+reset would disable translation for a master that may still be running.
+The adopting claim starts with nothing mapped, so the device still faults
+until it is given chunks.  A healthy claim's close resets the unit and
+frees the tables as usual.
 
 The `fault` write is a diagnostic for a device whose master cannot yet be
 made to misbehave; it runs the same revoke path the interrupt does.

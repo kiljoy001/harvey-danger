@@ -189,7 +189,7 @@ pnpdomtake(u32 dev, int unisolated)
 {
 	Rkiommu *io;
 	Rkdomain *d;
-	int r;
+	int r, adopted;
 
 	if(dev >= npnpdev || pnpdev[dev].iommu == 0)
 		return 0;
@@ -211,12 +211,24 @@ pnpdomtake(u32 dev, int unisolated)
 	 * isolated for this claimant, so that needs "unisolated" in the claim.
 	 */
 	r = -1;
+	adopted = 0;
 	io = pnpiommuof(dev);
 	d = nil;
 	if(io == nil)
 		snprint(iommufail, sizeof iommufail,
 			"%s: names an iommu #P does not have", pnpdev[dev].name);
-	else if(io->dom != nil)
+	else if(io->dom != nil && io->revoked){
+		/*
+		 * This unit faulted and its claim is gone.  It was left
+		 * enforcing with empty tables so a master still running could
+		 * not walk untranslated; take that domain over rather than
+		 * reset it, which would open exactly that window.
+		 */
+		d = io->dom;
+		io->revoked = 0;
+		adopted = 1;
+		r = 0;
+	}else if(io->dom != nil)
 		snprint(iommufail, sizeof iommufail,
 			"%s: %s is driven by another domain", pnpdev[dev].name,
 			io->name);
@@ -235,7 +247,7 @@ pnpdomtake(u32 dev, int unisolated)
 			r = 0;
 	}
 	if(r < 0 && !unisolated){
-		if(io != nil && d != nil){
+		if(io != nil && d != nil && !adopted){
 			rkiommudetach(io);
 			d = nil;
 		}
@@ -253,7 +265,7 @@ pnpdomtake(u32 dev, int unisolated)
 	}else{
 		/* a claim raced us: keep the domain already there */
 		qunlock(&pnpdomlk);
-		if(io != nil)
+		if(io != nil && !adopted)
 			rkiommudetach(io);
 		qlock(&pnpdomlk);
 	}
@@ -362,6 +374,7 @@ static void
 pnpdomdrop(u32 dev)
 {
 	Rkiommu *io;
+	int faulted;
 
 	if(dev >= npnpdev)
 		return;
@@ -371,6 +384,7 @@ pnpdomdrop(u32 dev)
 		return;
 	}
 	io = pnpdom[dev].io;
+	faulted = pnpdom[dev].faulted;
 	pnpdom[dev].io = nil;
 	pnpdom[dev].dom = nil;
 	pnpdom[dev].nmapped = 0;
@@ -378,7 +392,12 @@ pnpdomdrop(u32 dev)
 	pnpdom[dev].faultaddr = 0;
 	pnpdom[dev].fault[0] = 0;
 	qunlock(&pnpdomlk);
-	if(io != nil)
+	/*
+	 * A faulted unit keeps its empty domain and stays enforcing: the
+	 * master may still be running, and resetting here would let it walk
+	 * untranslated.  The next claim adopts the domain (pnpdomtake).
+	 */
+	if(io != nil && !(faulted && io->enabled))
 		rkiommudetach(io);
 }
 

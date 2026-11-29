@@ -255,6 +255,7 @@ rkiommuattach(Rkiommu *i, Rkdomain *d)
 		return -1;
 	ilock(&d->l);
 	i->dom = d;
+	i->revoked = 0;
 	iunlock(&d->l);
 	if(i->enabled){
 		int n;
@@ -308,6 +309,7 @@ rkiommurevoke(Rkiommu *i)
 			memset(d->pt[n], 0, RkiommuPagesz);
 	dcacheclean(d->dt, RkiommuPagesz);
 	coherence();
+	i->revoked = 1;
 	iunlock(&d->l);
 	if(i->enabled)
 		rkcommand(i, CmdZap);

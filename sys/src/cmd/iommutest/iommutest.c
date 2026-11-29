@@ -31,6 +31,74 @@ readfile(char *path, char *buf, int n)
 	return buf;
 }
 
+/*
+ * A driver turns its block on before it enables the IOMMU: the clocks are
+ * the driver's claim, not #P's.  The CRU and the power-management node are
+ * found by compatible, the way a driver would.
+ */
+static int
+findcompat(char *compat, char *node, int nnode)
+{
+	char path[160], buf[256], cpath[160];
+	Dir *d;
+	int fd, i, n;
+
+	if((fd = open("#P", OREAD)) < 0)
+		return -1;
+	n = dirreadall(fd, &d);
+	close(fd);
+	if(n <= 0)
+		return -1;
+	for(i = 0; i < n; i++){
+		snprint(cpath, sizeof cpath, "#P/%s/compatible", d[i].name);
+		if(readfile(cpath, buf, sizeof buf) == nil)
+			continue;
+		if(strncmp(buf, compat, strlen(compat)) != 0)
+			continue;
+		snprint(node, nnode, "%s", d[i].name);
+		free(d);
+		return 0;
+	}
+	free(d);
+	return -1;
+}
+
+static int
+claimnode(char *node, char *who)
+{
+	char path[160];
+	int fd;
+
+	snprint(path, sizeof path, "#P/%s/claim", node);
+	if((fd = open(path, OWRITE)) < 0)
+		return -1;
+	if(write(fd, who, strlen(who)) != (int)strlen(who)){
+		close(fd);
+		return -1;
+	}
+	return fd;
+}
+
+static int
+wrreg(int fd, long off, ulong v)
+{
+	uchar b[4];
+
+	b[0] = v; b[1] = v>>8; b[2] = v>>16; b[3] = v>>24;
+	return pwrite(fd, b, 4, off) == 4 ? 0 : -1;
+}
+
+static int
+rdreg(int fd, long off, ulong *v)
+{
+	uchar b[4];
+
+	if(pread(fd, b, 4, off) != 4)
+		return -1;
+	*v = b[0] | b[1]<<8 | b[2]<<16 | b[3]<<24;
+	return 0;
+}
+
 static void
 fail(char *what, char *why)
 {
@@ -127,6 +195,38 @@ main(int argc, char **argv)
 	print("HARVEY-ARM64 IOMMU MAPPED %s", buf);
 
 	if(enable){
+		char cru[64], apmu[64];
+		ulong v;
+		int cfd;
+
+		/* A domain that is powered off cannot be touched at all. */
+		if(findcompat("rockchip,rk3568-pmu", apmu, sizeof apmu) == 0 &&
+		   (cfd = claimnode(apmu, "iommutest shared")) >= 0){
+			snprint(path, sizeof path, "#P/%s/regs", apmu);
+			if((fd = open(path, OREAD)) >= 0){
+				if(rdreg(fd, 0x98, &v) == 0)
+					print("HARVEY-ARM64 IOMMU PMU st 0x%lux\n", v);
+				close(fd);
+			}
+			close(cfd);
+		}
+		/*
+		 * PD_RGA clocks: CLKGATE_CON(23) gates aclk/hclk_rga_pre and
+		 * aclk/hclk_jenc.  The gated value goes in the low half, the
+		 * write mask in the high half.
+		 */
+		if(findcompat("rockchip,rk3568-cru", cru, sizeof cru) == 0 &&
+		   (cfd = claimnode(cru, "iommutest shared")) >= 0){
+			snprint(path, sizeof path, "#P/%s/regs", cru);
+			if((fd = open(path, ORDWR)) < 0)
+				fail("enable", smprint("%s: %r", path));
+			if(wrreg(fd, 0x85c, 0xc003c003UL) < 0)
+				fail("enable", smprint("cru gate: %r"));
+			close(fd);
+			close(cfd);
+			print("HARVEY-ARM64 IOMMU CLOCKS jenc on\n");
+		}
+
 		snprint(path, sizeof path, "#P/%s/iommu", node);
 		if((fd = open(path, OWRITE)) < 0)
 			fail("enable", smprint("%s: %r", path));

@@ -22,7 +22,7 @@ unsupported   no native driver; use a compatibility host or sponsor a port
 | USB HID | `#P` | o9xhci | HID | pending | unsupported | HID class driver not written |
 | USB storage | `#P` | o9xhci | MSC | pending | unsupported | class driver not written |
 | Display / HDMI | `#P` | VOP2/DW-HDMI | o9display | `#V/display` | partial | fixed 1920x1080 RGB888 on HDMI0; no EDID/modeset, no audio |
-| IOMMU | `#P` | rkiommu | — | iommutest | working | per-claim domains: a device whose node names an `iommus` gets its claimant's chunks identity-mapped; VOP2 keeps its own; a fault revokes the claim and empties the tables |
+| IOMMU | `#P` | rkiommu | — | iommutest | working | per-claim domains: a device whose node names an `iommus` gets its claimant's chunks identity-mapped; VOP2 keeps its own; a fault revokes the claim, empties the tables and stays enforcing; `iommutest -e` enables a unit on the VENC |
 | eMMC | `#P` | SDHCI (dwcmshc) | emmc/emmcfs, ext2srv | `/srv/emmc`, `/mnt/emmcroot` | partial | PIO+ADMA2, HS200 8-bit; DOS partitions; writable 128 MiB ext2 root + 200 GiB ext2 data at /mnt/data |
 | SD card | `#P` | SDHCI (sdmmc0) | — | — | unsupported | slot not driven |
 | SPI NOR | `#P` | RK SFC | — | — | unsupported | boot flash not readable |

@@ -44,6 +44,7 @@ struct Rkiommu {
 	u32 irq;
 	Rkdomain *dom;
 	int enabled;
+	int revoked;		/* faulted: tables emptied, unit left on */
 	int watching;		/* fault interrupt has a handler */
 	u32 faults;
 	u64 lastfault;
