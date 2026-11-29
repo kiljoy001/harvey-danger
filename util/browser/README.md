@@ -98,6 +98,14 @@ about 420 ms elapsed, while a pumped poll shows the 20 ms timer at
 tick 21 when the delayed event arrives, then closes the pump from a
 blocked read (`close ok`).
 
+The app worker tracks the handles each job opens, because a reset
+drops the JS context without running `close()`.  `reset` closes those
+handles before erasing the context; otherwise the old pump keeps
+reading the pipe and steals the next session's messages.
+`domreset.js` and `domreset.rc` run the same page twice with a reset in
+between: run 2 times out on a build without the cleanup and succeeds
+with it.  The peer sees two sessions.
+
 ```sh
 rc domtest.rc /path/to/vp98
 ```

@@ -880,10 +880,13 @@ struct IoHandle {
 	bool pumping = false;
 	bool pump_ready = false;
 	int pump_pid = 0;
+	uint32_t owner = 0;
 	volatile sig_atomic_t stop = 0;
 	std::thread pump;
 };
 
+static std::mutex g_iomu;
+static std::map<uint32_t, std::set<IoHandle*>> g_iohands;
 static thread_local IoHandle *g_pump;
 
 extern "C" int notify(void (*)(void*, char*));
@@ -1034,6 +1037,47 @@ ioPumpStop(IoHandle *h)
 		h->pump.join();
 	std::lock_guard<std::mutex> lk(h->mu);
 	h->pumping = false;
+}
+
+static void
+ioUntrack(IoHandle *h)
+{
+	std::lock_guard<std::mutex> lk(g_iomu);
+	auto it = g_iohands.find(h->owner);
+	if(it == g_iohands.end())
+		return;
+	it->second.erase(h);
+	if(it->second.empty())
+		g_iohands.erase(it);
+}
+
+/*
+ * A context reset drops its JS objects without running close().  The
+ * handles it opened must be stopped here, or their pumps keep reading
+ * the page channel and steal the next session's messages.
+ */
+static void
+closeJobHandles(uint32_t id)
+{
+	std::vector<IoHandle*> v;
+
+	{
+		std::lock_guard<std::mutex> lk(g_iomu);
+		auto it = g_iohands.find(id);
+		if(it == g_iohands.end())
+			return;
+		for(IoHandle *h : it->second)
+			v.push_back(h);
+		g_iohands.erase(it);
+	}
+	for(IoHandle *h : v){
+		ioPumpStop(h);
+		if(h->fd >= 0){
+			close(h->fd);
+			h->fd = -1;
+		}
+		delete h;
+	}
 }
 
 static bool
@@ -1199,6 +1243,7 @@ ioClose(const v8::FunctionCallbackInfo<v8::Value> &info)
 	if(h->fd >= 0)
 		close(h->fd);
 	h->fd = -1;
+	ioUntrack(h);
 	self->SetAlignedPointerInInternalField(0, nullptr,
 	    v8::kEmbedderDataTypeTagDefault);
 	delete h;
@@ -1241,6 +1286,11 @@ fsOpen(const v8::FunctionCallbackInfo<v8::Value> &info)
 	}
 	h = new IoHandle;
 	h->fd = fd;
+	h->owner = g_cur != nullptr ? g_cur->id : 0;
+	{
+		std::lock_guard<std::mutex> lk(g_iomu);
+		g_iohands[h->owner].insert(h);
+	}
 
 	tmpl = v8::ObjectTemplate::New(iso);
 	tmpl->SetInternalFieldCount(1);
@@ -2051,6 +2101,7 @@ runScript(Job &j, const std::string &src, int timeout)
 		v8::Local<v8::Context> ctx;
 		if(j.app){
 			if(j.resetctx){
+				closeJobHandles(j.id);
 				g_appctx.erase(j.id);
 				j.resetctx = false;
 			}
@@ -2109,6 +2160,8 @@ runScript(Job &j, const std::string &src, int timeout)
 				err = terr;
 		}
 		clearTasks();
+		if(!j.app)
+			closeJobHandles(j.id);
 		tryc.Reset();
 	}
 
@@ -2896,6 +2949,7 @@ doWrite(In &in, Out &out, uint16_t tag)
 				}
 				j->removed = true;
 			}
+			closeJobHandles(j->id);
 			rmtree(j->root);
 			g_jobs.erase(j->id);
 		}else if(cmd.compare(0, 8, "timeout ") == 0){
@@ -3266,6 +3320,7 @@ dispatch(uint8_t type, In &in, Out &out, uint16_t tag)
 			}
 			j->removed = true;
 		}
+		closeJobHandles(j->id);
 		rmtree(j->root);
 		g_jobs.erase(j->id);
 		clunkFid(fid);

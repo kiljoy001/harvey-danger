@@ -3,13 +3,19 @@
 #include "dom.h"
 
 /*
- * Browser end of the page channel, for the framing test.
+ * Browser end of the page channel, for the framing tests.
  *
  * It posts one end of a bidirectional pipe at /srv/dompeer and plays
  * the browser: reads the JS side's sync and DOM batch, verifies every
  * header, checksum, sequence and payload, then sends a sync, a query
- * reply and an event back in one write.  The JS side replies with an
- * ack carrying its credit.  Prints PASS if all of it holds.
+ * reply and an event back.  The JS side replies with an ack carrying
+ * its credit.  Prints PASS if all of it holds.
+ *
+ * Modes:
+ *   default  immediate replies, split first frame, then one event
+ *   block    delay the first replies, then a second event after the
+ *            page has started its pump
+ *   reset    loop over page sessions, replying to each sync/batch
  */
 
 enum {
@@ -23,6 +29,8 @@ static int pos;
 static ulong lastid;
 static int failed;
 static int block;
+static int reset;
+static int batchdone;
 
 static void
 fail(char *fmt, ...)
@@ -118,12 +126,89 @@ mkmsg(uchar *o, int type, int plen, ulong id, ulong ack, int spec)
 }
 
 static void
+readone(uchar *m, int len)
+{
+	uchar *p;
+	int n, vlen;
+
+	p = m + DomHdr;
+	switch(Domtype(m)){
+	case DomCreate:
+		if(len < DomHdr+6){
+			fail("short create");
+			return;
+		}
+		n = Domget2(p+4);
+		if(len != DomHdr+6+n){
+			fail("create length %d", len);
+			return;
+		}
+		print("ok    create %lud %.*s\n", Domget4(p), n, p+6);
+		break;
+	case DomAppend:
+		if(len != DomHdr+8){
+			fail("append length %d", len);
+			return;
+		}
+		print("ok    append %lud %lud\n", Domget4(p), Domget4(p+4));
+		break;
+	case DomAttr:
+		if(len < DomHdr+6){
+			fail("short attr");
+			return;
+		}
+		n = Domget2(p+4);
+		if(len < DomHdr+6+n+2){
+			fail("short attr value");
+			return;
+		}
+		vlen = Domget2(p+6+n);
+		if(len != DomHdr+6+n+2+vlen){
+			fail("attr length %d", len);
+			return;
+		}
+		print("ok    attr %lud %.*s=%.*s\n", Domget4(p), n, p+6,
+		    vlen, p+8+n);
+		break;
+	case DomText:
+		if(len < DomHdr+7){
+			fail("short text");
+			return;
+		}
+		n = Domget2(p+5);
+		if(len != DomHdr+7+n){
+			fail("text length %d", len);
+			return;
+		}
+		print("ok    text %lud %.*s\n", Domget4(p), n, p+7);
+		break;
+	case DomPresent:
+		if(len != DomHdr+2){
+			fail("present length %d", len);
+			return;
+		}
+		n = Domget2(p);
+		if(n != 0){
+			fail("present damage %d", n);
+			return;
+		}
+		print("ok    present\n");
+		batchdone = 1;
+		break;
+	default:
+		fail("unexpected type %c", Domtype(m));
+		break;
+	}
+}
+
+static void
 readbatch(void)
 {
-	uchar *m, *p;
-	int len, n, vlen;
+	uchar *m;
+	int len;
 
-	for(;;){
+	batchdone = 0;
+	while(!batchdone){
 		m = nextmsg(&len);
 		if(m == nil){
 			fail("batch ended early");
@@ -131,120 +216,17 @@ readbatch(void)
 		}
 		if(!checkhdr(m, len))
 			return;
-		p = m + DomHdr;
-		switch(Domtype(m)){
-		case DomCreate:
-			if(len < DomHdr+6){
-				fail("short create");
-				return;
-			}
-			n = Domget2(p+4);
-			if(len != DomHdr+6+n){
-				fail("create length %d", len);
-				return;
-			}
-			print("ok    create %lud %.*s\n", Domget4(p), n, p+6);
-			break;
-		case DomAppend:
-			if(len != DomHdr+8){
-				fail("append length %d", len);
-				return;
-			}
-			print("ok    append %lud %lud\n", Domget4(p), Domget4(p+4));
-			break;
-		case DomAttr:
-			if(len < DomHdr+6){
-				fail("short attr");
-				return;
-			}
-			n = Domget2(p+4);
-			if(len < DomHdr+6+n+2){
-				fail("short attr value");
-				return;
-			}
-			vlen = Domget2(p+6+n);
-			if(len != DomHdr+6+n+2+vlen){
-				fail("attr length %d", len);
-				return;
-			}
-			print("ok    attr %lud %.*s=%.*s\n", Domget4(p), n, p+6,
-			    vlen, p+8+n);
-			break;
-		case DomText:
-			if(len < DomHdr+7){
-				fail("short text");
-				return;
-			}
-			n = Domget2(p+5);
-			if(len != DomHdr+7+n){
-				fail("text length %d", len);
-				return;
-			}
-			print("ok    text %lud %.*s\n", Domget4(p), n, p+7);
-			break;
-		case DomPresent:
-			if(len != DomHdr+2){
-				fail("present length %d", len);
-				return;
-			}
-			n = Domget2(p);
-			if(n != 0){
-				fail("present damage %d", n);
-				return;
-			}
-			print("ok    present\n");
+		readone(m, len);
+		if(failed)
 			return;
-		default:
-			fail("unexpected type %c", Domtype(m));
-			return;
-		}
 	}
 }
 
-void
-main(int argc, char **argv)
+static int
+sendreplies(int split)
 {
-	uchar *m, *p, out[4096];
-	int len, n, fds[2], post, o, q, e;
-	ulong credit;
-
-	block = argc > 1 && strcmp(argv[1], "block") == 0;
-	if(pipe(fds) < 0)
-		sysfatal("pipe: %r");
-	fd = fds[0];
-	post = create("/srv/dompeer", OWRITE, 0600);
-	if(post < 0)
-		sysfatal("create /srv/dompeer: %r");
-	n = snprint((char*)out, sizeof out, "%d", fds[1]);
-	if(write(post, out, n) != n)
-		sysfatal("post: %r");
-	close(post);
-
-	m = nextmsg(&len);
-	if(m == nil || Domtype(m) != DomSync){
-		fail("missing sync");
-		goto done;
-	}
-	if(!checkhdr(m, len))
-		goto done;
-	p = m+DomHdr;
-	if(len != DomHdr+10){
-		fail("sync length %d", len);
-		goto done;
-	}
-	print("ok    sync v%d flow=%d win=%d credit=%lud\n", p[0],
-	    (Domspec(m)&DomFlow) != 0, Domget2(p+4), Domget4(p+6));
-	if(p[0] != DomVersion)
-		fail("version %d", p[0]);
-
-	readbatch();
-	if(failed)
-		goto done;
-
-	/* Blocking mode delays the first reply so the page side can show
-	 * that a blocking read stops its timers. */
-	if(block)
-		sleep(400);
+	uchar out[4096], *p;
+	int o, q, e, n;
 
 	o = mkmsg(out, DomSync, 10, 1, lastid, DomFlow);
 	p = out+DomHdr;
@@ -274,15 +256,95 @@ main(int argc, char **argv)
 	domseal(out+o+q, e);
 
 	n = o+q+e;
-	/* Split the first message across two writes: the reader must
-	 * reassemble by illen, not assume one read is one frame. */
-	if(write(fd, out, 10) != 10){
-		fail("write part 1: %r");
+	if(split){
+		/* The reader must reassemble by illen, not assume one
+		 * read is one frame. */
+		if(write(fd, out, 10) != 10)
+			return -1;
+		sleep(20);
+		if(write(fd, out+10, n-10) != n-10)
+			return -1;
+	}else if(write(fd, out, n) != n)
+		return -1;
+	return 0;
+}
+
+void
+main(int argc, char **argv)
+{
+	uchar *m, *p, out[4096];
+	int len, n, fds[2], post, e, runs;
+	ulong credit;
+
+	block = argc > 1 && strcmp(argv[1], "block") == 0;
+	reset = argc > 1 && strcmp(argv[1], "reset") == 0;
+	if(pipe(fds) < 0)
+		sysfatal("pipe: %r");
+	fd = fds[0];
+	post = create("/srv/dompeer", OWRITE, 0600);
+	if(post < 0)
+		sysfatal("create /srv/dompeer: %r");
+	n = snprint((char*)out, sizeof out, "%d", fds[1]);
+	if(write(post, out, n) != n)
+		sysfatal("post: %r");
+	close(post);
+	close(fds[1]);	/* the /srv entry holds the channel end */
+
+	m = nextmsg(&len);
+	if(m == nil || Domtype(m) != DomSync){
+		fail("missing sync");
 		goto done;
 	}
-	sleep(20);
-	if(write(fd, out+10, n-10) != n-10){
-		fail("write part 2: %r");
+	if(!checkhdr(m, len))
+		goto done;
+	p = m+DomHdr;
+	if(len != DomHdr+10){
+		fail("sync length %d", len);
+		goto done;
+	}
+	print("ok    sync v%d flow=%d win=%d credit=%lud\n", p[0],
+	    (Domspec(m)&DomFlow) != 0, Domget2(p+4), Domget4(p+6));
+	if(p[0] != DomVersion)
+		fail("version %d", p[0]);
+
+	if(reset){
+		runs = 0;
+		for(;;){
+			if(Domtype(m) != DomSync || Domid(m) != 1){
+				fail("bad session sync");
+				break;
+			}
+			lastid = 0;
+			if(!checkhdr(m, len))
+				break;
+			readbatch();
+			if(failed)
+				break;
+			if(sendreplies(0) < 0){
+				fail("write replies: %r");
+				break;
+			}
+			print("ok    session %d replies\n", ++runs);
+			m = nextmsg(&len);
+			if(m == nil)
+				break;
+		}
+		if(!failed)
+			print("ok    %d sessions\n", runs);
+		goto done;
+	}
+
+	readbatch();
+	if(failed)
+		goto done;
+
+	/* Blocking mode delays the first reply so the page side can show
+	 * that a blocking read stops its timers. */
+	if(block)
+		sleep(400);
+
+	if(sendreplies(1) < 0){
+		fail("write replies: %r");
 		goto done;
 	}
 	print("ok    sent sync, reply, event (split frame)\n");
