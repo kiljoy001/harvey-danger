@@ -1904,6 +1904,17 @@ main(int argc, char **argv)
 			exec(touchav[0], touchav);
 			_exits("exec");
 		}
+		/* The GPU service picks the driver for the GPU #P found:
+		 * this program is the Mali implementation and hands anything
+		 * else to the driver that owns it.  It exits quietly where
+		 * there is no GPU at all. */
+		pid = rfork(RFPROC|RFNOWAIT|RFFDG|RFNAMEG|RFENVG|RFREND|RFNOTEG);
+		if(pid == 0){
+			char *gpuav[] = { "/boot/gpufs", nil };
+
+			exec(gpuav[0], gpuav);
+			_exits("exec");
+		}
 	}
 	{
 		char *rcargv[] = { "/boot/rc", "-i", "-m", "/boot/rcmain", nil };

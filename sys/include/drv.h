@@ -61,6 +61,10 @@ struct Drv {
 int	drvfind(Drv*, char *class, int wantconsole);
 int	drvfindreg(Drv*, u64 base);	/* by register base */
 int	drvfindexact(Drv*, char *node);	/* by #P node name */
+/* By class and a substring of the compatible string: several blocks can
+ * share a class (cameras are "gpu" on the phone), so a driver that needs a
+ * particular model asks for it. */
+int	drvfindcompat(Drv*, char *class, char *needle);
 
 /* Claim the device: #P lets only the claim's holder map its window, wait
  * for its interrupts or use its regs file, and the claim lasts while the

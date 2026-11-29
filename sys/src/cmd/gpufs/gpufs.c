@@ -2337,6 +2337,26 @@ static DrvFile files[] = {
 	{ "ctl",	0666,	&gpu,	nil,	fswrite },
 };
 
+/*
+ * This program is the Mali Bifrost implementation of the GPU service; any
+ * other GPU in #P is handed to the driver that owns it.  Class "gpu" is
+ * shared with unrelated blocks (the phone classifies its cameras there),
+ * so the model is matched on the compatible string, never on scan order.
+ */
+static struct {
+	char	*compat;	/* substring of the node's compatible */
+	char	*path;
+} backends[] = {
+	{ "qcom,adreno",	"/boot/adrenofs" },
+	{ "qcom,kgsl",		"/boot/adrenofs" },
+};
+
+static char *malicompat[] = {
+	"arm,mali-bifrost",
+	"rockchip,rk3568-mali",
+	"rockchip,rk3568-gpu",
+};
+
 static void
 usage(void)
 {
@@ -2365,12 +2385,36 @@ main(int argc, char **argv)
 	if(argc != 0)
 		usage();
 
-	if(drvfind(&gpu.d, "gpu", 0) < 0){
-		if(info){
-			print("gpufs: no gpu in #P\n");
-			exits("nogpu");
+	/*
+	 * Find *our* GPU, not just any gpu-class node, and hand anything
+	 * else over before it is claimed or mapped.
+	 */
+	{
+		int i, mine = 0;
+
+		for(i = 0; i < (int)nelem(malicompat); i++)
+			if(drvfindcompat(&gpu.d, "gpu", malicompat[i]) == 0){
+				mine = 1;
+				break;
+			}
+		if(!mine){
+			for(i = 0; i < (int)nelem(backends); i++){
+				Drv d;
+
+				if(drvfindcompat(&d, "gpu", backends[i].compat) < 0)
+					continue;
+				if(info)
+					print("gpufs: %s is not Mali, running %s\n",
+					      d.name, backends[i].path);
+				exec(backends[i].path, argv);
+				fprint(2, "gpufs: exec %s: %r\n",
+				       backends[i].path);
+				exits("exec");
+			}
+			if(info)
+				print("gpufs: no driver for the gpu in #P\n");
+			exits("noudev");
 		}
-		drvfail("gpufs: no GPU in #P");
 	}
 	if(drvmap(&gpu.d) < 0){
 		setwhy(&gpu, "cannot map %s: %r", gpu.d.name);

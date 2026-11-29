@@ -186,6 +186,58 @@ drvfindreg(Drv *d, u64 base)
 }
 
 /*
+ * Scan #P for a node of this class whose compatible string contains needle.
+ * Several unrelated blocks can share a class -- cameras are "gpu" on the
+ * phone -- so a driver that must have a particular model looks it up here
+ * instead of taking the first match.
+ */
+int
+drvfindcompat(Drv *d, char *class, char *needle)
+{
+	uchar dirbuf[16384];
+	char strs[512];
+	Dir de;
+	long i, n, m;
+	int fd;
+	Drv t;
+
+	fd = open("#P", OREAD);
+	if(fd < 0)
+		return -1;
+	n = 0;
+	while(n < (long)sizeof dirbuf){
+		m = read(fd, dirbuf + n, sizeof dirbuf - n);
+		if(m <= 0)
+			break;
+		n += m;
+	}
+	close(fd);
+	if(n <= 0)
+		return -1;
+	for(i = 0; i + BIT16SZ <= n; i += GBIT16(dirbuf + i) + BIT16SZ){
+		if(GBIT16(dirbuf + i) <= 0 ||
+		   i + GBIT16(dirbuf + i) + BIT16SZ > n)
+			break;
+		if(convM2D(dirbuf + i, GBIT16(dirbuf + i) + BIT16SZ,
+		   &de, strs) == 0)
+			break;
+		if(strcmp(de.name, ".") == 0 || strcmp(de.name, "dma") == 0 ||
+		   strcmp(de.name, "tee") == 0)
+			continue;
+		if(drvfindexact(&t, de.name) < 0)
+			continue;
+		if(class != nil && strcmp(class, "*") != 0 &&
+		   strcmp(t.klass, class) != 0)
+			continue;
+		if(strstr(t.compat, needle) == nil)
+			continue;
+		*d = t;
+		return 0;
+	}
+	return -1;
+}
+
+/*
  * Registers are granted on a 2 MiB boundary, so segattach the aligned window
  * and offset into it.  The kernel keeps the grant alive; the mapping is plain
  * device memory and there is nothing to flush.
