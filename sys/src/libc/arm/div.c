@@ -36,15 +36,20 @@ __aeabi_uidiv(u32 n, u32 d)
 	return udivmod(n, d, 0);
 }
 
-struct u32pair { u32 quot, rem; };
-
-struct u32pair
+/*
+ * The EABI contract is quotient in r0 and remainder in r1, not a struct
+ * return (which would put a hidden destination pointer in r0).  Pack the
+ * pair in a 64-bit value: the low word lands in r0, the high word in r1.
+ * This is the same bug the kernel copy had (sys/src/9/arm/div.c); rc and
+ * every program that uses % or / on 32-bit ints links this one.
+ */
+unsigned long long
 __aeabi_uidivmod(u32 n, u32 d)
 {
-	struct u32pair r;
+	u32 rem, quot;
 
-	r.quot = udivmod(n, d, &r.rem);
-	return r;
+	quot = udivmod(n, d, &rem);
+	return ((unsigned long long)rem << 32) | quot;
 }
 
 i32
@@ -58,22 +63,18 @@ __aeabi_idiv(i32 n, i32 d)
 	return qneg ? -(i32)q : (i32)q;
 }
 
-struct i32pair { i32 quot, rem; };
-
-struct i32pair
+unsigned long long
 __aeabi_idivmod(i32 n, i32 d)
 {
-	struct i32pair r;
 	int qneg = (n < 0) ^ (d < 0);
 	int rneg = (n < 0);
 	u32 un = n < 0 ? -(u32)n : (u32)n;
 	u32 ud = d < 0 ? -(u32)d : (u32)d;
-	u32 rem;
-	u32 q = udivmod(un, ud, &rem);
+	u32 rem, quot;
 
-	r.quot = qneg ? -(i32)q : (i32)q;
-	r.rem = rneg ? -(i32)rem : (i32)rem;
-	return r;
+	quot = udivmod(un, ud, &rem);
+	return ((unsigned long long)(u32)(rneg ? -(i32)rem : (i32)rem) << 32) |
+		(u32)(qneg ? -(i32)quot : (i32)quot);
 }
 
 void *
