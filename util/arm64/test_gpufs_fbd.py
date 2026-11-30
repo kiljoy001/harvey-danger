@@ -9,6 +9,7 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0xa800a8 10=0xe700e7 ...
     gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 10=0x1e00 ...
     gpufs: fbd fragjob 0=0xa000a 1=0xe000e 2=0xa009001 3=0x0
+    gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 13=0x5 18=0xa0094c0
 
 The full-frame bound is what repainted the scanout with the render target's
 clear colour and timed out on the board: the fragment job clears and writes
@@ -69,7 +70,7 @@ def parse(log):
             quads[-1]["bound"] = tuple(int(g) for g in m.groups())
             continue
         for name, key in (("params", "params"), ("rt", "rt"),
-                          ("fragjob", "job")):
+                          ("fragjob", "job"), ("ivj", "ivj")):
             w = words(line, name)
             if w is not None:
                 quads[-1][key] = w
@@ -142,6 +143,28 @@ def check(q, i):
         bad(f"bound line {b} != rect {x},{y},{x1},{y1} tiles "
             f"{tx},{ty},{mx},{my}")
 
+    # The tiler job must shade every vertex of the quad: Invocations and
+    # Index count are both stored minus one (six vertices = 5), and the
+    # header is a 64-bit INDEXED_VERTEX (type 10).  Leaving Invocations at
+    # the captured triangle's 2 shades three vertices against six indices;
+    # the polygon list then refers to positions that were never written.
+    iv = q.get("ivj", {})
+    if not iv:
+        bad("missing fbd ivj line")
+        return fails, notes
+    if (iv.get(4, 0) & 1) != 1 or ((iv.get(4, 0) >> 1) & 0xF) != 10:
+        bad(f"ivj header {iv.get(4, 0):#x} is not 64-bit INDEXED_VERTEX")
+    nvert = iv.get(8, 0) + 1
+    nindex = iv.get(13, 0) + 1
+    if nvert != 6 or nindex != 6:
+        bad(f"ivj shades {nvert} vertices for {nindex} indices, not 6/6")
+    if iv.get(0x12) != 0xA0094C0:
+        bad(f"ivj tiler context {iv.get(0x12, 0):#x} != 0xa0094c0")
+    if iv.get(9) != 0x28000000 or iv.get(10) != 0x18030008:
+        bad(f"ivj shifts/primitive {iv.get(9, 0):#x}/{iv.get(10, 0):#x} "
+            "changed")
+    notes.append(f"quad {i}: ivj {nvert} vertices, {nindex} indices")
+
     notes.append(f"quad {i}: va {va:#x} pa {q['pa']:#x} stride {stride} "
                  f"rect {x},{y} {w}x{h} bound {tw}x{th} tiles")
     return fails, notes
@@ -191,6 +214,8 @@ def good_log():
             "10=0x1e00 12=0xff00ff00 13=0xff00ff00 14=0xff00ff00 "
             "15=0xff00ff00",
             f"gpufs: fbd fragjob 0=0x{t0:x} 1=0x{t1:x} 2=0x{fbdva | 1:x} 3=0x0",
+            "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 "
+            "13=0x5 18=0xa0094c0",
             f"gpufs: quadtest {name} ok at {x + 32},200",
         ]
     return "\n".join(lines) + "\n"
@@ -208,6 +233,9 @@ def full_frame(log):
                     "9=0x0 10=0x437077f 11=0x1001080 12=0x10000")
         elif "fbd fragjob" in line:
             line = ("gpufs: fbd fragjob 0=0x0 1=0x430077 2=0xa009001 3=0x0")
+        elif "fbd ivj" in line:
+            line = ("gpufs: fbd ivj 4=0x10015 8=0x2 9=0x28000000 "
+                    "10=0x18030008 13=0x5 18=0xa0094c0")
         lines.append(line)
     return "\n".join(lines) + "\n"
 

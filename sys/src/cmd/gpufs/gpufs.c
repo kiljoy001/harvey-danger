@@ -1114,14 +1114,17 @@ quadverts(void *p)
 /*
  * Print the descriptor words the fragment job reads, at the offsets Mesa's
  * genxml gives them: framebuffer parameters 0-12, the render target at
- * +0x80, and the fragment job payload at +0x5a0.  A host-side test decodes
- * these, so a wrong offset or a full-frame bound shows in a serial log.
+ * +0x80, the fragment job payload at +0x5a0, and the indexed vertex job at
+ * +0x300.  A host-side test decodes these, so a wrong offset, a full-frame
+ * bound or a vertex job that shades fewer vertices than it indexes shows in
+ * a serial log.
  */
 static void
 fbddump(u32 *d)
 {
 	u32 *rt = d + 0x80/4;
 	u32 *jp = d + 0x580/4 + 8;
+	u32 *ivj = d + 0x300/4;
 
 	print("gpufs: fbd params 0=%#ux 4=%#ux 8=%#ux 9=%#ux 10=%#ux 11=%#ux 12=%#ux\n",
 	      d[0], d[4], d[8], d[9], d[10], d[11], d[12]);
@@ -1130,6 +1133,8 @@ fbddump(u32 *d)
 	      rt[15]);
 	print("gpufs: fbd fragjob 0=%#ux 1=%#ux 2=%#ux 3=%#ux\n",
 	      jp[0], jp[1], jp[2], jp[3]);
+	print("gpufs: fbd ivj 4=%#ux 8=%#ux 9=%#ux 10=%#ux 13=%#ux 18=%#ux\n",
+	      ivj[4], ivj[8], ivj[9], ivj[10], ivj[0x0D], ivj[0x12]);
 }
 
 static void

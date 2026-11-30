@@ -539,10 +539,14 @@ emit_jobs(uint64_t fbd, uint64_t tilerctx, uint64_t heap,
       h.index = 1;
    }
 
-   /* 1x1x1 vertices in a 1x3x1 group grid; the shift fields are the bit
-    * boundaries of the packed invocation count, so the last one is 32. */
+   /* 1x1x1 vertices in a 1xNx1 group grid; the shift fields are the bit
+    * boundaries of the packed invocation count, so the last one is 32.
+    * Invocations is the vertex count minus one: a 64x64 quad is six
+    * vertices, not the captured triangle's three.  Leaving it at 2 shades
+    * three vertices against an index count of six, and the tiler's
+    * polygon list then has triangles whose positions were never written. */
    pan_section_pack(&ivj, INDEXED_VERTEX_JOB, INVOCATION, inv) {
-      inv.invocations = 2;
+      inv.invocations = quadmode ? 5 : 2;
       inv.workgroups_z_shift = 32;
       inv.thread_group_split = 2;
    }
