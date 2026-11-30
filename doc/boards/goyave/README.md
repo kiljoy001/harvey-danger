@@ -102,6 +102,62 @@ the range only added the windows that expose it (`3f73a23b7` the diagnostic,
 long enough to tick.  Fixed by `08d845216`: `userureg()` now requires a
 non-nil frame with `PsrMusr`.
 
+## ARM32DEBUG build flavour (2026-11-30)
+
+`ARM32DEBUG=1` (build only, off by default) adds:
+
+- UBSan with printing, recoverable handlers (`sys/src/9/arm/ubsan.c`,
+  adapted from `util/arm64/ubsan_standalone.c`) and panic-on-abort
+  variants;
+- `-fstack-protector-strong` with `__stack_chk_guard`/`__stack_chk_fail`
+  (`sys/src/9/arm/stackprot.c`);
+- Quickfit pool paranoia (`sys/src/9/arm/qmalloc.c`): freed user areas are
+  poisoned with 0x55; the header check plus a freed marker catches a
+  second free, including the tail-merge case.
+
+The default build is unchanged: the goyave touch/IRQ/fault-diag image is
+byte-identical (`e2bc71bf36c132e5af1a3ab361f2251d3c380d59532cf17f5b9f1e18822c2586`)
+before and after this work, and contains no `ubsan`/`stack smashing`/pool
+strings.
+
+QEMU virt proofs (build-only seeds run in `userprobe`):
+
+| Seed | Result |
+|---|---|
+| `ARM32TESTUBSAN=1` | `start.c:256:9: runtime error: add_overflow of type type: 0x7fffffff + 0x1`; also found `fmt/dofmt.c:409 negate-overflow` |
+| `ARM32TESTSTACK=1` | `panic: cpu0: stack smashing detected` |
+| `ARM32TESTPOOL=1` | `pool seed: free byte 0x55 (want 0x55)`, then `panic: cpu0: malloc: corrupt allocation arena` on the seeded double free |
+
+The normal ARM32DEBUG virt kernel boots to `%` (one benign UBSan report:
+`fmt/fmtquote.c:116 pointer-overflow 0x0 -> 0x18`).  Default virt builds and
+boots to `%` with zero debug strings.
+
+Host sanitizers: the three host tests build and pass with
+`-fsanitize=address,undefined -fno-sanitize-recover=all`
+(`all 16 parser cases PASS`, `all adi/i2c encoding cases PASS`,
+`all usb probe cases PASS`); a seeded bounds bug is caught by UBSan
+(`index 5 out of bounds`) and a seeded heap overrun by ASan
+(`AddressSanitizer: heap-buffer-overflow`).  A host link of the Plan 9
+fmt/qio code is not done: those sources use the 32-bit Plan 9 `usize`/libc
+ABI, which conflicts with the 64-bit host libc.
+
+QEMU record/replay: the selftest boot records and replays byte-identically
+(`cmp` of the serial logs).  gdb on the replay/normal boot at
+`platform.c:416` and `arm32enterureg` shows the child pid 2 with the same
+`pc 0x25c58`, `psr 0x60000010`, `sp 0x3ffffe88` at both points and
+`d0=2.0`, `d1=0`, `fpscr=0` both saved and restored: the virt context
+switch is internally consistent, so it is a positive control, not a repro
+of the goyave fault.
+
+The one debug image for the coordinator:
+
+| | |
+|---|---|
+| Image | `/tmp/opencode/harvey-goyave-arm32debug.img` |
+| SHA-256 | `24fbe6fbd70ff009cb981155bf0d66b582257c068e78017c916210106716deb8` |
+| Flags | `ARM32DEBUG=1 ARM32TOUCHDIAG=1 ARM32TESTTOUCHIRQ=1 ARM32FAULTDIAG=1` |
+| Default image | `/tmp/opencode/harvey-goyave-irqdiag-default.img` `e2bc71bf...` |
+
 ## Next
 
 See `input-plan.md`: touch is the input.  The first input flash is a
