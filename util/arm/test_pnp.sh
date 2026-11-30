@@ -20,7 +20,7 @@ python3 util/arm/build_kernel.py --board virt --out "$OUT" >/dev/null || {
 	printf "cat '#P/enumerate'\n"
 	sleep 3
 } | timeout 20 qemu-system-arm -M virt -cpu cortex-a7 -m 512 -nographic \
-	-monitor none -kernel "$OUT/harvey-arm32" >"$LOG" 2>&1
+	-monitor none -kernel "$OUT/harvey-arm32.bin" >"$LOG" 2>&1
 # timeout is expected: the guest sits at the rc prompt
 true
 
