@@ -135,7 +135,7 @@ enum {
 	HeapVa		= 0x08000000ULL,	/* tiler heap for the draw diagnostic */
 	SrcVa		= 0x0b000000ULL,	/* blit source surface */
 	VarVa		= 0x0c000000ULL,	/* position + varying buffer */
-	Heapsize	= 4*1024*1024,
+	Heapsize	= 16*1024*1024,
 	TileShift	= 4,			/* 16x16 pixel tiles */
 	FbMaxPages	= 4096,
 };
@@ -1307,6 +1307,33 @@ tilerdump(Gpu *g)
 	}
 }
 
+/*
+ * Mesa's pan_select_tiler_hierarchy_mask (pan_desc.c:1582-1640): the
+ * level covering the whole framebuffer must be enabled, and the finest
+ * levels may be dropped to fit the bin budget.  max_levels is
+ * GPU_TILER_FEATURES bits 11:8 (pan_props.c:29).  The 64x64 capture's
+ * mask 6 (32/64px only) does not cover a 1920x1080 frame.
+ */
+static u32
+tilermask(Gpu *g, u32 w, u32 h)
+{
+	static u32 def[] = { 0, 0x80, 0x82, 0xa2, 0xaa, 0xea, 0xee, 0xfe };
+	u32 levels, last, x, mask;
+
+	levels = (g->tiler >> 8) & 0xf;
+	if(levels > 0 && levels < (u32)nelem(def))
+		mask = def[levels];
+	else
+		mask = 0xff;
+	x = (w > h ? w : h);
+	x = (x + 15) / 16;
+	for(last = 0; x != 0; last++)
+		x >>= 1;
+	if(last > 8)
+		mask <<= last - 8;
+	return mask;
+}
+
 static void
 gpudraw(Gpu *g, int mode)
 {
@@ -1521,10 +1548,17 @@ gpudraw(Gpu *g, int mode)
 			d[8] = wh;			/* FBD width/height */
 			d[10] = wh;			/* bound max */
 			d[0x4CC/4] = wh;		/* tiler context fb size */
+			/* Keep the sample pattern, replace the mask. */
+			d[0x4C4/4] = (d[0x4C4/4] & ~0x1fffu) |
+			             tilermask(g, 1920, 1080);
 			d[0x5A0/4 + 1] = 119 | (67 << 16);	/* tile max */
 			d[0x13C/4] = wh;		/* viewport scissor max */
 			if(mode == 9){
 				u32 tx = (u32)(quadx >> TileShift);
+
+				print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
+				      FbVa, fi.pa, fi.stride, quadx, quady,
+				      quadw, quadh);
 				u32 ty = (u32)(quady >> TileShift);
 				u32 mx = (u32)((quadx + quadw - 1) >> TileShift);
 				u32 my = (u32)((quady + quadh - 1) >> TileShift);
@@ -1562,9 +1596,6 @@ gpudraw(Gpu *g, int mode)
 		print("gpufs: draw target scanout %#llux stride %ud %s\n",
 		      FbVa, fi.stride,
 		      (mode == 7 || mode == 8 || mode == 9) ? "full" : "64x64");
-		if(mode == 9)
-			print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
-			      FbVa, fi.pa, fi.stride, quadx, quady, quadw, quadh);
 	}
 	if(mode == 8){
 		u32 *src;

@@ -4,7 +4,7 @@
 After the tiler job completes and before the fragment job starts, gpufs
 prints what the tiler wrote:
 
-    gpufs: tiler ctx pl=0x3000808000 mask=0x6 fb=1920x1080 heap=0x8009480
+    gpufs: tiler ctx pl=0x3000808000 mask=0xff fb=1920x1080 heap=0x8009480
     gpufs: tiler heap base=0x8000000 bottom=0x8008100 top=0x8400000
     gpufs: tiler pl 0x0 0x0 ...
     gpufs: tiler ts 32 tile 5,5 hdr 0x... 0x... body 0x... ...
@@ -193,7 +193,7 @@ def fixture(good=True):
           "rect 168,168 64x64\n"
     tagged = (3 << 36) | (0x8000000 + 0x8000)   # tag | polygon list address
     lines = [hdr,
-             f"gpufs: tiler ctx pl={tagged:#x} mask=0x6 fb=1920x1080 "
+             f"gpufs: tiler ctx pl={tagged:#x} mask=0xff fb=1920x1080 "
              "heap=0x8009480",
              "gpufs: tiler heap base=0x8000000 bottom=0x8008100 "
              "top=0x8400000",
