@@ -158,6 +158,26 @@ The one debug image for the coordinator:
 | Flags | `ARM32DEBUG=1 ARM32TOUCHDIAG=1 ARM32TESTTOUCHIRQ=1 ARM32FAULTDIAG=1` |
 | Default image | `/tmp/opencode/harvey-goyave-irqdiag-default.img` `e2bc71bf...` |
 
+### fmtquote NULL pointer arithmetic (2026-11-30)
+
+The ARM32DEBUG tablet boot caught `fmtquote.c:114` (line 116 in the arm
+build): `me = sin + q->nbytesin` is computed even when `sin == nil`, and
+`rme = rin + q->nrunesin` even when `rin == nil`.  Adding a non-zero length
+to a null pointer is UB; UBSan reported `applying non-zero offset 24 to null
+pointer` (`0x0 -> 0x18`).  The pointers are only used in the matching
+`if(sin)` / `else` branch, so the bad value is never dereferenced or
+written: this is a real UB but not a memory-corruptor, and it cannot explain
+the rfork frames or the exec fault.  It is also not the `fprint` literal
+loss: `fprint("fork-vfp=%d", ...)` does not use `%q`/`%Q`.
+
+Fix: guard both pointer additions with the non-null test.  Host test
+`util/arm/test_fmt.sh` builds the Plan 9 fmt core (`dofmt.c`, `fmt.c`,
+`fmtquote.c`) with clang-23 `-fsanitize=address,undefined` and calls `%Q`
+and `%q` with 24-byte Rune/char strings, NULL inputs and the plain path.
+Before the fix, clang reports `fmtquote.c:114:9: runtime error: applying
+non-zero offset 24 to null pointer` and exits 1; after the fix:
+`all fmt quote cases PASS`.
+
 ## Next
 
 See `input-plan.md`: touch is the input.  The first input flash is a

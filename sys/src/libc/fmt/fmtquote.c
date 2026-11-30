@@ -111,9 +111,13 @@ qstrfmt(char *sin, Rune *rin, Quoteinfo *q, Fmt *f)
 	int nc, w;
 
 	m = sin;
-	me = m + q->nbytesin;
+	me = nil;
+	if(m != nil)
+		me = m + q->nbytesin;
 	rm = rin;
-	rme = rm + q->nrunesin;
+	rme = nil;
+	if(rm != nil)
+		rme = rm + q->nrunesin;
 
 	w = f->width;
 	fl = f->flags;
