@@ -1195,12 +1195,24 @@ fbddump(Gpu *g, u32 *d, u32 *vs)
 		print("gpufs: fbd mem pool=%#llux heap=%#llux var=%#llux pos=%#llux\n",
 		      g->drawpa, g->heappa, g->varpa, g->pospa);
 		{
-			u32 *pool = g->drawbuf;
+			/*
+			 * Use the same base as the other dumps (d is
+			 * pool+0x9000), and print both bases: if g->drawbuf
+			 * and d-0x9000 differ, this dump was reading the
+			 * wrong pool and "zero" says nothing about the GPU.
+			 */
+			u8 *pb = (u8 *)d - 0x9000;
 
+			print("gpufs: fbd varbase drawbuf=%#llux dbase=%#llux\n",
+			      (u64)(uintptr)g->drawbuf, (u64)(uintptr)pb);
 			print("gpufs: fbd vartab gen=%#ux pos=%#ux v0=%#ux v1=%#ux v2=%#ux f0=%#ux\n",
-			      *(u32 *)(pool + 0x92a0), *(u32 *)(pool + 0x92b0),
-			      *(u32 *)(pool + 0x2040), *(u32 *)(pool + 0x2048),
-			      *(u32 *)(pool + 0x2050), *(u32 *)(pool + 0x2080));
+			      *(u32 *)(pb + 0x92a0), *(u32 *)(pb + 0x92b0),
+			      *(u32 *)(pb + 0x2040), *(u32 *)(pb + 0x2048),
+			      *(u32 *)(pb + 0x2050), *(u32 *)(pb + 0x2080));
+			print("gpufs: fbd fragrsd 0=%#ux 3=%#ux 4=%#ux blend %#ux %#ux %#ux %#ux\n",
+			      d[0x240/4 + 0], d[0x240/4 + 3], d[0x240/4 + 4],
+			      d[0x280/4 + 0], d[0x280/4 + 1], d[0x280/4 + 2],
+			      d[0x280/4 + 3]);
 		}
 		print("gpufs: fbd tilerctx 0=%#ux 1=%#ux 2=%#ux 3=%#ux 6=%#ux 7=%#ux\n",
 		      d[0x4C0/4 + 0], d[0x4C0/4 + 1], d[0x4C8/4],
@@ -1701,8 +1713,19 @@ gpudraw(Gpu *g, int mode)
 	      r == 0 ? "PASS" : (r == -1 ? "FAIL" : "TIMEOUT"), raw, stat, jsname(stat),
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
-	if(mode == 9 && r == 0)
+	if(mode == 9 && r == 0){
+		u32 *pb;
+
+		drvdmacache(DrvInval, g->pospa, 4096);
+		drvdmacache(DrvInval, g->varpa, 4096);
+		pb = g->posbuf;
+		print("gpufs: fbd posttiler pos %#ux %#ux %#ux %#ux\n",
+		      pb[0], pb[1], pb[2], pb[3]);
+		pb = g->varbuf;
+		print("gpufs: fbd posttiler var %#ux %#ux %#ux %#ux\n",
+		      pb[0], pb[1], pb[2], pb[3]);
 		tilerdump(g);
+	}
 
 	r = submitat(g, 0, 0xa009580, 0x87b00, &raw, &stat);
 	print("gpufs: draw frag %s raw %#ux js %#ux(%s) as %#ux addr %#llux\n",

@@ -75,6 +75,11 @@ ATTRDESC = re.compile(
 VARY = re.compile(r"fbd vary ((?:0x[0-9a-f]+ ?){4,8})")
 MEM = re.compile(r"fbd mem pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
                  r"var=(0x[0-9a-f]+)")
+VARBASE = re.compile(r"fbd varbase drawbuf=(0x[0-9a-f]+) dbase=(0x[0-9a-f]+)")
+FRAGRSD = re.compile(
+    r"fbd fragrsd 0=(0x[0-9a-f]+) 3=(0x[0-9a-f]+) 4=(0x[0-9a-f]+) "
+    r"blend (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)")
+POSTT = re.compile(r"fbd posttiler (pos|var) ((?:0x[0-9a-f]+ ?){4})")
 VARTAB = re.compile(
     r"fbd vartab gen=(0x[0-9a-f]+) pos=(0x[0-9a-f]+) v0=(0x[0-9a-f]+) "
     r"v1=(0x[0-9a-f]+) v2=(0x[0-9a-f]+) f0=(0x[0-9a-f]+)")
@@ -84,6 +89,10 @@ TCTX = re.compile(
 SHADERS = re.compile(
     r"fbd shaders vs (0x[0-9a-f]+)\+(\d+) sec (0x[0-9a-f]+) "
     r"frag (0x[0-9a-f]+)\+(\d+)")
+
+
+def fbits(f):
+    return struct.unpack("<I", struct.pack("<f", f))[0]
 
 
 def parse(log):
@@ -122,6 +131,19 @@ def parse(log):
         m = ATTRDESC.search(line)
         if m:
             quads[-1]["ad"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = VARBASE.search(line)
+        if m:
+            quads[-1]["vb"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = FRAGRSD.search(line)
+        if m:
+            quads[-1]["fr"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = POSTT.search(line)
+        if m:
+            quads[-1].setdefault("pt", {})[m.group(1)] = [
+                int(w, 16) for w in m.group(2).split()]
             continue
         m = VARTAB.search(line)
         if m:
@@ -368,6 +390,24 @@ def check(q, i):
 
     # Tiler context offsets (v7.xml:1306-1316): Polygon List word 0/1,
     # Hierarchy Mask word 2, FB size word 3, Heap descriptor word 6/7.
+    vb = q.get("vb")
+    if vb is None:
+        bad("missing fbd varbase line")
+    elif vb[0] != vb[1]:
+        bad(f"varbase drawbuf {vb[0]:#x} != dbase {vb[1]:#x}: the vartab "
+            "dump read a different pool")
+    fr = q.get("fr")
+    if fr is not None:
+        if fr[0] != 0xA003200:
+            bad(f"frag RSD shader {fr[0]:#x} is not 0xa003200")
+        if (fr[1] & 0xFFFF) != 0 or ((fr[1] >> 16) & 0xFFFF) != 1:
+            bad(f"frag RSD counts {fr[1]:#x} are not 0 attributes / 1 varying")
+    pt = q.get("pt", {})
+    if "pos" in pt:
+        want = fbits(float(x))
+        if pt["pos"][0] != want or pt["pos"][1] != want:
+            bad(f"post-tiler position {[hex(v) for v in pt['pos'][:2]]} "
+                f"is not ({x}.0,{x}.0) = {want:#x}")
     vt = q.get("vt")
     if vt is None:
         bad("missing fbd vartab line")
@@ -496,8 +536,14 @@ def good_log():
             "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000 pos=0x8700000",
             "gpufs: fbd tilerctx 0=0x0 1=0x0 2=0xff 3=0x437077f "
             "6=0xa009480 7=0x0",
+            "gpufs: fbd varbase drawbuf=0x8100000 dbase=0x8100000",
             "gpufs: fbd vartab gen=0xc000001 pos=0xd000001 v0=0x2fc00001 "
             "v1=0x17c39c00 v2=0x37c00000 f0=0x37c00000",
+            "gpufs: fbd fragrsd 0=0xa003200 3=0x10000 4=0x40102200 "
+            "blend 0x200 0xf0122122 0x19 0xed000",
+            f"gpufs: fbd posttiler pos 0x{fbits(float(x)):x} "
+            f"0x{fbits(float(x)):x} 0x3f000000 0x3f800000",
+            "gpufs: fbd posttiler var 0x0 0x0 0x0 0x0",
             "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in vary),
             f"gpufs: quadtest {name} ok at {x + 32},200",
         ]
