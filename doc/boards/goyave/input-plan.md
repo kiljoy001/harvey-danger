@@ -349,6 +349,40 @@ vendor-sc source:
 - `adi.c:244-266` writes the ANA address directly; there is no separate
   latch timing spec in the provided sources.
 
+### What the abort guard can and cannot do
+
+The guard is tested for real in QEMU virt with a build-only hook
+(`ARM32TESTGUARD=1` guarded, `=2` unguarded; the hook is not compiled into
+the goyave image):
+
+- Unguarded read of `0x90000000` (an unmapped section) panics:
+  `arm32: kernel read fault addr 90000000` then `panic: cpu0: kernel fault`.
+- Guarded read and write of the same address print
+  `touch: fault at 0x90000000 (read)` / `(write)`, return, the boot reaches
+  `HARVEY-ARM32 RC START` and `%`, and a following 50 ms `tsleep` completes
+  (`guard: sleep ok`), so the SPL and timer state are intact.
+- A mapped Device address with no responder on virt (`0x10000000`) raises
+  **no abort at all**; QEMU returns `0x5a5a5a5a`.  The guard cannot see a
+  dead block that answers with data.
+
+Limits, stated rather than assumed:
+
+- On goyave the whole SC8830 windows are mapped as 1 MiB Device sections
+  (`mmu.c:84,86`), so a gated block is **not** a translation fault: the
+  access reaches the bus.  The test above proves the recovery mechanism,
+  not that a gated block faults synchronously.
+- A bus error on a read is normally reported as a precise external data
+  abort, which this guard catches.  A buffered write can report an
+  imprecise external abort, whose DFAR is UNKNOWN; the guard would still
+  longjmp, but the printed address can be stale or wrong.  This kernel
+  never sets CPSR.A (`context.S:87-91` masks only I and F), so imprecise
+  aborts are taken whenever the bus reports them.
+- A slave that never responds (bus hang) raises no abort; only the
+  per-block start/done prints localise it.  The RK3566 NPU bring-up hit
+  exactly this: with the rail off the block took the bus down and the
+  fault surfaced later as an external abort with stale ESR/FAR
+  (`doc/drivers/npu.md:8-15`).
+
 ### 2. Pure parser, test-first (no kernel dependency)
 
 Write the parser before the I2C driver: bytes in, touch events out.  It must

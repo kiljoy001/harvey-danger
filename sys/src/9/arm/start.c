@@ -131,6 +131,15 @@ userprobe(void *arg)
 #ifdef ARM32TOUCHDIAG
 	touchdiag();
 #endif
+#ifdef ARM32TESTGUARD
+	touchguardtest();
+	{
+		Proc *up = externup();
+		print("guard: sleep\n");
+		tsleep(&up->sleep, return0, 0, 50);
+		print("guard: sleep ok\n");
+	}
+#endif
 	/*
 	 * Run the bootstrap: it execs /boot/init from the root namespace,
 	 * so the whole exec path is exercised on every boot.

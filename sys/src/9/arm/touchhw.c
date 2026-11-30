@@ -371,6 +371,39 @@ printhex(u8 *b, int n)
 	print("\n");
 }
 
+#ifdef ARM32TESTGUARD
+/*
+ * QEMU-only abort-guard test.  0x90000000 is outside the virt RAM map
+ * (arm32mmuinit maps only up to DRAMTOP 0x80000000), so the translation
+ * fault is synchronous.  Built only with ARM32TESTGUARD=1|2.
+ */
+void
+touchguardtest(void)
+{
+	u32 v;
+
+#if ARM32TESTGUARD == 2
+	print("guard: read %#x unguarded\n", 0x90000000);
+	v = *(volatile u32*)0x90000000;	/* unguarded: must panic */
+	print("guard: unguarded read returned %#x\n", v);
+#else
+	/* 0x90000000: unmapped -> translation fault (precise). */
+	print("guard: read %#x\n", 0x90000000);
+	v = rd(0x90000000);
+	print("guard: guarded read returned %#x\n", v);
+	wr(0x90000000, 0);
+	print("guard: guarded write returned\n");
+	/* 0x10000000: mapped Device on virt but no slave answers. */
+	print("guard: read %#x (device hole)\n", 0x10000000);
+	v = rd(0x10000000);
+	print("guard: guarded device read returned %#x\n", v);
+	wr(0x10000000, 0);
+	print("guard: guarded device write returned\n");
+#endif
+	print("guard: done\n");
+}
+#endif
+
 void
 touchdiag(void)
 {
