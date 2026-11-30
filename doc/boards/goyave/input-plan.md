@@ -253,6 +253,42 @@ start `MBN\x01M1HS`.
   it to 0x05.  0xA0 is written by the test/image data sender, not by
   normal touch events.
 
+### Which firmware the chip runs (2026-11-30)
+
+The real stock kernel (`Image`, Linux 3.10.17 GOYAVEWIFI_EUR_OPEN) embeds
+three builtin firmware images.  Their `struct builtin_fw {name, data,
+size}` table is at Image file `0x976b88` (vaddr `0xc097eb88`); names at
+`0xc095a658` (KANAS), `0xc095a678` (`melfas_mms400.fw`), `0xc095a690`
+(`melfas_mms400_G1F.fw`):
+
+| image | Image file | size | sha256 | MIP sections (boot/core/custom/param) |
+|---|---|---|---|---|
+| `KANAS_NEW_TSP_FW.mfsb` | `0x75aee8` | `0x5040` | `93db4741…f23ca3c` | M1HS, not MMS449 |
+| `melfas_mms400.fw` | `0x75ff28` | `0xc060` | `514506c8…e280058` | `0x122 / 0x122 / 0x117 / 0x117` |
+| `melfas_mms400_G1F.fw` | `0x76bf88` | `0xc060` | `e4f558d3…f013cac44` | `0x122 / 0x126 / 0x146 / 0x146` |
+
+The header is `struct mms_bin_hdr` (`melfas_mms400.h:224-240`: `tag[8]`,
+`core_version`, `section_num`, `contains_full_binary`, reserved,
+`binary_offset`, `binary_length`, ...), then one `struct mms_fw_img`
+(`:245-253`: `type`, `version`, `start_page`, `end_page`, `offset`,
+`length`) per section, 4 here, 0x20 + 4*0x10 = 0x60 bytes before the
+0xc000-byte binary.
+
+touchdiag5 read **0122 0122 0117 0117**, which is exactly
+`melfas_mms400.fw`, not G1F.  The chip therefore runs the plain image; our
+earlier M4HP RE (core 0x118) is two builds behind it but the same code
+shape (stock core 0x122 is the 0x118 image with functions shifted by
++0xe8; G1F core 0x126 is the same map again).  Full findings and offsets:
+`touch-firmware-findings.txt` in this directory.
+
+The stock driver selects the image by two board pins (`tsp_vendor_1` /
+`tsp_vendor_2`): rule `g81 != 0 -> 3`, else `g83 == 0 -> 0` else `3`, then
+`g81 == 1 && g83 == 1 -> 0x11`; type 3 loads the G1F image, every other
+type the plain one.  The stock DT node `mms_ts@48` names `d_gpio 81` and
+`d_gpio 83` for those pins, `d_gpio 82` for INT, and `max_x 0x400`,
+`max_y 0x258`.  The diagnostic now prints both pin levels and the
+resulting type, read-only.
+
 ### Inferred / design consequences
 
 - Probe prints event format/size and their I2C errors; it chooses 6 for
@@ -348,6 +384,13 @@ vendor-sc source:
 - The 0x20 BT532 alternate address is from the RE/plan, not vendor-sc.
 - `adi.c:244-266` writes the ANA address directly; there is no separate
   latch timing spec in the provided sources.
+
+The touch register map above comes from the M4HP RE of the core 0x118
+image.  The stock Image embeds core 0x122 and G1F 0x126; the RE comparison
+(`touch-firmware-findings.txt`) finds the same register dispatch, event
+format table and INT logic in both, so the map holds for the shipped
+firmware.  The version registers prove the chip runs the plain 0x122
+image, not G1F.
 
 ### What the abort guard can and cannot do
 
@@ -467,22 +510,23 @@ The first input image is a **read-only diagnostic**, not the keyboard:
 4. Read `R0=0x06`, `R1=0x11` (trigger type); print it.  Default 1 is the
    INT pin.  If it is 2, poll `R0=0x06`, `R1=0x01` (event-ready) instead
    of waiting on the GPIO.
-5. Enable `AON_APB_EB0` bit 3 (GPIO) before any GPIO register, with a
-   short delay.  Configure GPIO 82 as level-low (`IS=1`, `IBE=0`,
-   `IEV=0`, `IE=1`, `INEN=1`, `DIR=0`, set `DMSK`, clear `IC`).  The
-   first diagnostic polls `MIS` bit 2 instead of routing the d-gpio
-   parent through the GIC; the GIC route is the next step.  It prints
-   `DATA` for the pin level and `MIS`/`RIS` for the IRQ, plus an IRQ
-   counter, once a second for 10 s so a dead INT is visible.  On each
-   event it prints the packet-info byte, reads `1 + size` bytes from
-   `R0=0x02`, `R1=0x10` in one transfer, prints the full raw packet, and
-   parses with the chosen 6/8-byte event size.  Each new register block
-   has a start/done line, and a data abort is caught and printed as
-   `touch: fault at <addr>`.
-6. No firmware writes, no flash commands, no `#m`/keyboard in this image.
-7. If touch events never arrive, the printed status/format/size/trigger
-   and the raw GPIO `MIS` value make the next step measurable.  Normal
-   status is 0x05; 0xA0 is the test/image sender, not a touch event.
+5. Enable `AON_APB_EB0` bit 3 (GPIO clock, `gpio-eic.c:654`) and read the
+   DATA bit of `tsp_vendor_1` (`d_gpio 81`) and `tsp_vendor_2`
+   (`d_gpio 83`): a GPIO level is the DATA register bit of the pin's
+   group of 16 (`gpio-eic.c:33-42`).  Print both levels and the stock
+   selection rule's result (3 = G1F image, 0 or 0x11 = plain image).
+   Read-only: no pin is configured or driven.
+6. Thirty-second watch, no GPIO watch: print `TOUCH THE SCREEN NOW (30 s)`,
+   poll the event info at `R0=0x02`, `R1=0x10` every 50 ms, and when the
+   size is sane read `1 + size` bytes in one transfer (the read to the end
+   deasserts INT, so no GPIO acknowledge is needed).  Print any packet as
+   one short `touch: pkt ..` line and each contact as
+   `touch: ev id .. x .. y .. down ..`; a 1 Hz heartbeat and a 5 s
+   countdown keep the screen alive without filling it.  The window is
+   real time from `fastticks` (AON counter on goyave).  The previous
+   GPIO82/MIS watch was removed after the touchdiag6 freeze; the cause is
+   still open, so this image does not touch the GPIO IRQ path.
+7. No firmware writes, no flash commands, no `#m`/keyboard in this image.
 
 The implemented diagnostic (`sys/src/9/arm/touchhw.c`) prints:
 
@@ -491,19 +535,19 @@ touch: i2c1 0x70600000, probe 0x48 then 0x20
 touch: 0x48 ack
 touch: product '...'
 touch: ic id 0x..
-touch: versions ....
-touch: x 1024 y 600 nodes ../.. keys .
+touch: versions 0122 0122 0117 0117
+touch: x 600 y 1024 nodes ../.. keys .
 touch: ready status 0x05
 touch: event format 0 (err 0) size 6 (err 0) chosen 6 trigger 1
-touch: gpio clock on
-touch: gpio clock ok
-touch: GPIO82 level-low; 10 s level/counter:
-touch: gpio82 data 1 mis 0 ris 0 irqs 0
-touch: ... (once a second; data/MIS/RIS/IRQ count)
-touch: raw events follow
-touch: info 06 size 6 irqs 1
-touch: raw 06 c1 ...
-touch: event id 0 key -1 x ... y ... down 1
+touch: tsp gpio81 0 gpio83 0 type 0x0 (mms400 fw)
+touch: TOUCH THE SCREEN NOW (30 s)
+touch: 30 s left
+touch: beat 0 pkts 0
+touch: 25 s left
+touch: beat 1 pkts 0
+...
+touch: watch done, 0 packets, 600 polls
+touch: diagnostic done
 ```
 
 If neither address ACKs, it prints the vddsim2 read values, enables only

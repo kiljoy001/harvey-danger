@@ -1,0 +1,31 @@
+G1F / stock firmware findings (lead 10, 2026-11-30).  Source: scratchpad/stockk/Image (decompressed stock kernel, Linux 3.10.17-1172664, from harvey-goyave .scratch/tablet-backup/ker.img).  Image vaddr = 0xc0008000 + file offset.
+
+1. Embedded firmware (struct builtin_fw {name,data,size} table at Image file offset 9923464 = vaddr 0xc097eb88; entries 12 bytes each: KANAS first; names at 0xc095a658 KANAS, 0xc095a678 mms400.fw, 0xc095a690 G1F):
+  KANAS_NEW_TSP_FW.mfsb   Image file off 0x75aee8 size 0x5040  (tag MBN\1 M1HS: the other, KANAS/MMS-4xx-M1HS chip)
+  melfas_mms400.fw        Image file off 0x75ff28 size 0xc060  (MBN\1 M4HP, core ver 0x122)
+  melfas_mms400_G1F.fw    Image file off 0x76bf88 size 0xc060  (MBN\1 M4HP, core ver 0x126)
+  sha256 of the extracted blobs (copies in scratchpad/mms/G1F/):
+  514506c8cc374598de4bffdadfbff099453144e82066a46e07fb5ad10e280058  G1F/melfas_mms400.fw
+  e4f558d361e054a36741144a06950c6ad81f54821821363a6cfe213f013cac44  G1F/melfas_mms400_G1F.fw
+  93db4741fab1a73b4cf1a78247ac4cbd81cd053c0bc56aa6e06b0f6a6f23ca3c  G1F/KANAS_NEW_TSP_FW.mfsb
+  Format (same parser as parse.py): header 0x60, binary 0xc000 at 0x60, 4 sections (boot 0x0000/0x400, core 0x400/0x9400, custom 0x9800/0x1400, param 0xac00/0x1400).
+  melfas_mms400.fw : boot 0x122, core 0x122, custom 0x117, param 0x117
+  melfas_mms400_G1F.fw: boot 0x122 (identical bytes to mms400.fw), core 0x126, custom 0x146, param 0x146
+  The community ihex we RE'd (HPbin.bin) is core 0x118 / custom,param 0x113: an OLDER build, not what is in the stock kernel.
+
+2. WHAT THE CHIP RUNS.  touchdiag5 read versions 0122 0122 0117 0117 (boot, core, custom, param).  That is EXACTLY melfas_mms400.fw (boot 0x122 core 0x122 custom 0x117 param 0x117).  It is NOT G1F (would read 0122 0126 0146 0146).  So the chip runs the plain mms400.fw; the earlier guess that it runs G1F is refuted by the version registers.
+
+3. HOW THE STOCK DRIVER PICKS (stock Image, mms_firmware_check at vaddr 0xc0416070, mms_fw_update_from_kernel at 0xc0416ec4):
+  - DT node i2c@f536c000/mms_ts@48 (stock DTB extracted at scratchpad/stockk/dt/stock.dtb/.dts, DTB found at ker.img offset 0x57f000): compatible melfas,mms_ts; reg 0x48; gpios <&gpio 82 0> (INT, GPIO82 as found); tsp_vendor_1 <&gpio 81 0>; tsp_vendor_2 <&gpio 83 0>; mms_ts,max_x = 0x0400, max_y = 0x0258 (1024 x 600: the DT axis sizes, the chip reports native 600 x 1024, so the driver/DT swaps axes).
+  - mms_firmware_check reads GPIO81 and GPIO83: if (g81 != 0) type = 3; else if (g83 == 0) type = 0 else type = 3; then if (g81 == 1 && g83 == 1) type = 0x11.  Stored at info+0x39c.
+  - mms_fw_update_from_kernel: type == 3 -> request_firmware("melfas/melfas_mms400_G1F.fw"); any other (0, 0x11) -> "melfas/melfas_mms400.fw".  Then mms_flash_fw(info, data, size, force, ...) up to 3 retries.
+  - Consequence for goyave: ID pins read (81,83) = (0,0) or (1,1) on this unit (chip is on mms400.fw).  A diag that reads GPIO81 and GPIO83 would confirm which; a unit with (1,0)/(0,1) would be a G1F panel.  Our driver never flashes (the stock flash path only runs when versions differ; Scott: never write touch firmware).
+
+4. RE of the stock core 0x122 vs the RE'd core 0x118 (scripts cmpcode.py, regmap.py in scratchpad/mms; images STK.bin = mms400.fw flash image, G1Fb.bin = G1F):
+  - Code similarity 90.7% instruction-for-instruction with branch/literal operands masked; every function from the M4HP findings maps with a constant +0xe8 offset: 0x5b70->0x5c58 (trigger/INT select), 0x5bb4->0x5c9c (info byte), 0x5bf0->0x5cd8, 0x5cbc->0x5da4 (alert), 0x5fc4->0x60ac, 0x738c->0x7504 (event builder), 0x372c->0x3814 (INT assert), 0x375c->0x3844, 0x60bc->0x61a4 (reg write lookup), 0x611c->0x6204.  The instruction streams of these functions are identical.  The only large difference is a removed 134-instruction block (RE'd 0xb3e-0xc52) that the stock core lacks.
+  - Register dispatch (static data base flash 0x8ff0 -> RAM 0x20000028; descriptor array 0x200003f8): R0=01 INFO 00 name, 20 versions, 30 section bounds, 40 build date, 50 'MIP' proto name, 70 IC id; R0=02 EVENT 00 (+4/5 event format, +6 size), 10 info byte, 11 data; R0=06 CTRL 00 status (init 05), 01 event-ready, 10 mode (init 00), 11 trigger type (init 01); R0=08 PARAM; 0A TEST; 0C IMAGE; 10 LOG; 12 ff.  IDENTICAL to the 0x118 map except RAM addresses (+0x10).  Event size table {6,8} at flash 0x8edc (was 0x8d60), same default trigger type INTR (1), same status 05.
+  - G1F (core 0x126): same structure (function map +0x0f4..0xfc offsets, 90.8% same), same register map (descriptor array 0x200003fc, static data 0x8fe4), same event-size table at 0x8ed0.  Differences are only builds/calibration (custom/param sections differ in 1104 bytes of param; product tag 'GOYA' is at 0xac80 in all three images).
+  => Everything in M4HP-findings.txt (register map, 6-byte event format, INT = trigger type 1 assert line / read to end deasserts, status/ready bytes) applies to the chip's real firmware.  No change to the touch driver or to touchdiag's assumptions follows from G1F.
+  Open: ic id 0x70 reads 0 on the chip (MIP_R1_INFO_IC_ID entry is in the table 70->RAM 0x2000075d, init 0xff in flash, filled at runtime: the stock core may never fill it; vendor driver does not read it either).
+
+5. Items to add to the diag (cheap, read-only): read GPIO81 and GPIO83 and print them (tsp_type); the DT's max_x/max_y 1024/600 vs chip 600/1024.

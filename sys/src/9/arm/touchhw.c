@@ -256,6 +256,32 @@ touchpower(void)
 
 /* GPIO regs/order gpio-eic.c:32-50; DMSK=1 :170; DIR/INEN :183-184;
  * level-low :411-414; IE :360/368; IC :352; GPIO clock :652. */
+/*
+ * tsp_vendor pins 81 and 83: the stock driver picks the firmware image from
+ * them (goyave stock kernel, scratchpad G1F findings; DT node mms_ts uses
+ * tsp_vendor_1 = d_gpio 81, tsp_vendor_2 = d_gpio 83, INT = d_gpio 82).
+ * A GPIO level is the DATA bit of its group of 16:
+ * gpio-eic.c:40-42 REG_GPIO_DATA 0x00, gpio-eic.c:33-34 group offset 0x80.
+ * The block clock is AON_APB_EB0 bit 3 (gpio-eic.c:654; __regs_aon_apb.h:101).
+ */
+static void
+tspvendor(void)
+{
+	u32 a, g81, g83, type;
+
+	wr(AonApbEb0, rd(AonApbEb0) | (1u << 3));
+	microdelay(10);
+	a = GpioBase + (81 / 16) * GpioGroup;
+	g81 = (rd(a + GpioData) >> (81 % 16)) & 1;
+	a = GpioBase + (83 / 16) * GpioGroup;
+	g83 = (rd(a + GpioData) >> (83 % 16)) & 1;
+	type = g81 != 0 ? 3 : (g83 == 0 ? 0 : 3);
+	if(g81 == 1 && g83 == 1)
+		type = 0x11;
+	print("touch: tsp gpio81 %d gpio83 %d type %#x (%s fw)\n",
+		g81, g83, type, type == 3 ? "G1F" : "mms400");
+}
+
 static int touchirqs;
 
 static void
@@ -404,7 +430,7 @@ touchdiag(void)
 	print("touch: event format %d (err %d) size %d (err %d) chosen %d trigger %d\n",
 		format, ferr, eread, serr, esize, trigger);
 	print("touch: event config done\n");
-
+	tspvendor();
 	touchpoll(1, esize);
 	print("touch: diagnostic done\n");
 }
