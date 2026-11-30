@@ -283,6 +283,95 @@ start `MBN\x01M1HS`.
 
 Never write the touch firmware.
 
+## Touch as a user-level `#P` driver (architecture, 2026-11-30)
+
+Decision: the kernel owns the **interrupt and the I2C transaction**; a user
+process owns the **MIP parse, the panel map and the input9core feed**.  No
+gesture or policy code goes into the kernel, and the driver never writes
+touch firmware.
+
+The vendor bring-up this is built from is in the harvey-goyave commits
+`6444a8ba8` ("cite the vendor touch bring-up and diff touchhw against it")
+and `dfb4337f1` ("power-cycle the touch chip and read packets like the
+vendor"), with the firmware RE in `touch-firmware-findings.txt` and
+`M4HP-findings.txt` (event builder `0x738c`, info byte `0x5bb4`, INT assert
+`0x372c` / deassert `0x375c`, trigger type CTRL 0x11 init 1, event size
+table `{6,8}`).  The chip runs the plain `mms400.fw` (0x122/0x122/0x117/0x117),
+so no firmware update is needed or allowed.
+
+### Split
+
+| Bring-up step (vendor / commits above) | Kernel | User driver |
+|---|---|---|
+| `vddsim2` 3.3 V, off 10 ms / on 50 ms / 10 ms cycle (`melfas_mms400.c:38-54`) | **yes** (PMIC/ADI; `#P/<node>/ctl reset`) | requests the reset |
+| GPIO82 input, level-low, IE/IS/IEV/IC, parent SPI 35 = GIC 67 (`gpio-eic.c:352,360,411`; `stock.dts:1690`) | **yes** (IRQ handler) | waits on `packet` |
+| I2C1 controller, probe 0x48, versions, CTRL/EVENT config (`melfas_mms400.c:761-810`) | **yes** | reads the facts from `#P` |
+| Packet: `1+event_size` at R0=2/R1=0x10, continuation for the rest (`melfas_mms400.c:493-524`) | **yes** (raw bytes; end read deasserts INT) | parses |
+| MIP 6/8-byte events, slot/key, alert | no | **yes** (pure parser in `touch.c`) |
+| Panel map `x = W - ry; y = rx`, xmax 600, ymax 1024 (`DEVICE-PROFILE.md:17-19`) | no | **yes** (input9core profile) |
+| input9core: down/move/up/hold/key, 250 ms hold | no | **yes** |
+| Input service (`/srv/input`, `events` + `ctl`) | no | **yes** |
+| ESD/retry policy, bad-packet drop | queue reset only | **yes** |
+
+The kernel keeps the I2C read because the first userland has no trap/IRQ
+mapping and the vendor INT deassert is a property of the transfer end; a
+later `regs` window can move the read to userland without changing the
+packet queue or the driver above it.
+
+### Data flow
+
+```
+GPIO82 level-low (GIC 67) -> kernel: ack MIS/IC, mask IE
+   -> kernel I2C read: info + 1+size (+ continuation) -> packet queue
+   -> user #P driver: read(#P/<node>/packet)
+   -> mip_parse() -> MipEvent{id,x,y,down,key,...}
+   -> In9Event{type,code,value} (input9core.h)
+   -> input9core profile map + hold -> "down/move/up/hold/key"
+   -> /srv/input/events -> WM/tilegrid
+```
+
+### Device nodes
+
+Hardware side, under `#P` (the arm32 devpnp in `sys/src/9/arm/devpnp.c`):
+
+| File | Meaning |
+|---|---|
+| `#P/enumerate` | unit list; touch unit by `compatible = "melfas,mms_ts"`, `reg = 0x48` |
+| `#P/<node>/claim` | open is the exclusive claim; writing a name sets `owner` |
+| `#P/<node>/owner` | claimant name (new) |
+| `#P/<node>/class` | `touch` |
+| `#P/<node>/reg`, `size` | first I2C window (bring-up/debug) |
+| `#P/<node>/irq` | GIC 67 status; read returns the level/count (new) |
+| `#P/<node>/packet` | one raw MIP packet per read, blocking; EOF on release (new) |
+| `#P/<node>/ctl` | `reset` (rail cycle + queue reset), `rearm` (IE/IC) (extend) |
+
+User side: the driver posts `/srv/input` with `events` (raw `In9Event`
+records, one per line or binary) and `ctl` (profile, enable/disable).  The
+WM binds `/srv/input` to `/dev/input`.
+
+### Lifecycle and errors
+
+- Claim before reset: the reset is refused while another open holds the
+  unit.  Release closes the packet queue and masks the IRQ.
+- The kernel packet queue is bounded (one in-flight packet plus a small
+  ring); a full queue masks IE until the driver reads, so the level-low INT
+  cannot storm.
+- On an I2C error the kernel resets the queue and reports `error` on the
+  next read; the driver re-claims and re-arms.  No firmware write, ever.
+- The driver re-arms only after the vendor read to the packet end, so INT
+  deassert timing is preserved.
+
+### Tests
+
+1. Host: `util/arm/test_touchin.c` feeds `mip_parse()` fixtures and checks
+   the `In9Event` sequence (slot/tracking/x/y/down/syn, key); no kernel.
+2. QEMU virt: extend `util/arm/test_pnp.sh` with a fake touch unit and a
+   packet file; the driver claims, reads one packet and prints the decoded
+   `In9Event` records.
+3. Goyave: the `irqdiag` image proves GPIO82 IRQ + packet read first
+   (`irq selftest`, `irq` rising, packet hex); then the driver runs with
+   the same parser and input9core profile.
+
 ## Plan
 
 ### 1. Physical bases and controller facts (no device)
