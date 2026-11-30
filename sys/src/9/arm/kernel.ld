@@ -27,8 +27,17 @@ SECTIONS
 
 	etext = .;
 
-	.rodata : {
+	/*
+	 * .rodata.userinit holds the embedded boot/init ELFs and, when
+	 * util/arm/build_kernel.py finds a userland build, every program
+	 * arm32registerbootfiles() hands to devroot.  It must stay in the
+	 * loaded image ahead of __image_end; .bss follows it, so the
+	 * physical allocator never reuses those pages.
+	 */
+	.rodata : ALIGN(4) {
+		KEEP(*(.rodata.userinit))
 		*(.rodata*)
+		. = ALIGN(4);
 	}
 
 	.data : {

@@ -65,6 +65,7 @@ mmuprobe(void)
 
 extern u8 arm32bootelf_start[], arm32bootelf_end[];
 extern u8 arm32initelf_start[], arm32initelf_end[];
+void arm32registerbootfiles(void) __attribute__((weak));
 
 /*
  * Load the embedded ELF32 program into this process and enter user mode.
@@ -222,8 +223,11 @@ arm32kernelinit(void)
 	links();
 
 	devtabreset();
-	addbootfile("init", arm32initelf_start,
-		arm32initelf_end - arm32initelf_start);
+	if(arm32registerbootfiles != nil)
+		arm32registerbootfiles();
+	else
+		addbootfile("init", arm32initelf_start,
+			arm32initelf_end - arm32initelf_start);
 	diag("arm32: devtabreset done\n");
 	pageinit();
 	diag("arm32: pageinit done\n");
