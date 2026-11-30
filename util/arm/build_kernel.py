@@ -85,8 +85,8 @@ SOURCES = [
 # they are built only for the switch that runs them, so a plain image has no
 # dead diag/probe text at all (not merely an unreferenced one).
 PROBE_SOURCES = {
-    "touchhw.c": ("ARM32TOUCHDIAG", "ARM32TESTGPIO"),
-    "touchhw_pure.c": ("ARM32TOUCHDIAG", "ARM32TESTGPIO"),
+    "touchhw.c": ("ARM32TOUCHDIAG", "ARM32TESTTOUCHPOLL"),
+    "touchhw_pure.c": ("ARM32TOUCHDIAG", "ARM32TESTTOUCHPOLL"),
     "usbprobe.c": ("ARM32USBPROBE",),
     "usbprobe_pure.c": ("ARM32USBPROBE",),
 }
@@ -300,8 +300,8 @@ def main() -> None:
         CFLAGS.append("-DARM32TESTPROF=1")
     if os.environ.get("ARM32USBPROBE") == "1":
         CFLAGS.append("-DARM32USBPROBE=1")
-    if os.environ.get("ARM32TESTGPIO") == "1":
-        CFLAGS.append("-DARM32TESTGPIO=1")
+    if os.environ.get("ARM32TESTTOUCHPOLL") == "1":
+        CFLAGS.append("-DARM32TESTTOUCHPOLL=1")
     guard = os.environ.get("ARM32TESTGUARD")
     if guard in ("1", "2"):
         CFLAGS.append(f"-DARM32TESTGUARD={guard}")

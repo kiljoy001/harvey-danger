@@ -157,8 +157,8 @@ userprobe(void *arg)
 #ifdef ARM32USBPROBE
 	usbprobe();
 #endif
-#ifdef ARM32TESTGPIO
-	touchgpiowatch();
+#ifdef ARM32TESTTOUCHPOLL
+	touchpoll(0, 6);
 #endif
 #ifdef ARM32TESTGUARD
 	hwguardtest();

@@ -256,96 +256,88 @@ touchpower(void)
 
 /* GPIO regs/order gpio-eic.c:32-50; DMSK=1 :170; DIR/INEN :183-184;
  * level-low :411-414; IE :360/368; IC :352; GPIO clock :652. */
-static void
-gpio82init(void)
-{
-	u32 a = GpioReg;
-
-	print("touch: gpio clock on\n");
-	wr(AonApbEb0, rd(AonApbEb0) | (1u << 3));
-	microdelay(10);
-	print("touch: gpio clock ok\n");
-	wr(a + GpioDmsk, rd(a + GpioDmsk) | GpioBit);
-	wr(a + GpioDir, rd(a + GpioDir) & ~GpioBit);
-	wr(a + GpioInen, rd(a + GpioInen) | GpioBit);
-	wr(a + GpioIs, rd(a + GpioIs) | GpioBit);
-	wr(a + GpioIbe, rd(a + GpioIbe) & ~GpioBit);
-	wr(a + GpioIev, rd(a + GpioIev) & ~GpioBit);	/* level low */
-	wr(a + GpioIe, rd(a + GpioIe) | GpioBit);
-	wr(a + GpioIc, GpioBit);
-}
+static int touchirqs;
 
 static void
-printhex(u8 *b, int n)
+shortpkt(u8 *b, int n)
 {
 	int i;
 
-	print("touch: raw");
+	print("touch: pkt");
 	for(i = 0; i < n; i++)
 		print(" %02x", b[i]);
 	print("\n");
 }
 
-static int touchirqs;
-
 /*
- * Sample GPIO 82 once a second for ten real seconds.
+ * Thirty-second touch watch without the GPIO block.
  *
- * The wait is timer-based: fastticks() is the free-running AON counter on
- * goyave (timer.c:71-85) and the tick-maintained fasttime on virt, so the
- * window is real elapsed time either way.  Interrupts stay enabled: on virt
- * fasttime only advances from the timer interrupt, so a masked watch would
- * have no clock at all.  That is safe now that userureg() no longer reports a
- * nil trap frame as user mode (the profclock fault that touchdiag5 hit in
- * this window); the test hook prof: proves a real tick here no longer faults.
+ * The event info byte is R0=2 R1=0x10; a non-zero info carries an event
+ * packet of (info & 0x7f) bytes.  The packet is read in one block starting
+ * at 0x10 (info plus data), the form the vendor driver uses: the read to
+ * the end of the packet deasserts INT, so no GPIO acknowledge is needed
+ * (melfas_mms400.c: MIP_R1_EVENTS_INFO / MIP_R1_EVENTS).
  *
- * The interrupt counter counts rising edges of MIS while polling at about
- * 30 kHz; the INT line is not routed through the GIC, so there is no
- * hardware count to read.
+ * The window is real time from fastticks(): the AON counter on goyave, the
+ * tick-maintained fasttime on virt.  A packet is polled every 50 ms and a
+ * heartbeat is printed each second, so a dead controller or bus is visible
+ * without filling the screen.
  */
 void
-touchgpiowatch(void)
+touchpoll(int haveTouch, int esize)
 {
-	u64 start, hz, deadline, now;
-	int i, level, mis, ris, lastmis, polls;
+	u64 start, hz, now, next;
+	int left, lastleft, beat, polls, pkts, size, i;
+	u8 b[64];
+	MipPacket p;
 
-	touchirqs = 0;
-	lastmis = 0;
+	print("touch: TOUCH THE SCREEN NOW (30 s)\n");
 	start = fastticks(&hz);
-	for(i = 0; i < 10; i++){
-		level = (rd(GpioReg + GpioData) & GpioBit) != 0;
-		mis = (rd(GpioReg + GpioMis) & GpioBit) != 0;
-		ris = (rd(GpioReg + GpioRis) & GpioBit) != 0;
-		if(mis && !lastmis)
-			touchirqs++;
-		lastmis = mis;
+	polls = pkts = 0;
+	lastleft = -1;
+	beat = -1;
+	for(;;){
 		now = fastticks(&hz);
-		print("touch: gpio82 t %lud ms data %d mis %d ris %d irqs %d\n",
-			(ulong)((now - start) / (hz / 1000)), level, mis, ris,
-			touchirqs);
-		deadline = start + (u64)(i + 1) * hz;
-		polls = 0;
-		while(fastticks(&hz) < deadline){
-			if(++polls > 200000){
-				print("touch: gpio82 wait stuck, clock not advancing\n");
-				break;
-			}
-			microdelay(1000);
-			mis = (rd(GpioReg + GpioMis) & GpioBit) != 0;
-			if(mis && !lastmis)
-				touchirqs++;
-			lastmis = mis;
+		if(now - start >= 30 * hz)
+			break;
+		left = 30 - (int)((now - start) / hz);
+		if(left != lastleft && left % 5 == 0){
+			lastleft = left;
+			print("touch: %d s left\n", left);
 		}
+		if((int)((now - start) / hz) != beat){
+			beat = (int)((now - start) / hz);
+			print("touch: beat %d pkts %d\n", beat, pkts);
+		}
+		if(haveTouch && i2creg(TouchAddr, 2, 0x10, b, 1) == 0){
+			size = b[0] & 0x7f;
+			if(size > 0 && size + 1 <= (int)sizeof b &&
+			   i2creg(TouchAddr, 2, 0x10, b, size + 1) == 0){
+				pkts++;
+				shortpkt(b, size + 1);
+				if(mip_parse(b, size + 1, esize, &p) == 0){
+					if(p.alert)
+						print("touch: alert %d\n", p.alert);
+					for(i = 0; i < p.nevent; i++)
+						print("touch: ev id %d x %d y %d down %d\n",
+							p.ev[i].id, p.ev[i].x,
+							p.ev[i].y, p.ev[i].down);
+				}else
+					print("touch: parser rejected\n");
+			}
+		}
+		polls++;
+		next = now + hz / 20;	/* 50 ms */
+		while(fastticks(&hz) < next)
+			microdelay(1000);
 	}
-	now = fastticks(&hz);
-	print("touch: gpio82 watched %lud ms irqs %d\n",
-		(ulong)((now - start) / (hz / 1000)), touchirqs);
+	print("touch: watch done, %d packets, %d polls\n", pkts, polls);
 }
 
 void
 touchdiag(void)
 {
-	u8 b[128], info, size;
+	u8 b[128];
 	int i, trigger, format, esize, eread, ferr, serr, acks;
 
 	print("touch: i2c1 %#x, probe %#x then %#x\n", I2c1, TouchAddr, AltAddr);
@@ -413,47 +405,6 @@ touchdiag(void)
 		format, ferr, eread, serr, esize, trigger);
 	print("touch: event config done\n");
 
-	gpio82init();
-	print("touch: GPIO82 level-low; 10 s watch, 1 Hz:\n");
-	touchgpiowatch();
-	print("touch: gpio config done\n");
-	print("touch: raw events follow\n");
-	for(;;){
-		if((rd(GpioReg + GpioMis) & GpioBit) == 0){
-			microdelay(10000);
-			continue;
-		}
-		touchirqs++;
-		if(i2creg(TouchAddr, 2, 0x10, b, 1) < 0){
-			wr(GpioReg + GpioIc, GpioBit);
-			continue;
-		}
-		info = b[0];
-		size = info & 0x7f;
-		print("touch: info %02x size %d irqs %d\n", info, size, touchirqs);
-		if(size + 1 > (int)sizeof b){
-			print("touch: packet too large %d\n", size);
-			wr(GpioReg + GpioIc, GpioBit);
-			continue;
-		}
-		if(i2creg(TouchAddr, 2, 0x10, b, size + 1) < 0){
-			wr(GpioReg + GpioIc, GpioBit);
-			continue;
-		}
-		printhex(b, size + 1);
-		{
-			MipPacket p;
-			if(mip_parse(b, size + 1, esize, &p) == 0){
-				if(p.alert)
-					print("touch: alert %d\n", p.alert);
-				for(i = 0; i < p.nevent; i++)
-					print("touch: event id %d key %d x %d y %d down %d\n",
-						p.ev[i].id, p.ev[i].key, p.ev[i].x,
-						p.ev[i].y, p.ev[i].down);
-			}else
-				print("touch: parser rejected packet\n");
-		}
-		wr(GpioReg + GpioIc, GpioBit);
-		microdelay(1000);
-	}
+	touchpoll(1, esize);
+	print("touch: diagnostic done\n");
 }
