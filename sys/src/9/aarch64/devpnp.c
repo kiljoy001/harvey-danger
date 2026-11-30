@@ -211,13 +211,19 @@ pnpdomtake(u32 dev, int unisolated)
 	for(n = 0; domracein < 2 && n < 20000; n++)
 		tsleep(&domracer, return0, nil, 1);
 #endif
+	/*
+	 * The decision and the attach run under pnpdomlk, which is a QLock
+	 * because allocating the tables may sleep.  Holding it is what keeps a
+	 * second claimant from finding io->dom empty, attaching a domain of its
+	 * own and then detaching the one this claim just installed: a claim
+	 * that arrives while refs > 0 joins the domain already established.
+	 */
 	qlock(&pnpdomlk);
 	if(pnpdom[dev].refs > 0){
 		pnpdom[dev].refs++;
 		qunlock(&pnpdomlk);
 		return 0;
 	}
-	qunlock(&pnpdomlk);
 
 	/*
 	 * Fail closed: a device behind an IOMMU is only handed over when the
@@ -265,31 +271,22 @@ pnpdomtake(u32 dev, int unisolated)
 			r = 0;
 	}
 	if(r < 0 && !unisolated){
-		if(io != nil && d != nil && !adopted){
+		if(io != nil && d != nil && !adopted)
 			rkiommudetach(io);
-			d = nil;
-		}
+		qunlock(&pnpdomlk);
 		return -1;
 	}
 
-	qlock(&pnpdomlk);
-	if(pnpdom[dev].refs == 0){
-		pnpdom[dev].io = io;
-		pnpdom[dev].dom = d;
-		pnpdom[dev].unisolated = (r < 0);
-		pnpdom[dev].faulted = 0;
-		pnpdom[dev].faultaddr = 0;
-		pnpdom[dev].fault[0] = 0;
-	}else{
-		/* a claim raced us: keep the domain already there */
-		qunlock(&pnpdomlk);
-		if(io != nil && !adopted)
-			rkiommudetach(io);
-		qlock(&pnpdomlk);
-	}
+	pnpdom[dev].io = io;
+	pnpdom[dev].dom = d;
+	pnpdom[dev].unisolated = (r < 0);
+	pnpdom[dev].faulted = 0;
+	pnpdom[dev].faultaddr = 0;
+	pnpdom[dev].fault[0] = 0;
 	pnpdom[dev].refs++;
 	qunlock(&pnpdomlk);
 
+	/* refs is at least one, so io and dom cannot be released under us */
 	if(pnpdom[dev].dom != nil){
 		print("#P: %s behind %s, domain 0x%llux (enable it to use the device)\n",
 		      pnpdev[dev].name, pnpdom[dev].io->name,
