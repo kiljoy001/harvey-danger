@@ -4,7 +4,7 @@ struct F_Panel_close
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[12];
+	uchar	temps[24];
 };
 void Panel_fill(void*);
 typedef struct F_Panel_fill F_Panel_fill;
@@ -12,7 +12,7 @@ struct F_Panel_fill
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[12];
+	uchar	temps[24];
 	Draw_Rect	r;
 	WORD	c;
 };
@@ -22,7 +22,7 @@ struct F_Panel_flush
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[12];
+	uchar	temps[24];
 	Draw_Rect	r;
 };
 void Panel_line(void*);
@@ -31,7 +31,7 @@ struct F_Panel_line
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[12];
+	uchar	temps[24];
 	Draw_Point	p0;
 	Draw_Point	p1;
 	WORD	c;
@@ -43,7 +43,7 @@ struct F_Panel_open
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[12];
+	uchar	temps[24];
 	WORD	w;
 	WORD	h;
 };
@@ -53,7 +53,7 @@ struct F_Panel_rect
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[12];
+	uchar	temps[24];
 	Draw_Rect	r;
 	WORD	c;
 	WORD	width;
@@ -64,7 +64,7 @@ struct F_Panel_size
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; WORD t1; }*	ret;
-	uchar	temps[12];
+	uchar	temps[24];
 };
 void Panel_text(void*);
 typedef struct F_Panel_text F_Panel_text;
@@ -72,7 +72,7 @@ struct F_Panel_text
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[12];
+	uchar	temps[24];
 	Draw_Point	p;
 	String*	s;
 	WORD	style;
@@ -84,7 +84,7 @@ struct F_Panel_textwidth
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[12];
+	uchar	temps[24];
 	String*	s;
 	WORD	style;
 };
