@@ -336,6 +336,7 @@ model(u32 id)
  * The quad draw: a rectangle with a per-vertex colour, so a fill can carry a
  * gradient.  Set by the ctl file and run by gpudraw mode 9.
  */
+static int fbonly;		/* -f: serve fbdump without a GPU */
 static int quadx, quady, quadw = 64, quadh = 64;
 static u32 quadc0 = 0xff0000ff, quadc1 = 0xff0000ff;
 
@@ -1627,6 +1628,63 @@ gpuclr(Gpu *g, u32 color, u32 cw, u32 ch, int tiled, u32 cfgarg, int local,
 }
 
 /*
+ * Print the scanout as runs, so a serial log carries a picture: "FBD w h
+ * stride", then "FBR y x count 0xVALUE" per run, then "FBD END".  A black
+ * screen is one line per row; a noisy frame stops at a fixed number of runs
+ * rather than flooding the console, and says so.  No pixel is printed except
+ * where a run breaks.
+ */
+enum { Fbdmaxrun = 20000 };
+
+static void
+fbdump(void)
+{
+	Fbinfo fi;
+	u32 *row;
+	int fd, n, runs, x, y, k;
+	u32 v;
+	u64 off;
+
+	if(fbinfo(&fi) < 0){
+		print("gpufs: fbdump: no scanout buffer\n");
+		return;
+	}
+	fd = open("/dev/display/data", OREAD);
+	if(fd < 0){
+		print("gpufs: fbdump: %r\n");
+		return;
+	}
+	row = malloc(fi.stride);
+	if(row == nil){
+		close(fd);
+		print("gpufs: fbdump: no memory\n");
+		return;
+	}
+	print("FBD %ud %ud %ud\n", fi.width, fi.height, fi.stride);
+	runs = 0;
+	for(y = 0; y < (int)fi.height && runs < Fbdmaxrun; y++){
+		off = (u64)y * fi.stride;
+		n = pread(fd, row, fi.stride, off);
+		if(n != (int)fi.stride){
+			print("gpufs: fbdump: row %d: %r\n", y);
+			break;
+		}
+		for(x = 0; x < (int)fi.width && runs < Fbdmaxrun; x = k){
+			v = row[x];
+			for(k = x + 1; k < (int)fi.width && row[k] == v; k++)
+				;
+			print("FBR %d %d %d %#ux\n", y, x, k - x, v);
+			runs++;
+		}
+	}
+	close(fd);
+	free(row);
+	if(runs >= Fbdmaxrun)
+		print("FBD TRUNC\n");
+	print("FBD END\n");
+}
+
+/*
  * The quad self-check: one full-screen clear (the job that used to time out)
  * and four solid quads whose colours differ per channel, each read back from
  * the scanout.  A red quad that reads back yellow names the channel bug
@@ -1652,14 +1710,20 @@ fbword(u64 off, u32 *v)
 static void
 quadtest(Gpu *g)
 {
+	/*
+	 * The scanout is XRGB8888 (devvop's "vop 1 xrgb8888", vopfb.format 0):
+	 * the word is 0xXXRRGGBB, so red is 0x00ff0000 and blue 0x000000ff.
+	 * Asking for the RGBA-byte-order word would put blue on screen and the
+	 * picture would be right while the label was wrong.
+	 */
 	static struct {
 		u32	c;
 		char	*name;
 	} t[] = {
-		{ 0xff0000ff, "red" },
-		{ 0xff00ff00, "green" },
-		{ 0xffff0000, "blue" },
-		{ 0xffffffff, "white" },
+		{ 0x00ff0000, "red" },
+		{ 0x0000ff00, "green" },
+		{ 0x000000ff, "blue" },
+		{ 0x00ffffff, "white" },
 	};
 	Fbinfo fi;
 	int i, ok, x, y;
@@ -1694,6 +1758,8 @@ quadtest(Gpu *g)
 			ok = 0;
 	}
 	print("HARVEY-ARM64 GPU QUAD %s\n", ok ? "PASS" : "FAIL");
+	/* the picture, after the verdict: one dump per run */
+	fbdump();
 }
 
 /*
@@ -2183,6 +2249,13 @@ fswrite(Req *r, void *aux)
 		cmd[--n] = 0;
 
 	qlock(&g->lk);
+	if(strcmp(cmd, "fbdump") == 0){
+		fbdump();
+		r->ofcall.count = r->ifcall.count;
+		respond(r, nil);
+		qunlock(&g->lk);
+		return;
+	}
 	if(strcmp(cmd, "power on") == 0){
 		if(g->powered || pmuon(g) == 0){
 			ident(g);
@@ -2547,7 +2620,7 @@ static char *malicompat[] = {
 static void
 usage(void)
 {
-	fprint(2, "usage: gpufs [-i|-t]\n");
+	fprint(2, "usage: gpufs [-f|-i|-t]\n");
 	exits("usage");
 }
 
@@ -2560,6 +2633,9 @@ main(int argc, char **argv)
 	info = 0;
 	test = 0;
 	ARGBEGIN{
+	case 'f':
+		fbonly = 1;
+		break;
 	case 'i':
 		info = 1;
 		break;
@@ -2571,6 +2647,19 @@ main(int argc, char **argv)
 	}ARGEND
 	if(argc != 0)
 		usage();
+
+	if(fbonly){
+		/*
+		 * fbdump reads only the scanout: the service runs with no GPU
+		 * claimed, which lets a board with no driver photograph the
+		 * screen and lets QEMU test the dump itself.
+		 */
+		s = drvsrv("gpu", files, nelem(files));
+		if(s == nil)
+			drvfail("gpufs: cannot build 9P tree");
+		drvsrvpost(s);
+		drvhealthrun("gpufs");
+	}
 
 	/*
 	 * Find *our* GPU, not just any gpu-class node, and hand anything
