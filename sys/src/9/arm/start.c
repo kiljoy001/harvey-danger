@@ -126,6 +126,23 @@ constest(void)
 }
 #endif
 
+#ifdef ARM32TESTSTACK
+/*
+ * A separate frame, so the canary check runs on return.  (In userprobe
+ * itself the check would never run: that function enters user mode and does
+ * not return.)
+ */
+static void __attribute__((noinline, no_sanitize("undefined")))
+stackseed(void)
+{
+	volatile int i = 8;
+	char buf[8];
+
+	buf[i] = 1;	/* seeded stack smash: first canary byte */
+	print("stack seed: %d\n", buf[0]);
+}
+#endif
+
 /*
  * Load the embedded ELF32 program into this process and enter user mode.
  * It is linked at 0x10000, gets a stack page at USTKTOP, calls an invalid
@@ -248,6 +265,31 @@ userprobe(void *arg)
 	arm32mmuswitch(up->MMU.mmul1pa);
 	arm32mark(StEnteruser);
 	trace('L');
+#ifdef ARM32TESTUBSAN
+	{
+		volatile int a = 0x7fffffff;
+		int b;
+
+		b = a + 1;
+		print("ubsan seed: %d + 1 = %d\n", (int)a, b);
+	}
+#endif
+#ifdef ARM32TESTSTACK
+	stackseed();
+#endif
+#ifdef ARM32TESTPOOL
+	{
+		u8 *p;
+
+		p = malloc(32);
+		p[0] = 0x5a;
+		free(p);
+		print("pool seed: free byte %#x (want 0x55)\n", p[0]);
+		p = malloc(16);
+		free(p);
+		free(p);	/* seeded double free: the header guard panics */
+	}
+#endif
 #ifdef ARM32FAULTDIAG
 	arm32setentry("first user", entry);
 #endif

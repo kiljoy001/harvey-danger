@@ -300,6 +300,16 @@ def main() -> None:
         CFLAGS.append("-DARM32TESTPROF=1")
     if os.environ.get("ARM32USBPROBE") == "1":
         CFLAGS.append("-DARM32USBPROBE=1")
+    if os.environ.get("ARM32DEBUG") == "1":
+        CFLAGS[:] = [f for f in CFLAGS if f != "-fno-stack-protector"]
+        CFLAGS.extend(["-fstack-protector-strong", "-fsanitize=undefined", "-fno-sanitize=function",
+                       "-fsanitize-recover=all", "-DARM32DEBUG=1"])
+    if os.environ.get("ARM32TESTUBSAN") == "1":
+        CFLAGS.append("-DARM32TESTUBSAN=1")
+    if os.environ.get("ARM32TESTSTACK") == "1":
+        CFLAGS.append("-DARM32TESTSTACK=1")
+    if os.environ.get("ARM32TESTPOOL") == "1":
+        CFLAGS.append("-DARM32TESTPOOL=1")
     if os.environ.get("ARM32FAULTDIAG") == "1":
         CFLAGS.append("-DARM32FAULTDIAG=1")
     if os.environ.get("ARM32TESTTODJUMP") == "1":
@@ -318,6 +328,8 @@ def main() -> None:
     # the kernel links at the bootloader's load address.
     ldscript = ARCH / "kernel.ld"
     sources = list(SOURCES)
+    if os.environ.get("ARM32DEBUG") == "1":
+        sources.extend(["ubsan.c", "stackprot.c"])
     for name, switches in PROBE_SOURCES.items():
         if any(os.environ.get(s) == "1" for s in switches):
             sources.append(name)

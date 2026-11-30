@@ -49,7 +49,7 @@ devdir(Chan *c, Qid qid, char *n, i64 length, char *user,
 		db->type = -1;
 	db->dev = c->devno;
 	db->mode = perm;
-	db->mode |= qid.type << 24;
+	db->mode |= (u32)qid.type << 24;
 	db->atime = seconds();
 	db->mtime = kerndate;
 	db->length = length;

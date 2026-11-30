@@ -14,6 +14,13 @@
 #include "ureg.h"
 #include "sys.h"
 
+/* Compose a 64-bit argument without a 32-bit shift (UBSan-clean). */
+static i64
+mk64(u32 hi, u32 lo)
+{
+	return (i64)((u64)hi * 0x100000000ULL + lo);
+}
+
 static int
 isret64(u32 n)
 {
@@ -30,7 +37,7 @@ dispatch(u32 number, Ar0 *ar0, Ureg *u)
 		/* i64 seek(int fd, i64 n, int type): r0=fd, r2:r3=n, sp[0]=type */
 		usp = validaddr((void*)(usize)u->sp, 4, 0);
 		systab[number].f(ar0, (int)u->r0,
-			((i64)u->r3 << 32) | u->r2, (int)usp[0]);
+			mk64(u->r3, u->r2), (int)usp[0]);
 		break;
 	case MOUNT_:
 		usp = validaddr((void*)(usize)u->sp, 4, 0);
@@ -41,7 +48,7 @@ dispatch(u32 number, Ar0 *ar0, Ureg *u)
 		/* i32 pread/pwrite(int fd, void *p, i32 n, i64 off): sp[0..1]=off */
 		usp = validaddr((void*)(usize)u->sp, 8, 0);
 		systab[number].f(ar0, (int)u->r0, (void*)(usize)u->r1,
-			(i32)u->r2, ((i64)usp[1] << 32) | usp[0]);
+			(i32)u->r2, mk64(usp[1], usp[0]));
 		break;
 	case TSEMACQUIRE:
 		/* int tsemacquire(i32 *addr, u64 ms): r0=addr, r2:r3=ms */

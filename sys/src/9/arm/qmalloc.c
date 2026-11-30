@@ -338,8 +338,21 @@ qfreeinternal(void *ap)
 	p = (Header *)ap - 1;
 	if((nunits = p->s.size) == 0 || p->s.next != &checkval)
 		panic("malloc: corrupt allocation arena\n");
+#ifdef ARM32DEBUG
+	/*
+	 * Pool paranoia: poison the user area on free.  A use-after-free
+	 * sees 0x55 instead of the old contents; the header check above is
+	 * the double-free/corruption guard.  Build-only.
+	 */
+	memset(ap, 0x55, (nunits - 1) * sizeof(Header));
+#endif
 	if(tailptr != nil && p + nunits == tailptr){
 		/* block before tail */
+#ifdef ARM32DEBUG
+		/* Mark it freed: a second free must not pass the header check
+		 * just because the tail merge leaves s.next as checkval. */
+		p->s.next = (Header *)1;
+#endif
 		tailptr = p;
 		tailsize += nunits;
 		qstats[QSfreetail]++;
