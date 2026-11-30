@@ -94,7 +94,7 @@ static void
 selftest(void)
 {
 	i64 t0, t1, off;
-	int fd, pfd[2], pid;
+	int fd, n, pfd[2], pid;
 	char buf[64];
 	volatile double two = 2.0;
 	double r;
@@ -120,6 +120,36 @@ selftest(void)
 		print("init: seek/pread/pwrite 64-bit ok ('%s' @ %lld)\n", buf, off);
 	close(fd);
 	remove("/root/probe");
+
+	/*
+	 * Literal/pipe split for the goyave console report: a raw write, a
+	 * formatter print, and a raw pipe write.  If the raw lines are full
+	 * and the formatter line is not, the formatter is losing literals; if
+	 * the raw pipe loses its prefix too, the kernel read/write copy is.
+	 */
+	say("SELFTEST-W write-literal\n");
+	print("SELFTEST-P print-literal\n");
+	if(pipe(pfd) < 0)
+		say("SELFTEST-rawpipe pipe FAIL\n");
+	else{
+		pid = rfork(RFPROC | RFFDG);
+		if(pid == 0){
+			close(pfd[0]);
+			write(pfd[1], "ABCDEFGH", 8);
+			close(pfd[1]);
+			exits(nil);
+		}
+		close(pfd[1]);
+		memset(buf, 0, sizeof buf);
+		n = read(pfd[0], buf, sizeof(buf) - 1);
+		close(pfd[0]);
+		waitpid();
+		say("SELFTEST-R rawpipe: ");
+		write(1, buf, n);
+		say("\n");
+		say(n == 8 && memcmp(buf, "ABCDEFGH", 8) == 0 ?
+			"SELFTEST-R ok\n" : "SELFTEST-R FAIL\n");
+	}
 
 	r = sqrt(two);
 	if(pipe(pfd) < 0){
