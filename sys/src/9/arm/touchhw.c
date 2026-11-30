@@ -575,7 +575,12 @@ touchpoll(int haveTouch, int esize)
 		while(fastticks(&hz) < next)
 			microdelay(1000);
 	}
+#ifdef ARM32TESTTOUCHIRQ
+	print("touch: watch done, %d packets, %d polls, irq %d\n",
+		pkts, polls, touchirqs);
+#else
 	print("touch: watch done, %d packets, %d polls\n", pkts, polls);
+#endif
 }
 
 /* Compare INFO 0x20 with the melfas/melfas_mms400.fw built into the stock
