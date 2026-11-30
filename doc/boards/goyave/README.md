@@ -79,6 +79,29 @@ The diagnostic image (fix plus prints/spin) was:
 `/tmp/opencode/harvey-goyave-diag-fix.img`,
 sha256 `88f62081458a42ccf809d145ced8f1c703d3fd9ec744f60bc92cd854262eb3cf`.
 
+## The profclock panic predates the diagnostic (2026-11-30)
+
+The panic on touchdiag5 (`pc 0x80020c18 profclock`, `far 0x7fffffe4`, dfsr 5)
+was not the diagnostic.  `profclock()` (`sys/src/9/port/devproc.c:195-209`)
+writes the profile `Tos` at `USTKTOP-sizeof(Tos)` whenever `userureg(ur)`
+reports a user trap, and the ARM32 `userureg()` was a stub returning 1
+(`sys/src/9/arm/platform.c`).  A 113 ms profiling tick
+(`addclock0link(profclock, 113)`, `devproc.c:365`) therefore wrote the user
+stack top for pid 1 before `/boot/init` had a stack segment.
+
+Reproduced in QEMU virt with a build-only hook that opens the same masked
+window in pid 1 before user mode, then lets real ticks land.  Both HEAD and
+the declared-good endpoint `d5e55b1fc` fault at `USTKTOP-28` in `profclock`,
+so `git bisect d5e55b1fc..HEAD` has no good endpoint: every tested step was
+bad (`847872e28`, `84355f747`, `dc4b5c2ac`, `769939619`, `114b89f4b`), and
+its reported "first bad commit" is an artefact of marking a bad base good.
+
+The stub arrived with `3be4e92b9` ("arm: run the shared kernel on ARMv7");
+the range only added the windows that expose it (`3f73a23b7` the diagnostic,
+`847872e28` its 10 s loop).  The known-good image never stayed in that state
+long enough to tick.  Fixed by `08d845216`: `userureg()` now requires a
+non-nil frame with `PsrMusr`.
+
 ## Next
 
 See `input-plan.md`: touch is the input.  The first input flash is a
