@@ -396,9 +396,11 @@ def check(q, i):
         notes.append(f"quad {i}: tiler ctx mask {mask:#x}")
 
     qcol = [0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF][i % 4]
-    b = (qcol >> 16) & 0xFF
+    # quadverts' attribute colour is (c & 0xff, c>>8, c>>16, c>>24) =
+    # (B, G, R, A); the fp16 varying words are [B | G<<16, R | A<<16].
+    r = (qcol >> 16) & 0xFF
     g = (qcol >> 8) & 0xFF
-    r = qcol & 0xFF
+    b = qcol & 0xFF
     one = 0x3C00
     vw0 = (one if b else 0) | ((one if g else 0) << 16)
     vw1 = (one if r else 0)
@@ -461,9 +463,9 @@ def good_log():
         one = 0x3F800000
         attr = [fbits(fx), fbits(fy), 0, one] + \
                [one if c else 0 for c in col]
-        b = clearw >> 16 & 0xFF
+        r = (clearw >> 16) & 0xFF
         g = (clearw >> 8) & 0xFF
-        r = clearw & 0xFF
+        b = clearw & 0xFF
         one16 = 0x3C00
         vw0 = (one16 if b else 0) | ((one16 if g else 0) << 16)
         vw1 = (one16 if r else 0)
