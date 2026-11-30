@@ -1046,8 +1046,34 @@ submitat(Gpu *g, int slot, u64 head, u32 cfg, u32 *rawp, u32 *statp)
 	if(statp != nil)
 		*statp = drd(&g->d, JSOFF(slot, JsStatus));
 	drw(&g->d, JobIntClear, (1 << slot) | (1 << (slot + 16)));
-	if(!done)
+	if(!done){
+		/*
+		 * What the stuck slot was doing, before the reset throws the
+		 * state away: the head it took, the tail it has not
+		 * reached, the next head, the slot and address-space faults.
+		 * A head between two 64-byte headers is a job in progress;
+		 * head == tail with a pending command is a job that never
+		 * started.
+		 */
+		print("gpufs: stuck slot %d irq=%#ux head=%#llux tail=%#llux next=%#llux st=%#ux\n",
+		      slot, raw,
+		      (u64)drd(&g->d, JSOFF(slot, 0x00)) |
+		      ((u64)drd(&g->d, JSOFF(slot, 0x04)) << 32),
+		      (u64)drd(&g->d, JSOFF(slot, 0x08)) |
+		      ((u64)drd(&g->d, JSOFF(slot, 0x0c)) << 32),
+		      (u64)drd(&g->d, JSOFF(slot, JsHeadLo)) |
+		      ((u64)drd(&g->d, JSOFF(slot, JsHeadHi)) << 32),
+		      drd(&g->d, JSOFF(slot, JsStatus)));
+		print("gpufs: stuck as0 fault=%#ux addr=%#llux mmu=%#ux gpu=%#ux %#llux\n",
+		      drd(&g->d, ASOFF(0, 0x1c)),
+		      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) |
+		      drd(&g->d, ASOFF(0, 0x20)),
+		      drd(&g->d, MmuIntRawstat),
+		      drd(&g->d, GpuFaultStatus),
+		      ((u64)drd(&g->d, GpuFaultAddrHi) << 32) |
+		      drd(&g->d, GpuFaultAddrLo));
 		gpurecover(g);
+	}
 	return done ? 0 : (err ? -1 : -2);
 }
 
@@ -1137,6 +1163,80 @@ fbddump(u32 *d, u32 *vs)
 	      ivj[4], ivj[8], ivj[9], ivj[10], ivj[0x0D], ivj[0x12]);
 	print("gpufs: fbd vsrsd 0=%#ux 3=%#ux 12=%#ux 13=%#ux 14=%#ux 15=%#ux\n",
 	      vs[0], vs[3], vs[0x0C], vs[0x0D], vs[0x0E], vs[0x0F]);
+}
+
+/*
+ * What the tiler job left behind, so a fragment job that never finishes can
+ * be told from a tiler that produced nothing.  The tiler context holds the
+ * polygon list pointer the tiler writes; the heap descriptor's bottom moves
+ * as it allocates.  For each enabled hierarchy level, print the quad's tile
+ * header entry and the first body words: a zero header is a tile with no
+ * primitives, and a fragment job waiting for one.
+ */
+static void
+tilerdump(Gpu *g)
+{
+	u32 *tc, *th, *pl, *h, *b, mask, w, hgt, i, ts, nx, ny, idx;
+	u32 hsum, bsum, hsize, off;
+	u64 plva, base, bottom, top;
+	u8 *heap;
+
+	if(g->drawbuf == nil || g->heapbuf == nil)
+		return;
+	drvdmacache(DrvInval, g->drawpa, 0x1a000);
+	drvdmacache(DrvInval, g->heappa, Heapsize);
+	tc = (u32 *)((u8 *)g->drawbuf + 0x94c0);
+	th = (u32 *)((u8 *)g->drawbuf + 0x9480);
+	plva = (u64)tc[0] | ((u64)tc[1] << 32);
+	mask = tc[2] & 0x1fff;
+	w = (tc[3] & 0xffff) + 1;
+	hgt = (tc[3] >> 16) + 1;
+	base = (u64)th[2] | ((u64)th[3] << 32);
+	bottom = (u64)th[4] | ((u64)th[5] << 32);
+	top = (u64)th[6] | ((u64)th[7] << 32);
+	print("gpufs: tiler ctx pl=%#llux mask=%#ux fb=%ux%ux heap=%#llux\n",
+	      plva, mask, w, hgt, (u64)tc[6] | ((u64)tc[7] << 32));
+	print("gpufs: tiler heap base=%#llux bottom=%#llux top=%#llux\n",
+	      base, bottom, top);
+	if(plva == 0 || (u32)plva < HeapVa ||
+	   (u32)plva - HeapVa + 0x200 > Heapsize){
+		print("gpufs: tiler no polygon list\n");
+		return;
+	}
+	heap = (u8 *)g->heapbuf + ((u32)plva - HeapVa);
+	pl = (u32 *)heap;
+	print("gpufs: tiler pl %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
+	      pl[0], pl[1], pl[2], pl[3], pl[4], pl[5], pl[6], pl[7]);
+	hsize = 0x40;
+	for(i = 0; i < 13; i++){
+		if(!(mask & (1u << i)))
+			continue;
+		ts = 16u << i;
+		nx = (w + ts - 1)/ts;
+		ny = (hgt + ts - 1)/ts;
+		hsize += nx*ny*8;
+	}
+	hsize = (hsize + 0x1ff) & ~0x1ffu;	/* body follows the header */
+	hsum = 0x40;
+	bsum = hsize;
+	for(i = 0; i < 13; i++){
+		if(!(mask & (1u << i)))
+			continue;
+		ts = 16u << i;
+		nx = (w + ts - 1)/ts;
+		ny = (hgt + ts - 1)/ts;
+		idx = ((u32)quadx/ts) + ((u32)quady/ts)*nx;
+		off = hsum + idx*8;
+		h = (u32 *)(heap + off);
+		b = (u32 *)(heap + bsum + idx*512);
+		if(off + 8 <= hsum + nx*ny*8 &&
+		   bsum + idx*512 + 16 <= Heapsize)
+			print("gpufs: tiler ts %u tile %u,%u hdr %#ux %#ux body %#ux %#ux %#ux %#ux\n",
+			      ts, (u32)quadx/ts, (u32)quady/ts,
+			      h[0], h[1], b[0], b[1], b[2], b[3]);
+		hsum += nx*ny*8;
+		bsum += nx*ny*512;
+	}
 }
 
 static void
@@ -1415,6 +1515,8 @@ gpudraw(Gpu *g, int mode)
 	      r == 0 ? "PASS" : (r == -1 ? "FAIL" : "TIMEOUT"), raw, stat, jsname(stat),
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
+	if(mode == 9 && r == 0)
+		tilerdump(g);
 
 	r = submitat(g, 0, 0xa009580, 0x87b00, &raw, &stat);
 	print("gpufs: draw frag %s raw %#ux js %#ux(%s) as %#ux addr %#llux\n",
