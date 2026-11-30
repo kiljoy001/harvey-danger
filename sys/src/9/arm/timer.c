@@ -72,11 +72,31 @@ arm32fastnow(void)
 {
 #ifdef BOARD_GOYAVE
 	if(aonhw){
-		u32 now = ~(*(volatile u32*)(0x40050020 + 0x10));
-		u32 d = now - aonlast;
+		Mpl pl;
+		u32 now, d;
+		u64 us;
+
+		/*
+		 * fastticks() is called from both the watch/process context and
+		 * the timer interrupt (todfix, profclock).  The AON counter is
+		 * 32768 Hz (vendor-sc/mach/timex.h:18 CLOCK_TICK_RATE, and
+		 * mach/chip_x30g/__clock_tree.h:28 ext_32k 32768), so a 32-bit
+		 * counter spans 2^32/32768 = 131072 s.  With the read and the
+		 * update unlocked, an interrupt between them leaves the
+		 * interrupted caller with aonlast newer than its `now`: the
+		 * u32 difference becomes 2^32 - epsilon, and time jumps
+		 * ~131072 s (the observed `todfix 131072084228000`).  Serialize
+		 * with the interrupt mask; this is a uniprocessor and nothing
+		 * sleeps here.
+		 */
+		pl = splhi();
+		now = ~(*(volatile u32*)(0x40050020 + 0x10));
+		d = now - aonlast;
 		aonlast = now;
 		aonticks += d;
-		return (aonticks * 1000000ULL) >> 15;
+		us = (aonticks * 1000000ULL) >> 15;
+		splx(pl);
+		return us;
 	}
 	if(pmcperus != 0)
 		return fasttime + (arm32pmcread() - pmclast) / pmcperus;
