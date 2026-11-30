@@ -147,7 +147,7 @@ selftest(void)
 	if(pid == 0){
 		char *av[] = {
 			"/bin/rc", "-m", "/boot/rcmain", "-c",
-			"echo HARVEY-ARM32 RC PIPELINE `{/bin/echo PASS} pid=$pid",
+			"echo HARVEY-ARM32 RC PIPELINE `{/bin/echo PASS} 'pid='$pid",
 			nil
 		};
 		exec(av[0], av);
