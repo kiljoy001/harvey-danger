@@ -8,6 +8,21 @@
 #include <u.h>
 typedef usize size_t;
 
+/* The Inferno types infernode's headers use that Harvey's u.h lacks.  It
+ * declares WORD as intptr (pointer-sized), and its lib9.h is the source of
+ * the rest; freestanding, so no stdint.h. */
+typedef signed char	schar;
+typedef uvlong		uintptr;
+typedef vlong		intptr;
+typedef signed char	int8;
+typedef uchar		uint8;
+typedef short		int16;
+typedef ushort		uint16;
+typedef int		int32;
+typedef u32int		uint32;
+typedef vlong		int64;
+typedef uvlong		uint64;
+
 #define	Rendez	xRendez
 #include <libc.h>
 #undef	Rendez

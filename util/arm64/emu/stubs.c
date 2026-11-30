@@ -214,6 +214,51 @@ freedyncode(Module *m)
 	USED(m);
 }
 
+/* The JIT is not built: no code is generated, so nothing to free or abort,
+ * and the type table never reaches a compiler-side hook. */
+void
+freejitcode(void *p, ulong size)
+{
+	USED(p);
+	USED(size);
+}
+
+void
+compileabort(void)
+{
+}
+
+void
+freetypejit(Type *t)
+{
+	USED(t);
+}
+
+/* random.c seeds the Dis random module from this.  There is no /dev/urandom
+ * underneath a Harvey user program, so it is seeded from the clock. */
+void
+prng(uchar *buf, int nbytes)
+{
+	static uvlong s;
+	int i;
+
+	if(s == 0)
+		s = nsec() | 1;
+	for(i = 0; i < nbytes; i++){
+		s ^= s << 13;
+		s ^= s >> 7;
+		s ^= s << 17;
+		buf[i] = s;
+	}
+}
+
+int
+prngtry(uchar *buf, int nbytes)
+{
+	prng(buf, nbytes);
+	return 0;
+}
+
 int
 dynldable(int type)
 {
@@ -348,9 +393,9 @@ closesigs(Skeyset *s)
 }
 
 int
-export(int fd, char *dir, int auth)
+export(int fd, char *dir, int auth, int flag)
 {
-	USED(fd); USED(dir); USED(auth);
+	USED(fd); USED(dir); USED(auth); USED(flag);
 	return -1;
 }
 
