@@ -13,6 +13,7 @@
 #include "fns.h"
 #include "arm.h"
 #include "ureg.h"
+#include "touch.h"
 
 enum {
 #ifdef BOARD_GOYAVE
@@ -127,6 +128,9 @@ userprobe(void *arg)
 	 * plan as amd64/aarch64.
 	 */
 	devtabinit();
+#ifdef ARM32TOUCHDIAG
+	touchdiag();
+#endif
 	/*
 	 * Run the bootstrap: it execs /boot/init from the root namespace,
 	 * so the whole exec path is exercised on every boot.

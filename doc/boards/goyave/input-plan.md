@@ -282,26 +282,32 @@ Never write the touch firmware.
 
 ### 1. Physical bases and controller facts (no device)
 
-Everything in the `0xf5......` range is an SCI_IOMAP virtual address.  The
-physical values below are the facts that are in this tree; anything not
-listed is **unknown** and must be read from the vendor
-`__hardware-sc8830.h` before a register is touched.
+Everything in the `0xf5......` range in the DTS is an SCI_IOMAP virtual
+address.  The physical facts are in the vendor-sc tree; the diagnostic uses
+these and nothing else.
 
-| Item | Fact | Status |
+| Item | Physical / register fact | Source |
 |---|---|---|
-| i2c1 | physical `0x70600000` (`ports/goyave/docs/hardware.md:84`); controller IRQ SPI 12 / GIC 44; `clk_i2c1`, APB 26 MHz | known |
-| i2c1 registers | `I2C_CTL 0x00`, `CMD 0x04`, `CLKD0/1 0x08/0x0c`, `RST 0x10` (`i2c-sprd.c:42-48`); 400 kHz after probe (`melfas_mms400.c:949`, `i2c-sprd.c:396-416`) | known |
-| d-gpio | stock FDT `gpio@f5220000` (VA), 256 lines, phandle 0x34; parent SPI 35 / GIC 67; touch INT GPIO 82 | physical base unknown |
-| EIC | stock FDT `gpio@f5200000` (VA), gpiobase 0x120, 16 lines; parent SPI 37 / GIC 69 | physical base unknown; not the touch line in the source DTS |
-| ADI/PMIC | `adi_bus` at VA `0xf53f8000`, `adic` at VA `0xf53f0000` (stock FDT); `vddsim2` power-down reg `0x40038814` bit 3 (0x8) and voltage-trim reg `0x4003882c` bits 15:8 (0xff00) (`sc2723-regulators.dtsi:253`) | ADI physical base / access **unknown** |
-| boots power | whether the bootloader leaves `vddsim2` on | **unknown** |
+| i2c1 | `0x70600000`; controller IRQ SPI 12 / GIC 44; `I2C_CTL 0x00`, `CMD 0x04`, `CLKD0/1 0x08/0x0c`, `RST 0x10`; 26 MHz APB divider `26e6/(4*f)-1` | `hardware.md:84`; `i2c-sprd.c:42-48,379-390` |
+| d-gpio | `0x40280000`; 256 lines; 16 per group at `+0x80`; registers `DATA 0x00`, `DMSK 0x04`, `DIR 0x08`, `IS 0x0c`, `IBE 0x10`, `IEV 0x14`, `IE 0x18`, `RIS 0x1c`, `MIS 0x20`, `IC 0x24`, `INEN 0x28` | `__hardware-sc8830.h:254`; `gpio-eic.c:32-50` |
+| EIC | `0x40210000`; 8 per group; same base registers plus `EIC_TRIG 0x28` and `EIC_*CTRL 0x40..`; not used for the source-DTS touch line | `__hardware-sc8830.h:226`; `gpio-eic.c:52-72` |
+| ADI control | `0x40030000`; `CTRL0 0x04`, `CHNL_PRI 0x08`, `INT_RAW 0x10`, `RD_CMD 0x24`, `RD_DATA 0x28`, `FIFO_STS 0x2c`, `CHNL_EN 0x3c` | `__hardware-sc8830.h:474`; `adi.c:47-53` |
+| ADI slave/ANA | `0x40038000`; `ANA_REGS_GLB_BASE = ADISLAVE + 0x800` (`0x40038800`) | `__hardware-sc8830.h:478,545,562` |
+| ADI clocks | `AON_APB_EB0` at `0x402e0000`; `clk_adi` bit 16, `clk_i2c` bit 31 | `__sc8830_clock_tree.h:468,516`; `__hardware-sc8830.h:278` |
+| touch power | `vddsim2`: PD `0x40038814` bit 3 (0x8); voltage `0x4003882c` bits 15:8 (0xff00); DTS default 1.8 V, driver 3.3 V; trim for 3.3 V = (3300-1200)/10 = 210 | `sc2723-regulators.dtsi:253`; `chip_x30g/__regs_ana_sc2723_glb.h:219,244` |
+| GPIO82 | group 5 (`82/16`), bit 2 (`82%16`); base `0x40280280`; level-low = `IS=1, IBE=0, IEV=0`; `IE=1`, `INEN=1`, `DIR=0`, clear `DMSK` and `IC` | `gpio-eic.c:411-414`; `__hardware-sc8830.h:254` |
+| bootloader power | whether `vddsim2` is left on | **unknown; probe first** |
 
-`vddsim2` DTS default is 1.8 V; the vendor driver raises it to 3.3 V.  Do not
-write the ADI/PMIC until the access path is known; the first probe reads
-0x48/0x20 before any power write.  The goyave kernel currently maps
-`0x40000000..0x40500000` as device, so the `0x400388xx` addresses are in a
-mapped window, but that does not establish the ADI protocol or the voltage
-selector encoding.
+Conflict recorded: the generic `__sc8830_regulator_map.h:99-101` lists
+`vddsim2` PD `BIT(4)` and `V_CTRL1` bits 8:9, while the SC2723 header
+(`chip_x30g/__regs_ana_sc2723_glb.h:219,244`) and the rev04 DTS
+(`sc2723-regulators.dtsi:253`) give PD bit 3 and `V_CTRL5` (0x4003882c)
+bits 15:8.  The diagnostic uses the DTS/header values; if no ACK and no
+power after that, the map is the next thing to compare on hardware.
+
+The diagnostic enables only `clk_i2c` and `clk_adi` in `AON_APB_EB0`, probes
+0x48/0x20, and only after both fail does it touch `vddsim2` (PD bit 3 and
+the 3.3 V trim).  No other regulator is touched.
 
 ### 2. Pure parser, test-first (no kernel dependency)
 
@@ -383,14 +389,36 @@ The first input image is a **read-only diagnostic**, not the keyboard:
 4. Read `R0=0x06`, `R1=0x11` (trigger type); print it.  Default 1 is the
    INT pin.  If it is 2, poll `R0=0x06`, `R1=0x01` (event-ready) instead
    of waiting on the GPIO.
-5. Configure GPIO 82 as a level-low, one-shot input (trigger type 1).  On
-   each event read `1 + size` bytes from `R0=0x02`, `R1=0x10` in one
-   transfer (the read to the end deasserts INT) and print `id x y down`
-   (plus key/alert).
-6. No firmware writes, no flash commands, no `#m`/keyboard yet.
-7. If touch events never arrive, print the status byte, trigger type, IRQ
-   count and raw packet-info byte so the next step is measurable.  Normal
+5. Configure GPIO 82 as level-low (`IS=1`, `IBE=0`, `IEV=0`, `IE=1`,
+   `INEN=1`, `DIR=0`, clear `DMSK`/`IC`).  The first diagnostic polls
+   `MIS` bit 2 instead of routing the d-gpio parent through the GIC; the
+   GIC route is the next step.  On each event read `1 + size` bytes from
+   `R0=0x02`, `R1=0x10` in one transfer (the read to the end deasserts
+   INT), print the raw bytes and `id x y down` (plus key/alert).
+6. No firmware writes, no flash commands, no `#m`/keyboard in this image.
+7. If touch events never arrive, the printed status/format/size/trigger
+   and the raw GPIO `MIS` value make the next step measurable.  Normal
    status is 0x05; 0xA0 is the test/image sender, not a touch event.
+
+The implemented diagnostic (`sys/src/9/arm/touchhw.c`) prints:
+
+```
+touch: i2c1 0x70600000, probe 0x48 then 0x20
+touch: 0x48 ack
+touch: product '...'
+touch: ic id 0x..
+touch: versions ....
+touch: x 1024 y 600 nodes ../.. keys .
+touch: ready status 0x05
+touch: event format 0 size 6 trigger 1
+touch: GPIO82 level-low, raw events follow
+touch: raw 06 c1 ...
+touch: event id 0 key -1 x ... y ... down 1
+```
+
+If neither address ACKs, it prints the vddsim2 read values, enables only
+vddsim2 (PD bit 3, 3.3 V trim 210), waits 50 ms, retries once, and stops if
+still silent.  No other regulator is touched.
 
 This is the smallest flash that proves the chip, power, bus, INT and event
 format.  It uses the existing `KERNEL` boot-image path and the same

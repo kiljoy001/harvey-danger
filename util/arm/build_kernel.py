@@ -79,6 +79,7 @@ SOURCES = [
     "main.c", "start.c", "mmu.c", "arch.c", "div.c", "lock.c", "console.c",
     "mach.c", "platform.c", "qmalloc.c", "phys.c", "config.c", "procarch.c",
     "timer.c", "syscall.c", "elf32.c", "touch.c", "touchfs.c",
+    "touchhw.c", "touchhw_pure.c",
 ]
 LIBC = ROOT / "sys/src/libc"
 
@@ -284,6 +285,8 @@ def main() -> None:
         CFLAGS.append("-DARM32_DIAGSPIN=1")
     if os.environ.get("ARM32TESTINPUT") == "1":
         CFLAGS.append("-DARM32TESTINPUT=1")
+    if os.environ.get("ARM32TOUCHDIAG") == "1":
+        CFLAGS.append("-DARM32TOUCHDIAG=1")
 
     # Board selection: the goyave parts live behind -DBOARD_GOYAVE and
     # the kernel links at the bootloader's load address.
