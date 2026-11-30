@@ -320,6 +320,35 @@ and a data abort there is caught by `arm32touchfault()`/`gotolabel` and
 printed as `touch: fault at <addr>` so a gated block cannot panic the
 boot.
 
+### Register provenance and gaps
+
+Every access in `sys/src/9/arm/touchhw.c` has a provenance block naming the
+vendor-sc source:
+
+- I2C1 CTL/CMD/CLKD/RST and command order: `i2c-sprd.c:42-70,145-174,
+  205-231,243-309,440-441`; divider `i2c-sprd.c:379-390`; I2C1 gate
+  `__regs_ap_apb.h:29,50`.
+- ADI RD_CMD/RD_DATA/CHNL_EN and read/write order: `adi.c:47-53,163-190,
+  244-266,303-340`; clock `__sc8830_clock_tree.h:468`.
+- GPIO group/register order, DMSK, input, level-low, IE/IC and clock:
+  `gpio-eic.c:32-50,170,177,183-184,352,360,368,411-414,652`;
+  `__regs_aon_apb.h:101`.
+- vddsim2 PD/voltage: `sc2723-regulators.dtsi:253`; SC2723
+  `chip_x30g/__regs_ana_sc2723_glb.h:219,244`; 50 ms
+  `melfas_mms400_mod.c:128`.
+
+**Gaps that are not settled by the sources:**
+
+- The 10 us waits after the clock enables and after I2C reset are not in
+  vendor-sc; they are kept only as a bring-up guard.
+- `__sc8830_regulator_map.h:99-101` says vddsim2 PD `BIT(4)` and
+  `V_CTRL1`; the board DTS and SC2723 header say PD `BIT(3)` and
+  `V_CTRL5`.  The code follows the board DTS; the map conflict is
+  unresolved.
+- The 0x20 BT532 alternate address is from the RE/plan, not vendor-sc.
+- `adi.c:244-266` writes the ANA address directly; there is no separate
+  latch timing spec in the provided sources.
+
 ### 2. Pure parser, test-first (no kernel dependency)
 
 Write the parser before the I2C driver: bytes in, touch events out.  It must

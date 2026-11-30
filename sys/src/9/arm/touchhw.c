@@ -15,8 +15,65 @@
 #include "touchhw.h"
 #include "context.h"
 
+/*
+ * Register provenance (standing order: every access is cited).
+ *
+ * Bases:
+ *   I2C1 0x70600000        __hardware-sc8830.h:380; hardware.md:84
+ *   AP_APB_EB 0x71300000   __hardware-sc8830.h:432; __regs_ap_apb.h:29
+ *   AON_APB_EB0 0x402e0000 __hardware-sc8830.h:278; __regs_aon_apb.h:29
+ *   ADI 0x40030000         __hardware-sc8830.h:474
+ *   ANA/GLB 0x40038800     __hardware-sc8830.h:478,545,562
+ *   GPIO 0x40280000        __hardware-sc8830.h:254
+ *
+ * I2C1:
+ *   CTL/CMD/CLKD0/CLKD1/RST 0x00/0x04/0x08/0x0c/0x10
+ *                            i2c-sprd.c:42-48
+ *   CTL EN/IE bits 4/3       i2c-sprd.c:54-55,294
+ *   CMD START/WRITE/READ/STOP/TX_ACK/INT_ACK/ACK/BUSY
+ *                            i2c-sprd.c:63-70
+ *   read/write/start order   i2c-sprd.c:205-231,243-309
+ *   clear interrupt          i2c-sprd.c:168-174
+ *   poll busy/ack            i2c-sprd.c:155-166
+ *   reset sequence           i2c-sprd.c:440-441
+ *   divider 26e6/(4*f)-1     i2c-sprd.c:379-390
+ *   I2C1 clock gate AP_APB_EB bit 9  __regs_ap_apb.h:50
+ *
+ * ADI:
+ *   RD_CMD/RD_DATA/CHNL_EN 0x24/0x28/0x3c  adi.c:47-53
+ *   read: write RD_CMD, poll RD_DATA[31], low 16 bits  adi.c:163-190
+ *   write: direct ANA address, low 16 bits             adi.c:244-266
+ *   channel enable bits 2/3                             adi.c:303-340
+ *   ADI clock AON_APB_EB0 bit 16                        adi.c:351;
+ *                                                       __sc8830_clock_tree.h:468
+ *
+ * GPIO:
+ *   16 lines/group at +0x80, DATA/DMSK/DIR/IS/IBE/IEV/IE/IC/INEN
+ *                                                       gpio-eic.c:32-50
+ *   request DMSK=1, free 0                              gpio-eic.c:170,177
+ *   input DIR=0, INEN=1                                 gpio-eic.c:183-184
+ *   level-low IS=1, IBE=0, IEV=0                        gpio-eic.c:411-414
+ *   IE unmask, IC ack                                   gpio-eic.c:360,368,352
+ *   GPIO clock AON_APB_EB0 bit 3                        __regs_aon_apb.h:101;
+ *                                                       gpio-eic.c:652
+ *
+ * Touch/power:
+ *   vddsim2 PD 0x40038814 bit 3, V 0x4003882c bits 15:8
+ *                                       sc2723-regulators.dtsi:253;
+ *                                       chip_x30g/__regs_ana_sc2723_glb.h:219,244
+ *   vddsim2 50 ms after enable          melfas_mms400_mod.c:128
+ *
+ * GAPS (not picked silently):
+ *   - 10 us after clock enables and after I2C reset is not in vendor-sc;
+ *     kept only as a bring-up guard, listed in the report.
+ *   - __sc8830_regulator_map.h:99-101 says PD BIT(4)/V_CTRL1; the board DTS
+ *     and SC2723 header say BIT(3)/V_CTRL5.  This code follows the board DTS.
+ *   - 0x20 BT532 alternate address is from the RE/plan, not vendor-sc.
+ *   - ADI direct write is what adi.c does; there is no separate latch spec.
+ */
+
 enum {
-	I2c1		= 0x70600000,
+	I2c1		= 0x70600000,	/* __hardware-sc8830.h:380 */
 	I2cCtl		= 0x00,
 	I2cCmd		= 0x04,
 	I2cClkd0	= 0x08,
@@ -29,14 +86,14 @@ enum {
 	I2cIe		= 1 << 3,
 	I2cEn		= 1 << 4,
 
-	AonApbEb0	= 0x402e0000,
-	ApApbEb		= 0x71300000,
+	AonApbEb0	= 0x402e0000,	/* __hardware-sc8830.h:278 */
+	ApApbEb		= 0x71300000,	/* __hardware-sc8830.h:432 */
 	ApI2c1Eb	= 1 << 9,
-	AdiBase		= 0x40030000,
+	AdiBase		= 0x40030000,	/* __hardware-sc8830.h:474 */
 	AdiChnlEn	= 0x3c,
 	AdiRdCmd	= 0x24,
 	AdiRdData	= 0x28,
-	GpioBase	= 0x40280000,
+	GpioBase	= 0x40280000,	/* __hardware-sc8830.h:254 */
 	GpioGroup	= 0x80,
 	GpioData	= 0x00,
 	GpioDmsk	= 0x04,
@@ -53,8 +110,8 @@ enum {
 	GpioBit		= 1 << 2,	/* 82 % 16 */
 	GpioReg		= GpioBase + (Gpio82 / 16) * GpioGroup,
 
-	Vddsim2Pd	= 0x40038814,
-	Vddsim2V	= 0x4003882c,
+	Vddsim2Pd	= 0x40038814,	/* DTS :253; header bit3; map conflict (gap) */
+	Vddsim2V	= 0x4003882c,	/* DTS :253; header V_CTRL5 bits15:8 */
 	TouchAddr	= 0x48,
 	AltAddr		= 0x20,
 };
@@ -113,6 +170,7 @@ wr(u32 a, u32 v)
 	print("touch: fault at %#x (write)\n", a);
 }
 
+/* Poll CTL/CMD status as i2c-sprd.c:145-166. */
 static int
 i2cwait(u32 off, u32 bit, int set)
 {
@@ -196,6 +254,7 @@ i2cread(int addr, u8 *b, int n)
 	return 0;
 }
 
+/* Write R0,R1 without stop, then repeated-start read: i2c-sprd.c:243-309. */
 static int
 i2creg(int addr, u8 r0, u8 r1, u8 *b, int n)
 {
@@ -213,7 +272,9 @@ i2cinit(void)
 {
 	u32 v;
 
-	/* clk_adi is AON_APB_EB0 bit 16; I2C1 is AP_APB_EB bit 9. */
+	/* clk_adi AON_APB_EB0 bit16 (__sc8830_clock_tree.h:468);
+	 * I2C1 AP_APB_EB bit9 (__regs_ap_apb.h:50); reset i2c-sprd.c:440-441;
+	 * divider i2c-sprd.c:379-390; CTL EN/IE i2c-sprd.c:54-55,294. */
 	print("touch: i2c clock on\n");
 	wr(AonApbEb0, rd(AonApbEb0) | (1u << 16));
 	wr(ApApbEb, rd(ApApbEb) | ApI2c1Eb);
@@ -252,6 +313,8 @@ adi_write(u32 reg, u32 val)
 	wr(reg, val & 0xffff);
 }
 
+/* ADI read adi.c:163-190, direct write :244-266, channel enable :303-340;
+ * vddsim2 DTS :253, 50 ms melfas_mms400_mod.c:128. */
 static void
 touchpower(void)
 {
@@ -276,6 +339,8 @@ touchpower(void)
 	print("touch: adi power done\n");
 }
 
+/* GPIO regs/order gpio-eic.c:32-50; DMSK=1 :170; DIR/INEN :183-184;
+ * level-low :411-414; IE :360/368; IC :352; GPIO clock :652. */
 static void
 gpio82init(void)
 {
