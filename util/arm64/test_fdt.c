@@ -67,21 +67,63 @@ main(int argc, char **argv)
 		return 2;
 	n = fread(original, 1, Maxdtb, f);
 	fclose(f);
-	if(n < 80 || fdtparse(original, n, &info) < 0)
+	if(n < 80 || fdtparse(original, n, &info) < 0){
+		fprintf(stderr, "fdtparse failed (no /memory or missing "
+		        "gic/timer nodes?)\n");
+		free(work);
+		free(original);
 		return 1;
+	}
+	if(argc == 3 && strcmp(argv[2], "inspect") == 0){
+		printf("board %s (class %u)\n", fdtboardname(info.board), info.board);
+		printf("model %s\n", info.model);
+		printf("compatible %s\n", info.rootcompat);
+		printf("ram %#llx/%#llx uart %#llx/%u gic %#llx/%#llx/%u timer %u ncpu %u\n",
+		       (unsigned long long)info.rambase,
+		       (unsigned long long)info.ramsize,
+		       (unsigned long long)info.uartbase, info.uarttype,
+		       (unsigned long long)info.gicdist,
+		       (unsigned long long)info.giccpu, info.gicversion,
+		       info.timerirq, info.ncpu);
+		printf("fb %#llx/%#llx %ux%u stride %u bpp %u\n",
+		       (unsigned long long)info.fbbase,
+		       (unsigned long long)info.fbsize,
+		       info.fbwidth, info.fbheight, info.fbstride, info.fbbpp);
+		printf("bootarchive %#llx/%#llx teeshm %#llx/%#llx scm %#llx/%#llx\n",
+		       (unsigned long long)info.bootarchbase,
+		       (unsigned long long)info.bootarchsize,
+		       (unsigned long long)info.teeshmbase,
+		       (unsigned long long)info.teeshmsize,
+		       (unsigned long long)info.scmbase,
+		       (unsigned long long)info.scmsize);
+		for(i = 0; i < info.ndev; i++)
+			printf("dev %-24s %-32s %#llx/%#llx irq %u class %s\n",
+			       info.dev[i].name, info.dev[i].compat,
+			       (unsigned long long)info.dev[i].base,
+			       (unsigned long long)info.dev[i].size,
+			       info.dev[i].irq, fdtclassname(info.dev[i].clas));
+		printf("memory banks %u reserve %u virtio %u devices %u\n",
+		       info.nmemory, info.nreserve, info.nvirtio, info.ndev);
+		free(work);
+		free(original);
+		return 0;
+	}
 	if(argc == 3 && strcmp(argv[2], "h6") == 0){
-		if(info.nmemory != 1 || info.memory[0].base != 0x40000000 ||
+		if(info.board != Fdtboardsun50ih6 ||
+		   info.nmemory != 1 || info.memory[0].base != 0x40000000 ||
 		   info.memory[0].size != 0x80000000 ||
 		   info.uartbase != 0x05000000 || info.uarttype != Fdtdwuart ||
 		   info.gicdist != 0x03021000 || info.giccpu != 0x03022000 ||
 		   info.gicversion != 2 || info.timerirq != 27 ||
 		   fdtselectram(&info, 0x40080000, 0x40400000) < 0 ||
 		   info.rambase != 0x40000000 || info.ramsize != 0x80000000 ||
+		   info.nusable != 1 || info.ramtotal != 0x80000000 ||
 		   finddev(&info, Fdtclassmmc) < 0 ||
 		   finddev(&info, Fdtclassgpio) < 0 ||
 		   finddev(&info, Fdtclassi2c) < 0 ||
 		   finddev(&info, Fdtclassgmac) < 0 ||
-		   finddev(&info, Fdtclassuart) < 0 || info.ndev != 5){
+		   finddev(&info, Fdtclassuart) < 0 || info.ndev != 5 ||
+		   fdtisrockchip(&info) != 0){
 			fprintf(stderr, "h6: memory %u selected %#llx/%#llx uart %#llx/%u gic %#llx/%#llx/%u timer %u ndev %u\n",
 			        info.nmemory,
 			        (unsigned long long)info.rambase,
@@ -97,8 +139,120 @@ main(int argc, char **argv)
 		puts("FDT Orange Pi 3 H6 discovery PASS");
 		return 0;
 	}
+	if(argc == 3 && strcmp(argv[2], "nomem") == 0){
+		if(info.nmemory != 1 || info.memory[0].base != 0x40000000 ||
+		   info.memory[0].size != 0x80000000 ||
+		   info.rambase != 0x40000000 || info.ramsize != 0x80000000 ||
+		   info.uartbase != 0xfe660000 || info.uarttype != Fdtdwuart ||
+		   fdtselectram(&info, 0x40080000, 0x40400000) < 0 ||
+		   info.nusable != 1 || info.ramtotal != 0x80000000){
+			fprintf(stderr, "nomem: memory %u %#llx/%#llx uart %#llx/%u\n",
+			        info.nmemory,
+			        (unsigned long long)info.rambase,
+			        (unsigned long long)info.ramsize,
+			        (unsigned long long)info.uartbase, info.uarttype);
+			return 1;
+		}
+		free(work);
+		free(original);
+		puts("FDT harvey,ram fallback PASS");
+		return 0;
+	}
+	if(argc == 3 && strcmp(argv[2], "multibank") == 0){
+		if(info.nmemory != 2 ||
+		   fdtselectram(&info, 0x40080000, 0x40400000) < 0 ||
+		   info.nusable != 2 ||
+		   info.rambase != 0x40000000 || info.ramsize != 0x40000000 ||
+		   info.usable[0].base != 0x40000000 ||
+		   info.usable[0].size != 0x40000000 ||
+		   info.usable[1].base != 0x100000000ULL ||
+		   info.usable[1].size != 0x40000000 ||
+		   info.ramtotal != 0x80000000ULL ||
+		   !fdtinram(&info, 0x40000000, 0x40000000) ||
+		   !fdtinram(&info, 0x100000000ULL, 0x40000000) ||
+		   fdtinram(&info, 0x80000000, 0x1000) ||
+		   fdtinram(&info, 0x100000000ULL, 0x40000001) ||
+		   fdtinram(&info, 0x3ffff000, 0x2000)){
+			fprintf(stderr, "multibank: memory %u usable %u "
+			        "base %#llx/%#llx total %#llx\n",
+			        info.nmemory, info.nusable,
+			        (unsigned long long)info.rambase,
+			        (unsigned long long)info.ramsize,
+			        (unsigned long long)info.ramtotal);
+			free(work);
+			free(original);
+			return 1;
+		}
+		free(work);
+		free(original);
+		puts("FDT multi-bank RAM PASS");
+		return 0;
+	}
+	if(argc == 3 && strcmp(argv[2], "rk3588") == 0){
+		Fdtdev *mmc, *i2c, *uart;
+
+		/*
+		 * Root compatible is a real board string, not the bare SoC
+		 * token.  Board detection must match the prefix; fdtiscompat
+		 * stays exact.
+		 */
+		mmc = fdtdev(&info, Fdtclassmmc);
+		i2c = fdtdev(&info, Fdtclassi2c);
+		uart = fdtdev(&info, Fdtclassuart);
+		if(info.board != Fdtboardrk3588 ||
+		   fdtiscompat(&info, "rockchip,rk3588-evb-v10") != 1 ||
+		   fdtiscompat(&info, "rockchip,rk3588") != 0 ||
+		   mmc == nil || i2c == nil || uart == nil ||
+		   strcmp(mmc->compat, "rockchip,rk3588-dwcmshc") != 0 ||
+		   strcmp(i2c->compat, "rockchip,rk3588-i2c") != 0 ||
+		   info.uartbase != 0xfe660000 || info.uarttype != Fdtdwuart ||
+		   fdtisrockchip(&info) != 1 ||
+		   fdtdevcompat(&info, "rockchip,rk3588-i2c") == nil ||
+		   fdtdevcompat(&info, "rockchip,rk3588") != nil ||
+		   fdtdev(&info, Fdtclassnone) != nil){
+			fprintf(stderr, "rk3588: board %u compat %s uart %#llx/%u\n",
+			        info.board, info.rootcompat,
+			        (unsigned long long)info.uartbase, info.uarttype);
+			return 1;
+		}
+		free(work);
+		free(original);
+		puts("FDT rk3588 prefix board detection PASS");
+		return 0;
+	}
+	if(argc == 3 && strcmp(argv[2], "rk3568") == 0){
+		if(info.board != Fdtboardrk3568 ||
+		   fdtisrockchip(&info) != 1 ||
+		   fdtiscompat(&info, "rockchip,rk3568-evb1-v10") != 1 ||
+		   fdtdev(&info, Fdtclassgmac) == nil ||
+		   fdtdev(&info, Fdtclassmmc) == nil ||
+		   info.uartbase != 0xfe660000 || info.uarttype != Fdtdwuart){
+			fprintf(stderr, "rk3568: board %u compat %s uart %#llx/%u\n",
+			        info.board, info.rootcompat,
+			        (unsigned long long)info.uartbase, info.uarttype);
+			return 1;
+		}
+		free(work);
+		free(original);
+		puts("FDT rk3568 board detection PASS");
+		return 0;
+	}
 	if(argc == 3){
 		if(strcmp(argv[2], "board") != 0 ||
+		   info.board != Fdtboardunknown ||
+		   strcmp(info.model, "Example Board") != 0 ||
+		   strcmp(info.rootcompat, "example,arm64-board") != 0 ||
+		   info.bootarchbase != 0x49000000 || info.bootarchsize != 0x1000 ||
+		   info.teeshmbase != 0x52000000 || info.teeshmsize != 0x200000 ||
+		   info.scmbase != 0x53000000 || info.scmsize != 0x1000 ||
+		   info.fbbase != 0x50000000 || info.fbsize != 0x800000 ||
+		   info.fbwidth != 720 || info.fbheight != 1600 ||
+		   info.fbstride != 2880 || info.fbbpp != 32 ||
+		   fdtisrockchip(&info) != 0 ||
+		   fdtdevcompat(&info, "rockchip,rk3568-gmac") == nil ||
+		   fdtdevname(&info, "mmc@fe310000") == nil ||
+		   fdtdevcompatn(&info, "rockchip,rk3568-i2c", 0) == nil ||
+		   fdtdevcompatn(&info, "rockchip,rk3568-i2c", 1) != nil ||
 		   info.nmemory != 2 || info.memory[0].base != 0x20000000 ||
 		   info.memory[0].size != 0x10000000 ||
 		   info.memory[1].base != 0x40000000 ||
@@ -108,6 +262,7 @@ main(int argc, char **argv)
 		   info.gicversion != 3 || info.timerirq != 27 ||
 		   fdtselectram(&info, 0x40080000, 0x40400000) < 0 ||
 		   info.rambase != 0x40000000 || info.ramsize != 0x80000000 ||
+		   info.nusable != 2 || info.ramtotal != 0x90000000 ||
 		   fdtselectram(&info, 0x30000000, 0x40000000) == 0){
 			fprintf(stderr, "board: memory %u selected %#llx/%#llx uart %#llx/%u gic %#llx/%#llx/%u timer %u\n",
 			        info.nmemory,
@@ -157,12 +312,15 @@ main(int argc, char **argv)
 		puts("FDT alternate board discovery PASS");
 		return 0;
 	}else if(info.rambase != 0x40000000 || info.ramsize != 0x20000000 ||
+	         info.board != Fdtboardqemuvirt ||
+	         fdtiscompat(&info, "linux,dummy-virt") != 1 ||
 	         info.uartbase != 0x09000000 || info.uarttype != Fdtpl011 ||
 	         info.gicdist != 0x08000000 || info.giccpu != 0x08010000 ||
 	         info.gicversion != 2 || info.timerirq != 27 ||
 	         info.nvirtio != 32 || info.virtio[0].size != 0x200 ||
 	         fdtselectram(&info, 0x40080000, 0x40400000) < 0 ||
-	         info.rambase != 0x40000000 || info.ramsize != 0x20000000)
+	         info.rambase != 0x40000000 || info.ramsize != 0x20000000 ||
+	         info.nusable != 1 || info.ramtotal != 0x20000000)
 		return 1;
 	structure = get4(original+8);
 	strings = get4(original+12);

@@ -27,9 +27,14 @@ struct Fdtnode {
 	u8 *intrext;
 	u32 intrextlen;
 	u32 phandle;
+	u32 iommu;
 	u8 *compat;
 	u32 compatlen, pathlen, uarttype, gicversion;
 	u32 clas;
+	u32 fbwidth, fbheight, fbstride, fbbpp;
+	char fbformat[16];
+	char group[Maxfdtname];
+	int fb;
 	int memory, uart, gic, timer, virtio;
 	int cpu, psci, psci_std;
 	u32 method, cpuon;
@@ -62,14 +67,26 @@ get8(u8 *p)
 }
 
 static int
-addreserve(Fdtinfo *out, u64 base, u64 size)
+addreserve(Fdtinfo *out, u64 base, u64 size, char *name, u32 namelen)
 {
+	Fdtreserve *r;
+	u32 i;
+
 	if(size == 0)
 		return 0;
 	if(base+size < base || out->nreserve == Maxfdtreserve)
 		return -1;
-	out->reserve[out->nreserve].base = base;
-	out->reserve[out->nreserve].size = size;
+	r = &out->reserve[out->nreserve];
+	r->name[0] = 0;
+	if(name != nil){
+		if(namelen >= Maxfdtname)
+			namelen = Maxfdtname-1;
+		for(i = 0; i < namelen; i++)
+			r->name[i] = name[i];
+		r->name[namelen] = 0;
+	}
+	r->base = base;
+	r->size = size;
 	out->nreserve++;
 	return 0;
 }
@@ -161,6 +178,8 @@ static const Fdtclass classtab[] = {
 	{ "snps,dwc3", Fdtclassusb },
 	{ "qcom,dwc3", Fdtclassusb },
 	{ "qcom,dwc-usb3-msm", Fdtclassusb },
+	/* QEMU virt's RTC; no driver claims it, so #P's tests use it */
+	{ "arm,pl031", Fdtclassrtc },
 	{ "rockchip,rk3568-dwc3", Fdtclassusb },
 	{ "generic-ehci", Fdtclassusb },
 	{ "generic-ohci", Fdtclassusb },
@@ -199,10 +218,56 @@ static const Fdtclass classtab[] = {
 	{ "rockchip,rk3568-vpu", Fdtclassvpu },
 	{ "rockchip,rk3568-vdec", Fdtclassvpu },
 	{ "rockchip,rk3568-vepu", Fdtclassvpu },
+	{ "rockchip,rk3568-rga", Fdtclassrga },
+	{ "rockchip,rk3288-rga", Fdtclassrga },
+	{ "rockchip,rk3568-crypto", Fdtclasscrypto },
 	{ "rockchip,rk3568-iommu", Fdtclassiommu },
 	{ "rockchip,iommu-v2", Fdtclassiommu },
 	{ "rockchip,iommu", Fdtclassiommu },
 	{ "rockchip,rk3568-power-controller", Fdtclasspower },
+	/* RK3588 uses the same IP blocks with its own compatible strings. */
+	{ "rockchip,rk3588-uart", Fdtclassuart },
+	{ "rockchip,rk3588-i2c", Fdtclassi2c },
+	{ "rockchip,rk3588-spi", Fdtclassspi },
+	{ "rockchip,rk3588-gpio-bank", Fdtclassgpio },
+	{ "rockchip,rk3588-pwm", Fdtclasspwm },
+	{ "rockchip,rk3588-gmac", Fdtclassgmac },
+	{ "rockchip,rk3588-dw-mshc", Fdtclassmmc },
+	{ "rockchip,rk3588-sdhci", Fdtclassmmc },
+	{ "rockchip,rk3588-dwcmshc", Fdtclassmmc },
+	{ "rockchip,rk3588-dwc3", Fdtclassusb },
+	{ "rockchip,rk3588-usb2phy", Fdtclassusb },
+	{ "rockchip,rk3588-naneng-combphy", Fdtclassusb },
+	{ "rockchip,rk3588-pcie", Fdtclasspcie },
+	{ "rockchip,rk3588-saradc", Fdtclasssaradc },
+	{ "rockchip,rk3588-tsadc", Fdtclasstsadc },
+	{ "rockchip,rk3588-wdt", Fdtclasswdt },
+	{ "rockchip,rk3588-rng", Fdtclassrng },
+	{ "rockchip,rk3588-crypto", Fdtclassrng },
+	{ "rockchip,rk3588-i2s", Fdtclassi2s },
+	{ "rockchip,rk3588-i2s-tdm", Fdtclassi2s },
+	{ "rockchip,rk3588-cru", Fdtclasscru },
+	{ "rockchip,rk3588-pmucru", Fdtclasscru },
+	{ "rockchip,rk3588-pmu", Fdtclassgrf },
+	{ "rockchip,rk3588-grf", Fdtclassgrf },
+	{ "rockchip,rk3588-pmugrf", Fdtclassgrf },
+	{ "rockchip,rk3588-usb2phy-grf", Fdtclassgrf },
+	{ "rockchip,rk3588-pipe-grf", Fdtclassgrf },
+	{ "rockchip,rk3588-pipe-phy-grf", Fdtclassgrf },
+	{ "rockchip,rk3588-rknpu", Fdtclassnpu },
+	{ "rockchip,rk3588-mali", Fdtclassgpu },
+	{ "arm,mali-valhall-csf", Fdtclassgpu },
+	{ "rockchip,rk3588-vop", Fdtclassvop },
+	{ "rockchip,rk3588-dw-hdmi", Fdtclasshdmi },
+	{ "rockchip,rk3588-mipi-dsi", Fdtclassdsi },
+	{ "rockchip,rk3588-edp", Fdtclassedp },
+	{ "rockchip,rk3588-sfc", Fdtclasssfc },
+	{ "rockchip,rk3588-vpu", Fdtclassvpu },
+	{ "rockchip,rk3588-vdec", Fdtclassvpu },
+	{ "rockchip,rk3588-vepu", Fdtclassvpu },
+	{ "rockchip,rk3588-av1", Fdtclassvpu },
+	{ "rockchip,rk3588-iommu", Fdtclassiommu },
+	{ "rockchip,rk3588-power-controller", Fdtclasspower },
 	/* Qualcomm SM6115 / Bengal (Moto G Power 2021). */
 	{ "qcom,bengal-gcc", Fdtclasscru },
 	{ "qcom,sm6115-gcc", Fdtclasscru },
@@ -214,9 +279,17 @@ static const Fdtclass classtab[] = {
 	{ "qcom,adreno", Fdtclassgpu },
 	{ "qcom,kgsl-smmu-v2", Fdtclassiommu },
 	{ "qcom,adreno-smmu", Fdtclassiommu },
+	{ "qcom,qsmmu-v500", Fdtclassiommu },
 	{ "qcom,adreno-gmu-wrapper", Fdtclasspower },
 	{ "qcom,wcn3990-wifi", Fdtclassgmac },
 	{ "qcom,icnss", Fdtclassgmac },
+	{ "qcom,ipa", Fdtclassgmac },
+	{ "qcom,cci-v1.2", Fdtclassi2c },
+	{ "qcom,cci", Fdtclassi2c },
+	{ "qcom,cam-cpas", Fdtclassgpu },
+	{ "qcom,csiphy-v2.0.1", Fdtclassgpu },
+	{ "qcom,tfe530", Fdtclassgpu },
+	{ "qcom,tpgv1", Fdtclassgpu },
 	{ "qcom,bengal-pinctrl", Fdtclassgpio },
 	{ "qcom,sm6115-pinctrl", Fdtclassgpio },
 	{ "qcom,sm6115-tlmm", Fdtclassgpio },
@@ -239,6 +312,11 @@ static const Fdtclass classtab[] = {
 	{ "qcom,sm6115-qusb2-phy", Fdtclassusb },
 	{ "qcom,dwc-usb3-msm", Fdtclassusb },
 	{ "qcom,sm6115-dwc3", Fdtclassusb },
+	{ "qcom,bengal-apcs-hmss-global", Fdtclassgrf },
+	{ "qcom,sm6115-apcs-hmss-global", Fdtclassgrf },
+	{ "qcom,tcsr-mutex", Fdtclassgrf },
+	{ "qcom,rpm-msg-ram", Fdtclassgrf },
+	{ "syscon", Fdtclassgrf },
 };
 
 static u32
@@ -266,12 +344,33 @@ fdtclassname(u32 clas)
 		"none", "uart", "i2c", "spi", "gpio", "pwm", "gmac", "mmc",
 		"usb", "pcie", "saradc", "tsadc", "wdt", "rng", "i2s", "cru", "grf",
 		"npu", "gpu", "vop", "hdmi", "dsi", "edp", "sfc", "vpu",
-		"iommu", "power",
+		"iommu", "power", "rtc", "rga", "crypto",
 	};
 
 	if(clas >= sizeof(name)/sizeof(name[0]))
 		return "unknown";
 	return name[clas];
+}
+
+const char *
+fdtboardname(u32 board)
+{
+	switch(board){
+	case Fdtboardqemuvirt:
+		return "qemu-virt";
+	case Fdtboardrk3566:
+		return "rk3566";
+	case Fdtboardrk3568:
+		return "rk3568";
+	case Fdtboardrk3588:
+		return "rk3588";
+	case Fdtboardbengal:
+		return "bengal";
+	case Fdtboardsun50ih6:
+		return "sun50i-h6";
+	default:
+		return "unknown";
+	}
 }
 
 static int
@@ -306,33 +405,207 @@ regpair(Fdtnode *node, u32 index, u64 *base, u64 *size)
 	return 0;
 }
 
+static int
+addusable(Fdtinfo *info, u64 base, u64 size)
+{
+	u64 end, lo, hi;
+
+	if(size == 0)
+		return 0;
+	end = base + size;
+	if(end < base || base > ~(u64)0 - ((1<<21)-1))
+		return -1;
+	lo = (base + (1<<21)-1) & ~((u64)(1<<21)-1);
+	hi = end & ~((u64)(1<<21)-1);
+	if(hi <= lo)
+		return 0;
+	if(info->nusable > 0){
+		Fdtmemory *prev = &info->usable[info->nusable-1];
+		if(prev->base + prev->size == lo){
+			prev->size += hi - lo;
+			info->ramtotal += hi - lo;
+			return 0;
+		}
+	}
+	if(info->nusable == Maxfdtmemory)
+		return -1;
+	info->usable[info->nusable].base = lo;
+	info->usable[info->nusable].size = hi - lo;
+	info->nusable++;
+	info->ramtotal += hi - lo;
+	return 0;
+}
+
 int
 fdtselectram(Fdtinfo *info, u64 imagebase, u64 imageend)
 {
-	u64 base, end, stop;
-	u32 i;
+	u64 end;
+	u32 i, img;
 
 	if(info == nil || imageend <= imagebase)
 		return -1;
+	img = Maxfdtmemory;
 	for(i = 0; i < info->nmemory; i++){
 		end = info->memory[i].base + info->memory[i].size;
-		if(end < info->memory[i].base ||
-		   imagebase < info->memory[i].base || imageend > end)
+		if(end < info->memory[i].base)
 			continue;
-		if(info->memory[i].base > ~(u64)0 - ((1<<21)-1))
-			continue;
-		base = (info->memory[i].base + (1<<21)-1) & ~((u64)(1<<21)-1);
-		if(base > imagebase)
-			continue;
-		stop = end;
-		stop &= ~((u64)(1<<21)-1);
-		if(stop < imageend || stop-base < (1<<21))
-			continue;
-		info->rambase = base;
-		info->ramsize = stop-base;
-		return 0;
+		if(imagebase >= info->memory[i].base && imageend <= end){
+			img = i;
+			break;
+		}
 	}
-	return -1;
+	if(img == Maxfdtmemory)
+		return -1;
+	info->nusable = 0;
+	info->ramtotal = 0;
+	if(addusable(info, info->memory[img].base, info->memory[img].size) < 0 ||
+	   info->nusable == 0)
+		return -1;
+	if(imagebase < info->usable[0].base ||
+	   imageend > info->usable[0].base + info->usable[0].size)
+		return -1;
+	info->rambase = info->usable[0].base;
+	info->ramsize = info->usable[0].size;
+	for(i = 0; i < info->nmemory; i++){
+		if(i == img)
+			continue;
+		if(addusable(info, info->memory[i].base, info->memory[i].size) < 0)
+			return -1;
+	}
+	return 0;
+}
+
+int
+fdtiscompat(Fdtinfo *info, char *want)
+{
+	char *p;
+
+	if(info == nil || want == nil)
+		return 0;
+	if(same(info->rootcompat, want))
+		return 1;
+	for(p = info->rootcompat; *p != 0; p++)
+		if(*p == ' ' && same(p+1, want))
+			return 1;
+	return 0;
+}
+
+Fdtdev *
+fdtdev(Fdtinfo *info, u32 clas)
+{
+	u32 i;
+
+	if(info == nil || clas == Fdtclassnone)
+		return nil;
+	for(i = 0; i < info->ndev; i++)
+		if(info->dev[i].clas == clas)
+			return &info->dev[i];
+	return nil;
+}
+
+int
+fdtisrockchip(Fdtinfo *info)
+{
+	if(info == nil)
+		return 0;
+	return info->board == Fdtboardrk3566 ||
+	       info->board == Fdtboardrk3568 ||
+	       info->board == Fdtboardrk3588;
+}
+
+int
+fdtinram(Fdtinfo *info, u64 base, u64 size)
+{
+	u32 i;
+	u64 end;
+
+	if(info == nil || size == 0)
+		return 0;
+	end = base + size;
+	if(end < base)
+		return 0;
+	for(i = 0; i < info->nusable; i++){
+		if(end <= info->usable[i].base + info->usable[i].size &&
+		   base >= info->usable[i].base)
+			return 1;
+	}
+	return 0;
+}
+
+Fdtdev *
+fdtdevcompatn(Fdtinfo *info, char *compat, u32 nth)
+{
+	u32 i;
+
+	if(info == nil || compat == nil)
+		return nil;
+	for(i = 0; i < info->ndev; i++)
+		if(same(info->dev[i].compat, compat)){
+			if(nth == 0)
+				return &info->dev[i];
+			nth--;
+		}
+	return nil;
+}
+
+Fdtdev *
+fdtdevcompat(Fdtinfo *info, char *compat)
+{
+	return fdtdevcompatn(info, compat, 0);
+}
+
+Fdtdev *
+fdtdevname(Fdtinfo *info, char *name)
+{
+	u32 i;
+
+	if(info == nil || name == nil)
+		return nil;
+	for(i = 0; i < info->ndev; i++)
+		if(same(info->dev[i].name, name))
+			return &info->dev[i];
+	return nil;
+}
+
+static int
+compatstarts(Fdtinfo *info, char *want)
+{
+	char *p;
+	u32 i, n;
+
+	for(n = 0; want[n] != 0; n++)
+		;
+	for(p = info->rootcompat; *p != 0; ){
+		for(i = 0; i < n && p[i] == want[i]; i++)
+			;
+		if(i == n)
+			return 1;
+		while(*p != 0 && *p != ' ')
+			p++;
+		while(*p == ' ')
+			p++;
+	}
+	return 0;
+}
+
+static u32
+boardid(Fdtinfo *out)
+{
+	if(fdtiscompat(out, "linux,dummy-virt") ||
+	   compatstarts(out, "qemu,virt"))
+		return Fdtboardqemuvirt;
+	if(compatstarts(out, "allwinner,sun50i-h6"))
+		return Fdtboardsun50ih6;
+	if(compatstarts(out, "rockchip,rk3566"))
+		return Fdtboardrk3566;
+	if(compatstarts(out, "rockchip,rk3568"))
+		return Fdtboardrk3568;
+	if(compatstarts(out, "rockchip,rk3588"))
+		return Fdtboardrk3588;
+	if(compatstarts(out, "qcom,bengal") ||
+	   compatstarts(out, "qcom,sm6115"))
+		return Fdtboardbengal;
+	return Fdtboardunknown;
 }
 
 int
@@ -340,8 +613,8 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 {
 	u8 *p, *s, *str, *value;
 	u32 total, soff, ssize, stroff, strsize, rsv, pos, token, namelen, len, depth;
-	u32 i, off, stride, oldlen, naliases, nconsoles, wantlen;
-	u64 base, size;
+	u32 i, k, n, off, stride, oldlen, naliases, nconsoles, wantlen;
+	u64 base, size, wb, ws;
 	Fdtnode nodes[Maxdepth], *node;
 	Fdtalias aliases[Maxaliases];
 	Fdtconsole consoles[Maxconsoles];
@@ -370,20 +643,32 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 	str = p+stroff;
 	out->rambase = out->ramsize = out->uartbase = 0;
 	out->lklarena = 0;
+	out->board = Fdtboardunknown;
+	out->model[0] = 0;
+	out->rootcompat[0] = 0;
+	out->bootarchbase = out->bootarchsize = 0;
+	out->teeshmbase = out->teeshmsize = 0;
+	out->scmbase = out->scmsize = 0;
+	out->fixrambase = out->fixramsize = 0;
+	out->fbbase = out->fbsize = 0;
+	out->fbwidth = out->fbheight = out->fbstride = out->fbbpp = 0;
 	out->uarttype = out->gicversion = 0;
 	out->gicdist = out->giccpu = 0;
+	out->giccpusize = 0;
 	gicphandle = 0;
 	out->timerirq = 0;
 	out->ncpu = 0;
 	out->psci_method = out->psci_cpuon = 0;
 	out->nmemory = out->nreserve = out->nvirtio = 0;
+	out->nusable = 0;
+	out->ramtotal = 0;
 	out->ndev = 0;
 	for(; rsv <= soff && soff-rsv >= 16; rsv += 16){
 		base = get8(p+rsv);
 		size = get8(p+rsv+8);
 		if(base == 0 && size == 0)
 			break;
-		if(addreserve(out, base, size) < 0)
+		if(addreserve(out, base, size, nil, 0) < 0)
 			return -1;
 	}
 	if(rsv > soff || soff-rsv < 16)
@@ -427,6 +712,7 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 			node->intrlen = 0;
 			node->compat = nil;
 			node->compatlen = 0;
+			node->group[0] = 0;
 			node->clas = Fdtclassnone;
 			node->memory = depth == 1 && i-pos >= 6 &&
 			               s[pos] == 'm' && s[pos+1] == 'e' &&
@@ -437,9 +723,13 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 			node->cpu = node->psci = 0;
 			node->method = node->cpuon = 0;
 			node->uarttype = node->gicversion = 0;
+			node->fb = 0;
+			node->fbwidth = node->fbheight = node->fbstride = node->fbbpp = 0;
+			node->fbformat[0] = 0;
 			node->intrext = nil;
 			node->intrextlen = 0;
 			node->phandle = 0;
+			node->iommu = 0;
 			node->enabled = depth == 0 || nodes[depth-1].enabled;
 			node->reservedir = depth == 1 && same((char *)s+pos, "reserved-memory");
 			node->reserve = depth != 0 && nodes[depth-1].reservedir;
@@ -491,6 +781,26 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 				if(len == 8)
 					out->lklarena = get8(value);
 			}else if(depth == 2 && node->pathlen < Maxpath &&
+			         same(path, "/chosen") &&
+			         same((char *)str+off, "harvey,bootarchive") && len == 16){
+				out->bootarchbase = get8(value);
+				out->bootarchsize = get8(value+8);
+			}else if(depth == 2 && node->pathlen < Maxpath &&
+			         same(path, "/chosen") &&
+			         same((char *)str+off, "harvey,teeshm") && len == 16){
+				out->teeshmbase = get8(value);
+				out->teeshmsize = get8(value+8);
+			}else if(depth == 2 && node->pathlen < Maxpath &&
+			         same(path, "/chosen") &&
+			         same((char *)str+off, "harvey,scm") && len == 16){
+				out->scmbase = get8(value);
+				out->scmsize = get8(value+8);
+			}else if(depth == 2 && node->pathlen < Maxpath &&
+			         same(path, "/chosen") &&
+			         same((char *)str+off, "harvey,ram") && len == 16){
+				out->fixrambase = get8(value);
+				out->fixramsize = get8(value+8);
+			}else if(depth == 2 && node->pathlen < Maxpath &&
 			         same(path, "/aliases")){
 				if(len == 0 || strnlen0(value, len) < 0)
 					return -1;
@@ -501,9 +811,39 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 					aliases[naliases].pathlen = strnlen0(value, len);
 					naliases++;
 				}
+			}else if(same((char *)str+off, "harvey,group") &&
+			         len > 0 && len < Maxfdtname){
+				u32 k;
+
+				for(k = 0; k < len && value[k] != 0; k++)
+					node->group[k] = value[k];
+				node->group[k] = 0;
 			}else if(same((char *)str+off, "reg")){
 				node->reg = value;
 				node->reglen = len;
+			}else if(same((char *)str+off, "width") && len == 4){
+				node->fbwidth = get4(value);
+			}else if(same((char *)str+off, "height") && len == 4){
+				node->fbheight = get4(value);
+			}else if(same((char *)str+off, "stride") && len == 4){
+				node->fbstride = get4(value);
+			}else if(same((char *)str+off, "format") && len >= 2){
+				u32 k;
+
+				for(k = 0; k < len && k < sizeof(node->fbformat)-1 &&
+				    value[k] != 0; k++)
+					node->fbformat[k] = value[k];
+				node->fbformat[k] = 0;
+				node->fbbpp = 32;
+				if(same(node->fbformat, "a8b8g8r8") ||
+				   same(node->fbformat, "x8r8g8b8") ||
+				   same(node->fbformat, "x8b8g8r8") ||
+				   same(node->fbformat, "a8r8g8b8"))
+					node->fbbpp = 32;
+				else if(same(node->fbformat, "r5g6b5"))
+					node->fbbpp = 16;
+				else if(same(node->fbformat, "r8g8b8"))
+					node->fbbpp = 24;
 			}else if(same((char *)str+off, "device_type") && len >= 7 &&
 			         value[6] == 0 && same((char *)value, "memory"))
 				node->memory = 1;
@@ -517,14 +857,36 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 					node->method = 2;
 			}else if(same((char *)str+off, "cpu_on") && len == 4)
 				node->cpuon = get4(value);
-			else if(same((char *)str+off, "compatible")){
+			else if(depth == 1 && same((char *)str+off, "model")){
+				u32 k;
+
+				for(k = 0; k < len && value[k] != 0 &&
+				    k < sizeof(out->model)-1; k++)
+					out->model[k] = value[k];
+				out->model[k] = 0;
+			}else if(same((char *)str+off, "compatible")){
 				node->compat = value;
 				node->compatlen = len;
 				node->clas = classify(value, len);
+				if(depth == 1){
+					u32 k, o;
+
+					o = 0;
+					for(k = 0; k < len && o < sizeof(out->rootcompat)-1; k++)
+						out->rootcompat[o++] = value[k] == 0 ? ' ' : value[k];
+					while(o > 0 && out->rootcompat[o-1] == ' ')
+						o--;
+					out->rootcompat[o] = 0;
+				}
+				if(hascompat(value, len, "simple-framebuffer") ||
+				   hascompat(value, len, "rpi,simple-framebuffer") ||
+				   hascompat(value, len, "allwinner,simple-framebuffer"))
+					node->fb = 1;
 				if(hascompat(value, len, "arm,pl011"))
 					node->uarttype = Fdtpl011;
 				else if(hascompat(value, len, "snps,dw-apb-uart") ||
-				        hascompat(value, len, "rockchip,rk3568-uart"))
+				        hascompat(value, len, "rockchip,rk3568-uart") ||
+				        hascompat(value, len, "rockchip,rk3588-uart"))
 					node->uarttype = Fdtdwuart;
 				node->uart = node->uarttype != 0;
 				if(hascompat(value, len, "arm,gic-v3"))
@@ -553,6 +915,10 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 				node->intrextlen = len;
 			}else if(same((char *)str+off, "phandle") && len == 4){
 				node->phandle = get4(value);
+			}else if(same((char *)str+off, "iommus") && len >= 4){
+				/* First phandle: rockchip IOMMUs take no extra
+				 * cells, and one unit serves one master. */
+				node->iommu = get4(value);
 			}
 			break;
 		case Fdtendnode:
@@ -577,21 +943,37 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 					out->psci_std = 1;
 			}
 			if(node->reserve && node->reg != nil){
+				u32 b, n, baselen;
+
 				if(node->parentaddr == 0 || node->parentaddr > 2 ||
 				   node->parentsize == 0 || node->parentsize > 2)
 					return -1;
 				stride = (node->parentaddr+node->parentsize)*4;
 				if(node->reglen % stride != 0)
 					return -1;
+				b = 0;
+				for(n = 0; n < node->pathlen; n++)
+					if(path[n] == '/')
+						b = n+1;
+				baselen = node->pathlen - b;
 				for(i = 0; i < node->reglen/stride; i++){
 					if(regpair(node, i, &base, &size) < 0 ||
-					   addreserve(out, base, size) < 0)
+					   addreserve(out, base, size, path+b, baselen) < 0)
 						return -1;
 				}
 			}
 			if(node->enabled && node->timer && node->intrlen >= 36 &&
 			   get4(node->intr+24) == 1)
 				out->timerirq = get4(node->intr+28)+16;
+			if(node->enabled && node->fb && node->reg != nil &&
+			   regpair(node, 0, &base, &size) == 0){
+				out->fbbase = base;
+				out->fbsize = size;
+				out->fbwidth = node->fbwidth;
+				out->fbheight = node->fbheight;
+				out->fbstride = node->fbstride;
+				out->fbbpp = node->fbbpp;
+			}
 			if(node->enabled && node->reg != nil &&
 			   regpair(node, 0, &base, &size) == 0){
 				if(node->memory){
@@ -629,6 +1011,7 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 				   regpair(node, 1, &out->giccpu, &size) == 0){
 					out->gicdist = base;
 					out->gicversion = node->gicversion;
+					out->giccpusize = size;
 					gicphandle = node->phandle;
 				}
 				if(node->virtio){
@@ -661,18 +1044,30 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 					dev->compat[n] = 0;
 					dev->base = base;
 					dev->size = size;
-					dev->base2 = 0;
-					dev->size2 = 0;
-					if(node->clas == Fdtclassiommu &&
-					   regpair(node, 1, &base, &size) == 0){
-						dev->base2 = base;
-						dev->size2 = size;
+					if(same(dev->compat, "qcom,ipa") && dev->size < 0x80000)
+						dev->size = 0x80000;
+					/*
+					 * Every reg range: a compound node can put
+					 * its functions in separate windows (a
+					 * display controller and its IOMMU, a
+					 * controller and a second block).
+					 */
+					dev->nwin = 1;
+					for(k = 1; k < Maxfdtwin; k++){
+						if(regpair(node, k, &wb, &ws) < 0 ||
+						   ws == 0)
+							break;
+						dev->wbase[k-1] = wb;
+						dev->wsize[k-1] = ws;
+						dev->nwin++;
 					}
 					if(node->clas == Fdtclasstsadc &&
 					   regpair(node, 1, &base, &size) == 0 &&
 					   base >= dev->base &&
-					   base + size - dev->base <= 64*1024)
+					   base + size - dev->base <= 64*1024){
 						dev->size = (base + size) - dev->base;
+						dev->nwin = 1;	/* merged into window 0 */
+					}
 					if(node->clas == Fdtclasspower){
 						u64 rbase, rsize, minb, maxe;
 						u32 ridx;
@@ -687,6 +1082,7 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 						}
 						dev->base = minb;
 						dev->size = maxe - minb;
+						dev->nwin = 1;	/* merged into window 0 */
 					}
 					dev->irq = 0;
 					dev->irqflags = 0;
@@ -730,7 +1126,15 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 							}
 						}
 					}
+					for(b = 0; b < sizeof dev->group - 1 &&
+					    node->group[b] != 0; b++)
+						dev->group[b] = node->group[b];
+					dev->group[b] = 0;
 					dev->clas = node->clas;
+					dev->phandle = node->phandle;
+					dev->iommu = node->iommu;
+					dev->depth = depth;
+					dev->parent = ~0u;
 					out->ndev++;
 				}
 			}
@@ -753,6 +1157,20 @@ fdtparse(void *blob, usize bytes, Fdtinfo *out)
 done:
 	if(!ended)
 		return -1;
+	/*
+	 * Parents, now that every device is known.  Devices are appended in
+	 * post-order, so after a device the first one shallower than it is
+	 * its nearest enclosing device: everything in between is inside that
+	 * node's subtree.
+	 */
+	for(i = 0; i < out->ndev; i++){
+		for(n = i + 1; n < out->ndev; n++){
+			if(out->dev[n].depth < out->dev[i].depth){
+				out->dev[i].parent = n;
+				break;
+			}
+		}
+	}
 	if(stdoutpath != nil){
 		want = stdoutpath;
 		for(wantlen = 0; wantlen < stdoutlen && want[wantlen] != ':'; wantlen++)
@@ -777,7 +1195,65 @@ done:
 		out->uartbase = consoles[0].base;
 		out->uarttype = consoles[0].type;
 	}
+	/*
+	 * Some firmware passes a board DTB with no /memory node (U-Boot
+	 * normally adds it).  Fall back to /chosen/harvey,ram, which the
+	 * image packer can stamp.
+	 */
+	if(out->nmemory == 0 && out->fixramsize != 0 &&
+	   out->fixrambase + out->fixramsize > out->fixrambase){
+		out->memory[0].base = out->fixrambase;
+		out->memory[0].size = out->fixramsize;
+		out->nmemory = 1;
+		out->rambase = out->fixrambase;
+		out->ramsize = out->fixramsize;
+	}
+	out->board = boardid(out);
 	return out->nmemory != 0 && out->ramsize != 0 &&
 	       out->gicdist != 0 &&
 	       out->gicversion != 0 && out->timerirq != 0 ? 0 : -1;
+}
+
+enum {
+	Winalign = 2 * 1024 * 1024,	/* a physseg covers whole big pages */
+	Winspan = 64 * 1024 * 1024,	/* beyond this, map window 0 only */
+};
+
+/*
+ * The region a claim maps for a device: the union of its windows, big-
+ * page aligned so a physseg can cover it, and the number of windows it
+ * covers.  A device whose windows are spread further apart than Winspan
+ * maps as its first window alone; its windows file still lists them all.
+ */
+u32
+fdtdevmap(Fdtdev *d, u64 *base, u64 *size)
+{
+	u64 b, e, wb, ws;
+	u32 i;
+
+	if(d->nwin == 0){
+		*base = 0;
+		*size = 0;
+		return 0;
+	}
+	b = d->base;
+	e = d->base + d->size;
+	for(i = 1; i < d->nwin; i++){
+		fdtdevwin(d, i, &wb, &ws);
+		if(wb < b)
+			b = wb;
+		if(wb + ws > e)
+			e = wb + ws;
+	}
+	b &= ~(u64)(Winalign - 1);
+	e = (e + Winalign - 1) & ~(u64)(Winalign - 1);
+	if(e - b > Winspan){
+		*base = d->base & ~(u64)(Winalign - 1);
+		*size = ((d->base + d->size + Winalign - 1) &
+			 ~(u64)(Winalign - 1)) - *base;
+		return 1;
+	}
+	*base = b;
+	*size = e - b;
+	return i;
 }

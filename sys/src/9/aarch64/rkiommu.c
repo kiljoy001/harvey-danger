@@ -55,6 +55,12 @@ enum {
 static Rkiommu iommus[Maxrkiommu];
 static int niommu;
 
+/*
+ * The claim that owns this unit, told when it faults.  #P installs it; a
+ * unit the kernel drives itself (VOP2's) has no hook and only logs.
+ */
+int (*rkiommufaulthook)(Rkiommu *, u64);
+
 static u32
 rkread(Rkiommu *i, int n, u32 reg)
 {
@@ -201,6 +207,47 @@ rkgetpt(Rkdomain *d, u32 dtei)
 	return d->pt[dtei];
 }
 
+static void
+rkiommufaultproc(void *a)
+{
+	Rkiommu *i;
+	u64 iova;
+	int id;
+
+	i = a;
+	id = arm64irqenable(i->irq);
+	if(id < 0){
+		print("rkiommu %s: cannot watch irq %d\n", i->name, i->irq);
+		pexit("iommu irq", 0);
+	}
+	for(;;){
+		if(arm64irqwait(i->irq, id) < 0)
+			break;
+		iova = rkiommufault(i, 0);
+		if(iova == 0)
+			continue;
+		if(rkiommufaulthook != nil && rkiommufaulthook(i, iova) != 0)
+			continue;	/* revoked: the access stays stalled */
+		rkcommand(i, CmdFaultdone);
+	}
+	arm64irqdisable(i->irq, id);
+	pexit("iommu irq", 0);
+}
+
+/*
+ * Start watching for faults.  Called from #P once a claim owns the unit, not
+ * from attach: the kernel's own display attaches at boot, before the
+ * scheduler exists, and it handles a fault itself.
+ */
+void
+rkiommuwatch(Rkiommu *i)
+{
+	if(i == nil || i->irq < 32 || i->watching)
+		return;
+	i->watching = 1;
+	kproc("iommufault", rkiommufaultproc, i);
+}
+
 int
 rkiommuattach(Rkiommu *i, Rkdomain *d)
 {
@@ -208,6 +255,7 @@ rkiommuattach(Rkiommu *i, Rkdomain *d)
 		return -1;
 	ilock(&d->l);
 	i->dom = d;
+	i->revoked = 0;
 	iunlock(&d->l);
 	if(i->enabled){
 		int n;
@@ -217,6 +265,80 @@ rkiommuattach(Rkiommu *i, Rkdomain *d)
 			rkwrite(i, n, MmuDteaddr, rkdte(d->dtpa));
 		rkcommand(i, CmdZap);
 	}
+	return 0;
+}
+
+/*
+ * Drop the domain #P attached: disable first (a running unit must not walk
+ * tables that are about to be freed), then release them.
+ */
+void
+rkiommudetach(Rkiommu *i)
+{
+	Rkdomain *d;
+
+	if(i == nil)
+		return;
+	d = i->dom;
+	if(i->enabled)
+		rkiommureset(i);
+	i->dom = nil;
+	if(d != nil)
+		rkiommudomainfree(d);
+}
+
+/*
+ * Take the device's access away without letting it escape: every entry in
+ * the tables goes, the directory stays valid, so the master faults on its
+ * next step instead of walking untranslated.  The unit is left enabled, and
+ * because the fault was not acknowledged the master stays stalled in it --
+ * no DMA leaves the device.  The claim is what holds the tables, so closing
+ * it is what finally disables the unit.
+ */
+void
+rkiommurevoke(Rkiommu *i)
+{
+	Rkdomain *d;
+	int n;
+
+	if(i == nil || (d = i->dom) == nil)
+		return;
+	ilock(&d->l);
+	for(n = 0; n < RkiommuDtes; n++)
+		if(d->pt[n] != nil)
+			memset(d->pt[n], 0, RkiommuPagesz);
+	dcacheclean(d->dt, RkiommuPagesz);
+	coherence();
+	i->revoked = 1;
+	iunlock(&d->l);
+	if(i->enabled)
+		rkcommand(i, CmdZap);
+}
+
+/* Stop the line after a revoke: a master that keeps retrying must not turn
+ * one fault into an interrupt storm.  rkiommureset re-enables it. */
+void
+rkiommumask(Rkiommu *i)
+{
+	int n;
+
+	if(i == nil)
+		return;
+	for(n = 0; n < i->nbase; n++)
+		rkwrite(i, n, MmuIntmask, 0);
+}
+
+int
+rkiommureset(Rkiommu *i)
+{
+	if(i == nil || i->nbase == 0)
+		return -1;
+	rkcommand(i, CmdReset);
+	if(rkwait(i, MmuDteaddr, 0xffffffff, 0) < 0){
+		print("rkiommu %s: reset timed out\n", i->name);
+		return -1;
+	}
+	i->enabled = 0;
 	return 0;
 }
 
@@ -301,23 +423,40 @@ rkiommuzap(Rkiommu *i, u64 iova, usize size)
 	rkcommand(i, CmdZap);
 }
 
-void
-rkiommufault(Rkiommu *i)
+/*
+ * Report and acknowledge the interrupt latch.  With ack the master is let
+ * go (PAGE_FAULT_DONE) to retry, which is what a probe of a healthy unit
+ * wants; without it the stalled access stays stalled, so nothing the master
+ * holds in flight can be replayed once its domain has been revoked.
+ * Returns the faulting address, or 0 when the line was not a fault.
+ */
+u64
+rkiommufault(Rkiommu *i, int ack)
 {
 	int n;
 	u32 st, addr;
+	u64 iova;
 
+	iova = 0;
 	for(n = 0; n < i->nbase; n++){
 		st = rkread(i, n, MmuIntstatus);
 		if(st == 0)
 			continue;
 		addr = rkread(i, n, MmuFaultaddr);
-		print("rkiommu %s: fault status %#ux iova %#ux%s\n",
+		print("rkiommu %s: fault status %#ux iova %#ux%s%s\n",
 			i->name, st, addr,
-			(rkread(i, n, MmuStatus) & StatusFaultwrite) ? " write" : "");
+			(rkread(i, n, MmuStatus) & StatusFaultwrite) ? " write" : "",
+			ack ? "" : ", stalled");
+		i->faults++;
+		if(iova == 0)
+			iova = addr;
 		rkwrite(i, n, MmuIntclear, st);
-		rkcommand(i, CmdFaultdone);
+		if(ack)
+			rkcommand(i, CmdFaultdone);
 	}
+	if(iova != 0)
+		i->lastfault = iova;
+	return iova;
 }
 
 int
@@ -395,9 +534,12 @@ rkiommuinit(Fdtinfo *info)
 		i->base[0] = d->base;
 		i->size[0] = d->size;
 		i->nbase = 1;
-		if(d->base2 != 0){
-			i->base[1] = d->base2;
-			i->size[1] = d->size2;
+		if(d->nwin > 1){
+			u64 b, sz;
+
+			fdtdevwin(d, 1, &b, &sz);
+			i->base[1] = b;
+			i->size[1] = sz;
 			i->nbase = 2;
 		}
 		i->irq = d->irq;

@@ -76,9 +76,6 @@ extern void arm64pnpinit(Fdtinfo *);
 extern u64 arm64dmabase, arm64dmasize;
 extern u64 arm64teeshmbase, arm64teeshmsize;
 extern Dev etherdevtab, ipdevtab;
-extern void ethergmacinit(void);
-extern void ethermediumlink(void);
-extern int rk3566pipepoweron(void);
 extern Dev rootdevtab;
 extern Dev virtio9pdevtab;
 extern Dev ringdevtab;
@@ -304,22 +301,18 @@ initprocess(void *arg)
 		etherdevtab.reset();
 		ipdevtab.reset();
 	}
-	if(useruartbase == 0xfe660000ULL){
-		/* U-Boot may leave the RK3566 watchdog running; a long SDK
-		 * unpack would reset the board.  Disable it. */
-		*(volatile u32 *)0xfe600000 = 0;	/* WDT_CR */
-		*(volatile u32 *)0xfe60000c = 0x76;	/* WDT_CRR */
-		if(rk3566pipepoweron() < 0)
-			arm64uartputs("HARVEY-ARM64 PD_PIPE FAIL\n");
-		else
-			arm64uartputs("HARVEY-ARM64 PD_PIPE PASS\n");
-#ifndef ARM64_NO_GMAC
-		ethergmacinit();
-		ethermediumlink();
-		etherdevtab.reset();
-		ipdevtab.reset();
-#endif
-	}
+	/*
+	 * RK356x board quirk: U-Boot may leave the watchdog running, and
+	 * the PCIe PHY needs its power domain on.  Select the board from
+	 * the device tree, not from the UART address, and take the WDT
+	 * base from #P/devpnp's discovery.
+	 */
+	if(bootinfo != nil &&
+	   (bootinfo->board == Fdtboardrk3566 ||
+	    bootinfo->board == Fdtboardrk3568 ||
+	    (bootinfo->board == Fdtboardunknown &&
+	     useruartbase == 0xfe660000ULL)))
+		rk356xlateinit(bootinfo);
 	kproc("alarm", alarmkproc, nil);
 	arm64uartputs("HARVEY-ARM64 FILE-EXEC START\n");
 	arm64runprocessargs(ARM64EXECSTUBENTRY, USTKTOP-512,
@@ -455,6 +448,7 @@ bootarchive(void)
 static int
 physseginit(Fdtinfo *info)
 {
+	extern int pnpsegattach(Physseg *);
 	Physseg seg;
 	u64 base, end;
 	u32 i;
@@ -464,34 +458,25 @@ physseginit(Fdtinfo *info)
 	memset(&seg, 0, sizeof seg);
 	seg.attr = SG_PHYSICAL | SG_READ | SG_WRITE;
 	seg.pgszi = -1;	/* addphysseg defaults to base pages */
+	seg.attach = pnpsegattach;	/* only the device's claim holder */
 	for(i = 0; i < info->ndev; i++){
-		base = info->dev[i].base & ~(u64)(BIGPGSZ - 1);
-		end = (info->dev[i].base + info->dev[i].size + BIGPGSZ - 1) &
-		      ~(u64)(BIGPGSZ - 1);
-		if(end <= base)
-			end = base + BIGPGSZ;
+		/*
+		 * One segment per device, covering every window the node
+		 * describes (fdtdevmap): a claim then maps the whole
+		 * compound device in one go.
+		 */
+		if(fdtdevmap(&info->dev[i], &base, &end) == 0)
+			continue;
 		seg.name = info->dev[i].name;
 		seg.pa = base;
-		seg.size = (end - base) / BIGPGSZ;
+		seg.size = end / BIGPGSZ;
 		if(addphysseg(&seg) == 0)
 			n++;
 	}
-	if(arm64dmabase != 0 && arm64dmasize != 0){
-		memset(&seg, 0, sizeof seg);
-		/*
-		 * Cached: drivers touch these buffers with the CPU.  They do
-		 * the maintenance themselves through #P/dma/clean, /inval and
-		 * /cleaninval, so an uncached mapping only costs performance
-		 * (an uncached 64 KiB memmove is milliseconds).
-		 */
-		seg.attr = SG_PHYSICAL | SG_READ | SG_WRITE | SG_CACHED;
-		seg.pgszi = -1;	/* addphysseg defaults to base pages */
-		seg.name = "dma";
-		seg.pa = arm64dmabase;
-		seg.size = arm64dmasize / BIGPGSZ;
-		if(addphysseg(&seg) == 0)
-			n++;
-	}
+	/*
+	 * The DMA arena has no segment of its own: #P/dma hands each
+	 * driver only the chunks it allocated (devpnp.c).
+	 */
 	if(arm64teeshmbase != 0 && arm64teeshmsize != 0){
 		memset(&seg, 0, sizeof seg);
 		seg.attr = SG_PHYSICAL | SG_READ | SG_WRITE | SG_CACHED;
@@ -509,32 +494,89 @@ static void
 pnpprobe(Fdtinfo *info)
 {
 	char *names[2];
-	char buf[64];
+	char buf[1024];
 	Chan *root, *reg;
 	Walkqid *walk;
 	int n;
 
-	if(info->ndev == 0)
-		return;
+	if(info->ndev > 0){
+		root = pnpdevtab.attach("");
+		names[0] = info->dev[0].name;
+		names[1] = "reg";
+		walk = pnpdevtab.walk(root, nil, names, 2);
+		if(walk == nil || walk->nqid != 2 || walk->clone == nil){
+			if(walk != nil)
+				free(walk);
+			cclose(root);
+			panic("ARM64 #P walk failed");
+		}
+		reg = walk->clone;
+		free(walk);
+		cclose(root);
+		pnpdevtab.open(reg, OREAD);
+		n = pnpdevtab.read(reg, buf, sizeof(buf), 0);
+		cclose(reg);
+		if(n < 2 || memcmp(buf, "0x", 2) != 0)
+			panic("ARM64 #P reg read failed");
+		arm64uartputs("HARVEY-ARM64 PNP PASS\n");
+	}
 	root = pnpdevtab.attach("");
-	names[0] = info->dev[0].name;
-	names[1] = "reg";
-	walk = pnpdevtab.walk(root, nil, names, 2);
-	if(walk == nil || walk->nqid != 2 || walk->clone == nil){
+	names[0] = "platform";
+	walk = pnpdevtab.walk(root, nil, names, 1);
+	if(walk == nil || walk->nqid != 1 || walk->clone == nil){
 		if(walk != nil)
 			free(walk);
 		cclose(root);
-		panic("ARM64 #P walk failed");
+		panic("ARM64 #P/platform walk failed");
 	}
 	reg = walk->clone;
 	free(walk);
 	cclose(root);
 	pnpdevtab.open(reg, OREAD);
-	n = pnpdevtab.read(reg, buf, sizeof(buf), 0);
+	n = pnpdevtab.read(reg, buf, sizeof(buf)-1, 0);
 	cclose(reg);
-	if(n < 2 || memcmp(buf, "0x", 2) != 0)
-		panic("ARM64 #P reg read failed");
-	arm64uartputs("HARVEY-ARM64 PNP PASS\n");
+	if(n <= 0)
+		panic("ARM64 #P/platform read failed");
+	buf[n] = 0;
+	if(n < 6 || memcmp(buf, "board ", 6) != 0 ||
+	   strstr(buf, "\nmodel ") == nil ||
+	   strstr(buf, "\ncompatible ") == nil ||
+	   strstr(buf, "\nram ") == nil ||
+	   strstr(buf, "\nmemory ") == nil)
+		panic("ARM64 #P/platform content failed");
+	arm64uartputs("HARVEY-ARM64 PLATFORM PASS\n");
+}
+
+static void
+dmaprobe(void)
+{
+	char *names[2];
+	char buf[64];
+	Chan *root, *c;
+	Walkqid *walk;
+	int n;
+
+	if(arm64dmasize == 0)
+		return;
+	root = pnpdevtab.attach("");
+	names[0] = "dma";
+	names[1] = "avail";
+	walk = pnpdevtab.walk(root, nil, names, 2);
+	if(walk == nil || walk->nqid != 2 || walk->clone == nil){
+		if(walk != nil)
+			free(walk);
+		cclose(root);
+		panic("ARM64 #P/dma walk failed");
+	}
+	c = walk->clone;
+	free(walk);
+	cclose(root);
+	pnpdevtab.open(c, OREAD);
+	n = pnpdevtab.read(c, buf, sizeof(buf), 0);
+	cclose(c);
+	if(n < 2 || buf[0] == '0')
+		panic("ARM64 #P/dma avail failed");
+	arm64uartputs("HARVEY-ARM64 DMA-FS PASS\n");
 }
 
 static int
@@ -584,6 +626,7 @@ worker(void *arg)
 			arm64uartputs("HARVEY-ARM64 ROOT-WALK PASS\n");
 		}
 		pnpprobe(bootinfo);
+		dmaprobe();
 		ringprobe();
 		virtio9pprobe();
 		arm64uartputs("HARVEY-ARM64 BOOT-PROBES PASS\n");
@@ -637,9 +680,13 @@ arm64kernelstart(Fdtinfo *info)
 	machp()->online = 1;
 	consuartputs = uartwrite;
 	mallocinit();
-	conf.npage = info->ramsize / PGSZ;
+	conf.npage = info->ramtotal / PGSZ;
 	conf.upages = arm64physfreepages();
-	conf.nproc = 256;
+#ifdef ARM64_TEST_MULTIBANK
+	print("ARM64 multibank: %llud of %llud pages free\n",
+	      (uvlong)conf.upages, (uvlong)conf.npage);
+#endif
+	conf.nproc = 1000;
 	conf.nimage = 64;
 	eve = "root";
 	procinit0();
@@ -673,8 +720,11 @@ arm64kernelstart(Fdtinfo *info)
 		    sizeof(arm64testaudioelf));
 	addbootfile("uartfs", (u8 *)arm64uartfself, sizeof(arm64uartfself));
 	addbootfile("gpufs", (u8 *)arm64gpufself, sizeof(arm64gpufself));
+	addbootfile("rgafs", (u8 *)arm64rgafself, sizeof(arm64rgafself));
 	addbootfile("emmclog", (u8 *)arm64emmclogelf, sizeof(arm64emmclogelf));
 	addbootfile("adrenofs", (u8 *)arm64adrenofself, sizeof(arm64adrenofself));
+	addbootfile("iommutest", (u8 *)arm64iommutestelf,
+		    sizeof(arm64iommutestelf));
 	addbootfile("npufs", (u8 *)arm64npufself, sizeof(arm64npufself));
 	addbootfile("gpiofs", (u8 *)arm64gpiofself, sizeof(arm64gpiofself));
 	addbootfile("hubfs", (u8 *)arm64hubfself, sizeof(arm64hubfself));
@@ -682,6 +732,7 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("i2cfs", (u8 *)arm64i2cfself, sizeof(arm64i2cfself));
 	addbootfile("pmicfs", (u8 *)arm64pmicfself, sizeof(arm64pmicfself));
 	addbootfile("rngfs", (u8 *)arm64rngfself, sizeof(arm64rngfself));
+	addbootfile("touchfs", (u8 *)arm64touchfself, sizeof(arm64touchfself));
 	addbootfile("wdtfs", (u8 *)arm64wdtfself, sizeof(arm64wdtfself));
 	addbootfile("saradcfs", (u8 *)arm64saradcfself, sizeof(arm64saradcfself));
 	addbootfile("tsadcfs", (u8 *)arm64tsadcfself, sizeof(arm64tsadcfself));
@@ -702,6 +753,8 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("b64", (u8 *)arm64b64elf, sizeof(arm64b64elf));
 	addbootfile("ls", (u8 *)arm64lself, sizeof(arm64lself));
 	addbootfile("rtc", (u8 *)arm64rtcelf, sizeof(arm64rtcelf));
+	addbootfile("peek", (u8 *)arm64peekelf, sizeof(arm64peekelf));
+	addbootfile("touchtest", (u8 *)arm64touchtestelf, sizeof(arm64touchtestelf));
 	addbootfile("emmc", (u8 *)arm64emmcelf, sizeof(arm64emmcelf));
 	addbootfile("displaytest", (u8 *)arm64displaytestelf,
 		    sizeof(arm64displaytestelf));
@@ -743,6 +796,7 @@ arm64kernelstart(Fdtinfo *info)
 	else
 		arm64uartputs("HARVEY-ARM64 DISPLAY PASS\n");
 #endif
+	qcsmmuinit(info);
 	arm64clockready();
 	arm64smpinit(info);
 	startworker(1);

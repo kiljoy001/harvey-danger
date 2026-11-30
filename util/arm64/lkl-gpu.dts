@@ -1,0 +1,64 @@
+/*
+ * Trimmed device tree for the LKL gpu family (Orange Pi 3B, RK3566).
+ *
+ * The Mali-G52 is already powered and clocked by rk3566gpuprobe() before
+ * the family starts: the clock muxes in CLKSEL_CON(6) are read-only (TF-A
+ * owns them through SCMI) and PD_GPU is in the PMU.  So the guest gets a
+ * fixed core clock at the rate the firmware reports, plus the CRU for the
+ * CLK_GPU bus gate, and panfrost can bind without SCMI or a power domain.
+ */
+/dts-v1/;
+
+/ {
+	compatible = "rockchip,rk3566";
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	gic: interrupt-controller@fd400000 {
+		compatible = "arm,gic-v3";
+		reg = <0x0 0xfd400000 0x0 0x10000>,
+		      <0x0 0xfd460000 0x0 0x80000>;
+		interrupt-controller;
+		#interrupt-cells = <3>;
+		#address-cells = <0>;
+	};
+
+	xin24m: xin24m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+		clock-output-names = "xin24m";
+	};
+
+	/* CLK_GPU is 27 in dt-bindings/clock/rk3568-cru.h. */
+	cru: clock-controller@fdd20000 {
+		compatible = "rockchip,rk3568-cru";
+		reg = <0x0 0xfdd20000 0x0 0x1000>;
+		clocks = <&xin24m>;
+		clock-names = "xin24m";
+		#clock-cells = <1>;
+		#reset-cells = <1>;
+	};
+
+	/*
+	 * clk_scmi_gpu as rk3566gpuprobe() found it (0x2367b880).  Read
+	 * only: panfrost reports the rate and, without an OPP table or a
+	 * regulator, never tries to change it.
+	 */
+	gpuclk: gpu-clk {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <594657408>;
+	};
+
+	gpu: gpu@fde60000 {
+		compatible = "rockchip,rk3568-mali", "arm,mali-bifrost";
+		reg = <0x0 0xfde60000 0x0 0x4000>;
+		interrupt-parent = <&gic>;
+		interrupts = <0 40 4>, <0 41 4>, <0 39 4>;	/* job, mmu, gpu */
+		interrupt-names = "job", "mmu", "gpu";
+		clocks = <&gpuclk>, <&cru 27>;
+		clock-names = "gpu", "bus";
+		status = "okay";
+	};
+};

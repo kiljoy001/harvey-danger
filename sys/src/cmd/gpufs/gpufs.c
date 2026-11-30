@@ -18,6 +18,7 @@
 #include <9p.h>
 #include "drv.h"
 #include "shaderpack.h"
+#include "shaderpack_fill.h"
 
 enum {
 	PmuBase		= 0xfdd90000,
@@ -133,7 +134,8 @@ enum {
 	LocalVa		= 0x02000000ULL,	/* scratch render target for tests */
 	HeapVa		= 0x08000000ULL,	/* tiler heap for the draw diagnostic */
 	SrcVa		= 0x0b000000ULL,	/* blit source surface */
-	Heapsize	= 4*1024*1024,
+	VarVa		= 0x0c000000ULL,	/* position + varying buffer */
+	Heapsize	= 16*1024*1024,
 	TileShift	= 4,			/* 16x16 pixel tiles */
 	FbMaxPages	= 4096,
 };
@@ -170,6 +172,8 @@ struct Gpu {
 	u64	heappa;
 	void	*srcbuf;		/* blit source surface */
 	u64	srcpa;
+	void	*varbuf;		/* position/varying buffer */
+	u64	varpa;
 	void	*data;
 	int	jobok;
 	u64	jobval;
@@ -330,6 +334,14 @@ model(u32 id)
 	}
 	return "bifrost";
 }
+
+/*
+ * The quad draw: a rectangle with a per-vertex colour, so a fill can carry a
+ * gradient.  Set by the ctl file and run by gpudraw mode 9.
+ */
+static int fbonly;		/* -f: serve fbdump without a GPU */
+static int quadx, quady, quadw = 64, quadh = 64;
+static u32 quadc0 = 0xff0000ff, quadc1 = 0xff0000ff;
 
 static char *
 statustext(Gpu *g, char *buf, int nbuf)
@@ -1037,8 +1049,34 @@ submitat(Gpu *g, int slot, u64 head, u32 cfg, u32 *rawp, u32 *statp)
 	if(statp != nil)
 		*statp = drd(&g->d, JSOFF(slot, JsStatus));
 	drw(&g->d, JobIntClear, (1 << slot) | (1 << (slot + 16)));
-	if(!done)
+	if(!done){
+		/*
+		 * What the stuck slot was doing, before the reset throws the
+		 * state away: the head it took, the tail it has not
+		 * reached, the next head, the slot and address-space faults.
+		 * A head between two 64-byte headers is a job in progress;
+		 * head == tail with a pending command is a job that never
+		 * started.
+		 */
+		print("gpufs: stuck slot %d irq=%#ux head=%#llux tail=%#llux next=%#llux st=%#ux\n",
+		      slot, raw,
+		      (u64)drd(&g->d, JSOFF(slot, 0x00)) |
+		      ((u64)drd(&g->d, JSOFF(slot, 0x04)) << 32),
+		      (u64)drd(&g->d, JSOFF(slot, 0x08)) |
+		      ((u64)drd(&g->d, JSOFF(slot, 0x0c)) << 32),
+		      (u64)drd(&g->d, JSOFF(slot, JsHeadLo)) |
+		      ((u64)drd(&g->d, JSOFF(slot, JsHeadHi)) << 32),
+		      drd(&g->d, JSOFF(slot, JsStatus)));
+		print("gpufs: stuck as0 fault=%#ux addr=%#llux mmu=%#ux gpu=%#ux %#llux\n",
+		      drd(&g->d, ASOFF(0, 0x1c)),
+		      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) |
+		      drd(&g->d, ASOFF(0, 0x20)),
+		      drd(&g->d, MmuIntRawstat),
+		      drd(&g->d, GpuFaultStatus),
+		      ((u64)drd(&g->d, GpuFaultAddrHi) << 32) |
+		      drd(&g->d, GpuFaultAddrLo));
 		gpurecover(g);
+	}
 	return done ? 0 : (err ? -1 : -2);
 }
 
@@ -1057,6 +1095,244 @@ submitat(Gpu *g, int slot, u64 head, u32 cfg, u32 *rawp, u32 *statp)
  * writes nothing into it, so a zeroed buffer with bottom == base and a zero
  * polygon list is what the driver hands over.
  */
+
+/* Six vertices: two triangles of (position, colour), 32 bytes each.  Screen
+ * coordinates go to clip space here; the shader's baked viewport transform
+ * maps them back. */
+static void
+quadverts(void *p)
+{
+	float *v, nx0, nx1, ny0, ny1, r0, g0, b0, a0, r1, g1, b1, a1;
+	int i;
+
+	v = p;
+	nx0 = 2.0f*quadx/1920.0f - 1.0f;
+	ny0 = 2.0f*quady/1080.0f - 1.0f;
+	nx1 = 2.0f*(quadx + quadw)/1920.0f - 1.0f;
+	ny1 = 2.0f*(quady + quadh)/1080.0f - 1.0f;
+	r0 = (quadc0 & 0xff) / 255.0f;
+	g0 = (quadc0 >> 8 & 0xff) / 255.0f;
+	b0 = (quadc0 >> 16 & 0xff) / 255.0f;
+	a0 = (quadc0 >> 24 & 0xff) / 255.0f;
+	r1 = (quadc1 & 0xff) / 255.0f;
+	g1 = (quadc1 >> 8 & 0xff) / 255.0f;
+	b1 = (quadc1 >> 16 & 0xff) / 255.0f;
+	a1 = (quadc1 >> 24 & 0xff) / 255.0f;
+	{
+		float xyz[12] = {
+			nx0, ny0, 0, 1, nx1, ny0, 0, 1, nx0, ny1, 0, 1,
+			nx1, ny0, 0, 1, nx1, ny1, 0, 1, nx0, ny1, 0, 1,
+		};
+		for(i = 0; i < 6; i++){
+			float *q = v + i*8;
+
+			q[0] = xyz[i*4+0];
+			q[1] = xyz[i*4+1];
+			q[2] = xyz[i*4+2];
+			q[3] = xyz[i*4+3];
+			/* the gradient runs down the quad */
+			if(i == 0 || i == 1 || i == 3){
+				q[4] = r0; q[5] = g0; q[6] = b0; q[7] = a0;
+			}else{
+				q[4] = r1; q[5] = g1; q[6] = b1; q[7] = a1;
+			}
+		}
+	}
+}
+
+/*
+ * Print the descriptor words the fragment job reads, at the offsets Mesa's
+ * genxml gives them: framebuffer parameters 0-12, the render target at
+ * +0x80, the fragment job payload at +0x5a0, and the indexed vertex job at
+ * +0x300.  A host-side test decodes these, so a wrong offset, a full-frame
+ * bound or a vertex job that shades fewer vertices than it indexes shows in
+ * a serial log.
+ */
+static void
+fbddump(Gpu *g, u32 *d, u32 *vs)
+{
+	u32 *rt = d + 0x80/4;
+	u32 *jp = d + 0x580/4 + 8;
+	u32 *ivj = d + 0x300/4;
+
+	print("gpufs: fbd params 0=%#ux 4=%#ux 8=%#ux 9=%#ux 10=%#ux 11=%#ux 12=%#ux\n",
+	      d[0], d[4], d[8], d[9], d[10], d[11], d[12]);
+	print("gpufs: fbd rt 0=%#ux 1=%#ux 8=%#ux 9=%#ux 10=%#ux 12=%#ux 13=%#ux 14=%#ux 15=%#ux\n",
+	      rt[0], rt[1], rt[8], rt[9], rt[10], rt[12], rt[13], rt[14],
+	      rt[15]);
+	print("gpufs: fbd fragjob 0=%#ux 1=%#ux 2=%#ux 3=%#ux\n",
+	      jp[0], jp[1], jp[2], jp[3]);
+	print("gpufs: fbd ivj 4=%#ux 8=%#ux 9=%#ux 10=%#ux 13=%#ux 18=%#ux\n",
+	      ivj[4], ivj[8], ivj[9], ivj[10], ivj[0x0D], ivj[0x12]);
+	print("gpufs: fbd vsrsd 0=%#ux 3=%#ux 12=%#ux 13=%#ux 14=%#ux 15=%#ux\n",
+	      vs[0], vs[3], vs[0x0C], vs[0x0D], vs[0x0E], vs[0x0F]);
+	print("gpufs: fbd fragdraw 4=%#ux 20=%#ux 22=%#ux\n",
+	      d[0x380/4 + 4], d[0x380/4 + 20], d[0x380/4 + 22]);
+	print("gpufs: fbd shaders vs %#x+%ud sec %#ux frag %#ux+%ud\n",
+	      0xA003000, (u32)sizeof shader_fillvert_bin, vs[0x0E],
+	      d[0x240/4], (u32)sizeof shader_fillfrag_bin);
+	/*
+	 * The tiler's vertex draw and the first vertex: position at +0x8000
+	 * (attribute 0, stride 32), the draw pointers at +0x9400, and the
+	 * attribute descriptors at +0x9140/+0x9160.
+	 */
+	{
+		u32 *av = d - 0x400;		/* pool + 0x8000, 0x1000 B back */
+		u32 *vd = d + 0x100;		/* pool + 0x9400, 0x400 B on */
+		u32 *ab = d + 0x50;		/* pool + 0x9140 */
+		u32 *at = d + 0x58;		/* pool + 0x9160 */
+
+		print("gpufs: fbd vertdraw 4=%#ux 16=%#ux 18=%#ux 20=%#ux 22=%#ux\n",
+		      vd[4], vd[16], vd[18], vd[20], vd[22]);
+		print("gpufs: fbd attrib %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
+		      av[0], av[1], av[2], av[3], av[4], av[5], av[6], av[7]);
+		print("gpufs: fbd attrdesc abuf %#ux %#ux %#ux attr %#ux %#ux %#ux %#ux\n",
+		      ab[0], ab[2], ab[3], at[0], at[1], at[2], at[3]);
+		print("gpufs: fbd mem pool=%#llux heap=%#llux var=%#llux\n",
+		      g->drawpa, g->heappa, g->varpa);
+	}
+}
+
+/*
+ * What the tiler job left behind, so a fragment job that never finishes can
+ * be told from a tiler that produced nothing.  The tiler context holds the
+ * polygon list pointer the tiler writes; the heap descriptor's bottom moves
+ * as it allocates.  For each enabled hierarchy level, print the quad's tile
+ * header entry and the first body words: a zero header is a tile with no
+ * primitives, and a fragment job waiting for one.
+ */
+static void
+tilerdump(Gpu *g)
+{
+	u32 *tc, *th, *pl, *h, *b, mask, w, hgt, i, ts, nx, ny, idx;
+	u32 hsum, bsum, hsize, off;
+	u64 plva, base, bottom, top;
+	u8 *heap;
+
+	if(g->drawbuf == nil || g->heapbuf == nil)
+		return;
+	drvdmacache(DrvInval, g->drawpa, 0x1a000);
+	drvdmacache(DrvInval, g->heappa, Heapsize);
+	tc = (u32 *)((u8 *)g->drawbuf + 0x94c0);
+	th = (u32 *)((u8 *)g->drawbuf + 0x9480);
+	plva = (u64)tc[0] | ((u64)tc[1] << 32);
+	mask = tc[2] & 0x1fff;
+	w = (tc[3] & 0xffff) + 1;
+	hgt = (tc[3] >> 16) + 1;
+	base = (u64)th[2] | ((u64)th[3] << 32);
+	bottom = (u64)th[4] | ((u64)th[5] << 32);
+	top = (u64)th[6] | ((u64)th[7] << 32);
+	print("gpufs: tiler ctx pl=%#llux mask=%#ux fb=%dx%d heap=%#llux\n",
+	      plva, mask, w, hgt, (u64)tc[6] | ((u64)tc[7] << 32));
+	print("gpufs: tiler heap base=%#llux bottom=%#llux top=%#llux\n",
+	      base, bottom, top);
+	if(plva == 0 || (u32)plva < HeapVa ||
+	   (u32)plva - HeapVa + 0x200 > Heapsize){
+		print("gpufs: tiler no polygon list\n");
+		return;
+	}
+	heap = (u8 *)g->heapbuf + ((u32)plva - HeapVa);
+	pl = (u32 *)heap;
+	print("gpufs: tiler pl %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
+	      pl[0], pl[1], pl[2], pl[3], pl[4], pl[5], pl[6], pl[7]);
+	/*
+	 * The header offsets above are pan_tiler.c's layout; on Bifrost the
+	 * hardware owns the polygon list, so also find where the tiler
+	 * actually wrote.  Scan [heap base, bottom) and show the first
+	 * non-zero words, plus base/pl/pl+0x40/bottom.
+	 */
+	{
+		u32 nz, firstoff[4], firstval[4];
+		u64 span;
+
+		span = bottom - base;
+		if(span > Heapsize)
+			span = Heapsize;
+		nz = 0;
+		for(off = 0; off + 4 <= (u32)span; off += 4){
+			u32 v = *(u32 *)((u8 *)g->heapbuf + off);
+
+			if(v == 0)
+				continue;
+			if(nz < 4){
+				firstoff[nz] = off;
+				firstval[nz] = v;
+			}
+			nz++;
+		}
+		print("gpufs: tiler heap nz=%u of %u", nz, (u32)(span/4));
+		for(i = 0; i < 4 && i < nz; i++)
+			print(" %#ux:%#ux", firstoff[i], firstval[i]);
+		print("\n");
+		off = (u32)(plva - base);
+		print("gpufs: tiler heap at 0 %#ux %#ux 0x8000 %#ux %#ux .40 %#ux %#ux .d200 %#ux %#ux\n",
+		      *(u32 *)((u8 *)g->heapbuf + 0),
+		      *(u32 *)((u8 *)g->heapbuf + 4),
+		      off + 4 <= Heapsize ? *(u32 *)((u8 *)g->heapbuf + off) : 0,
+		      off + 8 <= Heapsize ? *(u32 *)((u8 *)g->heapbuf + off + 4) : 0,
+		      off + 0x40 + 4 <= Heapsize ? *(u32 *)((u8 *)g->heapbuf + off + 0x40) : 0,
+		      off + 0x40 + 8 <= Heapsize ? *(u32 *)((u8 *)g->heapbuf + off + 0x44) : 0,
+		      (u32)span >= 0xd200 ? *(u32 *)((u8 *)g->heapbuf + 0xd1f8) : 0,
+		      (u32)span >= 0xd200 ? *(u32 *)((u8 *)g->heapbuf + 0xd1fc) : 0);
+	}
+	hsize = 0x40;
+	for(i = 0; i < 13; i++){
+		if(!(mask & (1u << i)))
+			continue;
+		ts = 16u << i;
+		nx = (w + ts - 1)/ts;
+		ny = (hgt + ts - 1)/ts;
+		hsize += nx*ny*8;
+	}
+	hsize = (hsize + 0x1ff) & ~0x1ffu;	/* body follows the header */
+	hsum = 0x40;
+	bsum = hsize;
+	for(i = 0; i < 13; i++){
+		if(!(mask & (1u << i)))
+			continue;
+		ts = 16u << i;
+		nx = (w + ts - 1)/ts;
+		ny = (hgt + ts - 1)/ts;
+		idx = ((u32)quadx/ts) + ((u32)quady/ts)*nx;
+		off = hsum + idx*8;
+		h = (u32 *)(heap + off);
+		b = (u32 *)(heap + bsum + idx*512);
+		if(off + 8 <= hsum + nx*ny*8 &&
+		   bsum + idx*512 + 16 <= Heapsize)
+			print("gpufs: tiler ts %u tile %u,%u hdr %#ux %#ux body %#ux %#ux %#ux %#ux\n",
+			      ts, (u32)quadx/ts, (u32)quady/ts,
+			      h[0], h[1], b[0], b[1], b[2], b[3]);
+		hsum += nx*ny*8;
+		bsum += nx*ny*512;
+	}
+}
+
+/*
+ * Mesa's pan_select_tiler_hierarchy_mask (pan_desc.c:1582-1640): the
+ * level covering the whole framebuffer must be enabled, and the finest
+ * levels may be dropped to fit the bin budget.  max_levels is
+ * GPU_TILER_FEATURES bits 11:8 (pan_props.c:29).  The 64x64 capture's
+ * mask 6 (32/64px only) does not cover a 1920x1080 frame.
+ */
+static u32
+tilermask(Gpu *g, u32 w, u32 h)
+{
+	static u32 def[] = { 0, 0x80, 0x82, 0xa2, 0xaa, 0xea, 0xee, 0xfe };
+	u32 levels, last, x, mask;
+
+	levels = (g->tiler >> 8) & 0xf;
+	if(levels > 0 && levels < (u32)nelem(def))
+		mask = def[levels];
+	else
+		mask = 0xff;
+	x = (w > h ? w : h);
+	x = (x + 15) / 16;
+	for(last = 0; x != 0; last++)
+		x >>= 1;
+	if(last > 8)
+		mask <<= last - 8;
+	return mask;
+}
 
 static void
 gpudraw(Gpu *g, int mode)
@@ -1118,20 +1394,37 @@ gpudraw(Gpu *g, int mode)
 	memmove(pool + 0x94c0, shader_job_tc, sizeof shader_job_tc);
 	memmove(pool + 0x9580, shader_job_frag, sizeof shader_job_frag);
 
-	if(mode == 8){
-		memmove(pool + 0x3100, shader_blitfrag_bin,
+	if(mode == 9){
+		/*
+		 * +0x3200, not +0x3100: the quad's vertex binary is 304
+		 * bytes at +0x3000 and its IDVS secondary ends at +0x3130,
+		 * so the old +0x3100 copy overwrote the secondary's tail
+		 * and the fragment job's varying pass raised
+		 * INSTR_INVALID_ENC when it reached it.
+		 */
+		memmove(pool + 0x3200, shader_fillfrag_bin,
+		        sizeof shader_fillfrag_bin);
+		memmove(pool + 0x9240, shader_fillfrag_rsd,
+		        sizeof shader_fillfrag_rsd);
+	} else if(mode == 8){
+		memmove(pool + 0x3200, shader_blitfrag_bin,
 		        sizeof shader_blitfrag_bin);
 		memmove(pool + 0x9240, shader_blitfrag_rsd,
 		        sizeof shader_blitfrag_rsd);
 	} else {
-		memmove(pool + 0x3100, shader_frag_bin,
+		memmove(pool + 0x3200, shader_frag_bin,
 		        sizeof shader_frag_bin);
 		memmove(pool + 0x9240, shader_frag_rsd,
 		        sizeof shader_frag_rsd);
 	}
-	*(u32 *)(pool + 0x9240) = 0xa003100;
+	*(u32 *)(pool + 0x9240) = 0xa003200;
 
-	if(mode == 7 || mode == 8){
+	if(mode == 9){
+		memmove(pool + 0x3000, shader_fillvert_bin,
+		        sizeof shader_fillvert_bin);
+		memmove(pool + 0x2000, shader_fillvert_rsd,
+		        sizeof shader_fillvert_rsd);
+	} else if(mode == 7 || mode == 8){
 		memmove(pool + 0x3000, shader_vert1920_bin,
 		        sizeof shader_vert1920_bin);
 		memmove(pool + 0x2000, shader_vert1920_rsd,
@@ -1143,6 +1436,50 @@ gpudraw(Gpu *g, int mode)
 		        sizeof shader_vert_rsd);
 	}
 	*(u32 *)(pool + 0x2000) = 0xa003000;
+	/*
+	 * A vertex shader with a generic varying has an IDVS secondary
+	 * (varying) shader at an offset in the same binary, and the RSD
+	 * carries its absolute address.  gpucc leaves both as 0xdeadb0xx
+	 * placeholders; only the primary was rebased, so the fragment
+	 * job's varying pass jumped to 0xdeadb090 and never completed.
+	 */
+	{
+		u32 *rsd = (u32 *)(pool + 0x2000);
+
+		if((rsd[0x0E] & 0xFFFFF000) == 0xDEADB000)
+			rsd[0x0E] = 0xA003000 + (rsd[0x0E] & 0xFFF);
+	}
+
+	if(mode == 9){
+		/*
+		 * The position and varying buffer is its own chunk, as the
+		 * panfrost/panvk driver allocates PANVK_VARY_BUF_POSITION
+		 * and PANVK_VARY_BUF_GENERAL separately from the descriptor
+		 * pool (panvk_vX_cmd_draw.c:440-492); draw->position and
+		 * the tiler DCD's Position point at it (:1006).
+		 */
+		if(g->varbuf == nil){
+			g->varbuf = drvdma(&g->d, 4096, 4096, &g->varpa);
+			if(g->varbuf == nil){
+				print("gpufs: draw: no varying buffer\n");
+				return;
+			}
+		}
+		memset(g->varbuf, 0, 4096);
+		if(mapgpu(g, VarVa, g->varpa, 4096) < 0){
+			print("gpufs: draw: cannot map the varying buffer\n");
+			return;
+		}
+		/* Two attributes in one buffer, six vertices of varyings. */
+		memmove(pool + 0x9140, shader_qabuf, sizeof shader_qabuf);
+		memmove(pool + 0x9160, shader_qattr, sizeof shader_qattr);
+		memmove(pool + 0x92a0, shader_qvbuf, sizeof shader_qvbuf);
+		memmove(pool + 0x2080, shader_qvary, sizeof shader_qvary);
+		memmove(pool + 0x9300, shader_qjob_ivj, sizeof shader_qjob_ivj);
+		*(u32 *)(pool + 0x92a0) = (u32)VarVa | 1;	/* descriptor pointer */
+		*(u32 *)(pool + 0x9380 + 0x10) = (u32)VarVa;	/* tiler DCD position */
+		quadverts(pool + 0x8000);
+	}
 	print("gpufs: draw mode %d\n", mode);
 
 	d = (u32 *)(pool + 0x9000);
@@ -1184,7 +1521,15 @@ gpudraw(Gpu *g, int mode)
 		print("gpufs: draw: mmu update failed\n");
 		return;
 	}
-	if(mode == 6 || mode == 7 || mode == 8){
+	/*
+	 * Modes 6-9 all render into the scanout.  Mode 9 was missing here,
+	 * so it kept the static blob's render target -- pool+0x4000, the
+	 * 64x64 test buffer, stride 256 -- and every quad was drawn and
+	 * cleared there: the scanout never changed and the "draw pixel" line
+	 * read the clear colour.  The nested 7/8/9 block below was already
+	 * setting a 1920x1080 bound, on a 64x64 target.
+	 */
+	if(mode == 6 || mode == 7 || mode == 8 || mode == 9){
 		Fbinfo fi;
 		if(fbinfo(&fi) < 0){
 			print("gpufs: draw: no scanout buffer\n");
@@ -1198,17 +1543,59 @@ gpudraw(Gpu *g, int mode)
 		d[0xA0/4] = (u32)FbVa;
 		d[0xA4/4] = 0;
 		d[0xA8/4] = (u32)fi.stride;
-		if(mode == 7 || mode == 8){
+		if(mode == 7 || mode == 8 || mode == 9){
 			u32 wh = 1919 | (1079 << 16);
 			d[8] = wh;			/* FBD width/height */
 			d[10] = wh;			/* bound max */
 			d[0x4CC/4] = wh;		/* tiler context fb size */
+			/* Keep the sample pattern, replace the mask. */
+			d[0x4C4/4] = (d[0x4C4/4] & ~0x1fffu) |
+			             tilermask(g, 1920, 1080);
 			d[0x5A0/4 + 1] = 119 | (67 << 16);	/* tile max */
 			d[0x13C/4] = wh;		/* viewport scissor max */
+			if(mode == 9){
+				u32 tx = (u32)(quadx >> TileShift);
+
+				print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
+				      FbVa, fi.pa, fi.stride, quadx, quady,
+				      quadw, quadh);
+				u32 ty = (u32)(quady >> TileShift);
+				u32 mx = (u32)((quadx + quadw - 1) >> TileShift);
+				u32 my = (u32)((quady + quadh - 1) >> TileShift);
+				u32 px0 = (u32)quadx | ((u32)quady << 16);
+				u32 px1 = (u32)(quadx + quadw - 1) |
+				          ((u32)(quady + quadh - 1) << 16);
+
+				/* The quad is the scissor as well as the
+				 * geometry: quadverts puts its corners at
+				 * the rect and this clips anything the
+				 * vertex transform would spill. */
+				d[0x138/4] = px0;
+				d[0x13C/4] = px1;
+				/*
+				 * The frame bound is the quad too, in pixels
+				 * and in tiles.  The fragment job clears and
+				 * writes back every tile it is told to touch,
+				 * so a full-frame bound repainted the whole
+				 * scanout with the FBD clear colour and ran
+				 * out of time doing it; the job now touches
+				 * the quad's tiles only and the rest of the
+				 * screen keeps what is in it.
+				 */
+				d[9] = px0;			/* bound min, pixels */
+				d[10] = px1;			/* bound max, pixels */
+				d[0x5A0/4 + 0] = tx | (ty << 16);	/* bound min, tiles */
+				d[0x5A0/4 + 1] = mx | (my << 16);	/* bound max, tiles */
+				print("gpufs: draw quad bound px %d,%d..%d,%d tiles %d,%d..%d,%d\n",
+				      quadx, quady, quadx + quadw - 1,
+				      quady + quadh - 1, (int)tx, (int)ty,
+				      (int)mx, (int)my);
+				fbddump(g, d, (u32 *)(pool + 0x2000));
+			}
 		}
 		print("gpufs: draw target scanout %#llux stride %ud %s\n",
 		      FbVa, fi.stride,
-		      (mode == 7 || mode == 8) ? "full" : "64x64");
+		      (mode == 7 || mode == 8 || mode == 9) ? "full" : "64x64");
 	}
 	if(mode == 8){
 		u32 *src;
@@ -1256,6 +1643,8 @@ gpudraw(Gpu *g, int mode)
 	      r == 0 ? "PASS" : (r == -1 ? "FAIL" : "TIMEOUT"), raw, stat, jsname(stat),
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
+	if(mode == 9 && r == 0)
+		tilerdump(g);
 
 	r = submitat(g, 0, 0xa009580, 0x87b00, &raw, &stat);
 	print("gpufs: draw frag %s raw %#ux js %#ux(%s) as %#ux addr %#llux\n",
@@ -1263,6 +1652,18 @@ gpudraw(Gpu *g, int mode)
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
 
+	if(mode == 9){
+		/* The IDVS varying pass writes buffer 0 at 0xa019000. */
+		if(r == 0){
+			u32 *vv;
+
+			drvdmacache(DrvInval, g->varpa, 4096);
+			vv = (u32 *)g->varbuf;
+			print("gpufs: fbd vary %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
+			      vv[0], vv[1], vv[2], vv[3], vv[4], vv[5], vv[6], vv[7]);
+		}
+		return;		/* the scanout is the target: quadtest reads it */
+	}
 	drvdmacache(DrvInval, poolpa + 0x4000, 0x4000);
 	rt = (u32 *)(pool + 0x4000);
 	print("gpufs: draw pixel %#ux %#ux (row 1 %#ux, row 63 %#ux)\n",
@@ -1546,6 +1947,143 @@ gpuclr(Gpu *g, u32 color, u32 cw, u32 ch, int tiled, u32 cfgarg, int local,
 			print(" %#ux", job[i]);
 		print("\n");
 	}
+}
+
+/*
+ * Print the scanout as runs, so a serial log carries a picture: "FBD w h
+ * stride", then "FBR y x count 0xVALUE" per run, then "FBD END".  A black
+ * screen is one line per row; a noisy frame stops at a fixed number of runs
+ * rather than flooding the console, and says so.  No pixel is printed except
+ * where a run breaks.
+ */
+enum { Fbdmaxrun = 20000 };
+
+static void
+fbdump(void)
+{
+	Fbinfo fi;
+	u32 *row;
+	int fd, n, runs, x, y, k;
+	u32 v;
+	u64 off;
+
+	if(fbinfo(&fi) < 0){
+		print("gpufs: fbdump: no scanout buffer\n");
+		return;
+	}
+	fd = open("/dev/display/data", OREAD);
+	if(fd < 0){
+		print("gpufs: fbdump: %r\n");
+		return;
+	}
+	row = malloc(fi.stride);
+	if(row == nil){
+		close(fd);
+		print("gpufs: fbdump: no memory\n");
+		return;
+	}
+	print("FBD %ud %ud %ud\n", fi.width, fi.height, fi.stride);
+	runs = 0;
+	for(y = 0; y < (int)fi.height && runs < Fbdmaxrun; y++){
+		off = (u64)y * fi.stride;
+		n = pread(fd, row, fi.stride, off);
+		if(n != (int)fi.stride){
+			print("gpufs: fbdump: row %d: %r\n", y);
+			break;
+		}
+		for(x = 0; x < (int)fi.width && runs < Fbdmaxrun; x = k){
+			v = row[x];
+			for(k = x + 1; k < (int)fi.width && row[k] == v; k++)
+				;
+			print("FBR %d %d %d %#ux\n", y, x, k - x, v);
+			runs++;
+		}
+	}
+	close(fd);
+	free(row);
+	if(runs >= Fbdmaxrun)
+		print("FBD TRUNC\n");
+	print("FBD END\n");
+}
+
+/*
+ * The quad self-check: one full-screen clear (the job that used to time out)
+ * and four solid quads whose colours differ per channel, each read back from
+ * the scanout.  A red quad that reads back yellow names the channel bug
+ * without a second run.
+ */
+static int
+fbword(u64 off, u32 *v)
+{
+	int fd, n;
+	u32 b[4];
+
+	fd = open("/dev/display/data", OREAD);
+	if(fd < 0)
+		return -1;
+	n = pread(fd, b, sizeof b, off);
+	close(fd);
+	if(n != sizeof b)
+		return -1;
+	*v = b[0];
+	return 0;
+}
+
+static void
+quadtest(Gpu *g)
+{
+	/*
+	 * The scanout is XRGB8888 (devvop's "vop 1 xrgb8888", vopfb.format 0):
+	 * the word is 0xXXRRGGBB, so red is 0x00ff0000 and blue 0x000000ff.
+	 * Asking for the RGBA-byte-order word would put blue on screen and the
+	 * picture would be right while the label was wrong.
+	 */
+	static struct {
+		u32	c;
+		char	*name;
+	} t[] = {
+		{ 0x00ff0000, "red" },
+		{ 0x0000ff00, "green" },
+		{ 0x000000ff, "blue" },
+		{ 0x00ffffff, "white" },
+	};
+	Fbinfo fi;
+	int i, ok, x, y;
+	u32 v;
+
+	if(fbinfo(&fi) < 0){
+		print("gpufs: quadtest: no scanout buffer\n");
+		return;
+	}
+	print("gpufs: quadtest target %#llux pa %#llux stride %ud\n",
+	      FbVa, fi.pa, fi.stride);
+	print("gpufs: quadtest clear full screen\n");
+	gpuclr(g, 0xff000000, 1920, 1080, 0, 0, 0, 0, 0);
+
+	ok = 1;
+	for(i = 0; i < (int)nelem(t); i++){
+		x = 200 + i*400;
+		y = 200;
+		quadx = x - 32;
+		quady = y - 32;
+		quadw = quadh = 64;
+		quadc0 = quadc1 = t[i].c;
+		gpudraw(g, 9);
+		if(fbword((u64)y*fi.stride + (u64)x*4, &v) < 0){
+			print("gpufs: quadtest %s: read %d,%d: %r\n",
+			      t[i].name, x, y);
+			ok = 0;
+			continue;
+		}
+		print("gpufs: quadtest %s %#ux at %d,%d -> %#ux %s\n",
+		      t[i].name, t[i].c, x, y, v,
+		      v == t[i].c ? "ok" : "WRONG");
+		if(v != t[i].c)
+			ok = 0;
+	}
+	print("HARVEY-ARM64 GPU QUAD %s\n", ok ? "PASS" : "FAIL");
+	/* the picture, after the verdict: one dump per run */
+	fbdump();
 }
 
 /*
@@ -2035,6 +2573,13 @@ fswrite(Req *r, void *aux)
 		cmd[--n] = 0;
 
 	qlock(&g->lk);
+	if(strcmp(cmd, "fbdump") == 0){
+		fbdump();
+		r->ofcall.count = r->ifcall.count;
+		respond(r, nil);
+		qunlock(&g->lk);
+		return;
+	}
 	if(strcmp(cmd, "power on") == 0){
 		if(g->powered || pmuon(g) == 0){
 			ident(g);
@@ -2217,6 +2762,53 @@ fswrite(Req *r, void *aux)
 		qunlock(&g->lk);
 		return;
 	}
+	if(strcmp(cmd, "quadtest") == 0){
+		/*
+		 * Exact, and ahead of the "quad" handler: that one matched a
+		 * prefix, so it swallowed "quadtest" and the self-check never
+		 * ran.  It needs no GPU until it has a scanout buffer, so -f
+		 * can exercise the dispatch.
+		 */
+		print("gpufs: ctl quadtest\n");
+		if(fbonly || g->powered || pmuon(g) == 0){
+			quadtest(g);
+			r->ofcall.count = r->ifcall.count;
+			respond(r, nil);
+		}else
+			respond(r, g->why);
+		qunlock(&g->lk);
+		return;
+	}
+	/* "quad" alone, or "quad <x> <y> <w> <h> <c> [c]": not a prefix, so a
+	 * later command cannot be hidden behind it. */
+	if(strcmp(cmd, "quad") == 0 || strncmp(cmd, "quad ", 5) == 0){
+		char *q;
+
+		quadx = quady = 0;
+		quadw = quadh = 64;
+		quadc0 = quadc1 = 0xff0000ff;
+		if(cmd[4] == ' '){
+			quadx = strtoul(cmd + 5, &q, 0);
+			quady = strtoul(q, &q, 0);
+			quadw = strtoul(q, &q, 0);
+			quadh = strtoul(q, &q, 0);
+			quadc0 = strtoul(q, &q, 0);
+			if(*q != 0)
+				quadc1 = strtoul(q, &q, 0);
+			else
+				quadc1 = quadc0;
+		}
+		print("gpufs: ctl quad %d,%d %ud x %ud %#ux -> %#ux\n",
+		      quadx, quady, quadw, quadh, quadc0, quadc1);
+		if(g->powered || pmuon(g) == 0){
+			gpudraw(g, 9);
+			r->ofcall.count = r->ifcall.count;
+			respond(r, nil);
+		}else
+			respond(r, g->why);
+		qunlock(&g->lk);
+		return;
+	}
 	if(strncmp(cmd, "draw", 4) == 0){
 		int mode = cmd[4] == ' ' ? atoi(cmd + 5) : 0;
 		print("gpufs: ctl draw %d\n", mode);
@@ -2337,10 +2929,30 @@ static DrvFile files[] = {
 	{ "ctl",	0666,	&gpu,	nil,	fswrite },
 };
 
+/*
+ * This program is the Mali Bifrost implementation of the GPU service; any
+ * other GPU in #P is handed to the driver that owns it.  Class "gpu" is
+ * shared with unrelated blocks (the phone classifies its cameras there),
+ * so the model is matched on the compatible string, never on scan order.
+ */
+static struct {
+	char	*compat;	/* substring of the node's compatible */
+	char	*path;
+} backends[] = {
+	{ "qcom,adreno",	"/boot/adrenofs" },
+	{ "qcom,kgsl",		"/boot/adrenofs" },
+};
+
+static char *malicompat[] = {
+	"arm,mali-bifrost",
+	"rockchip,rk3568-mali",
+	"rockchip,rk3568-gpu",
+};
+
 static void
 usage(void)
 {
-	fprint(2, "usage: gpufs [-i|-t]\n");
+	fprint(2, "usage: gpufs [-f|-i|-t]\n");
 	exits("usage");
 }
 
@@ -2353,6 +2965,9 @@ main(int argc, char **argv)
 	info = 0;
 	test = 0;
 	ARGBEGIN{
+	case 'f':
+		fbonly = 1;
+		break;
 	case 'i':
 		info = 1;
 		break;
@@ -2365,12 +2980,49 @@ main(int argc, char **argv)
 	if(argc != 0)
 		usage();
 
-	if(drvfind(&gpu.d, "gpu", 0) < 0){
-		if(info){
-			print("gpufs: no gpu in #P\n");
-			exits("nogpu");
+	if(fbonly){
+		/*
+		 * fbdump reads only the scanout: the service runs with no GPU
+		 * claimed, which lets a board with no driver photograph the
+		 * screen and lets QEMU test the dump itself.
+		 */
+		s = drvsrv("gpu", files, nelem(files));
+		if(s == nil)
+			drvfail("gpufs: cannot build 9P tree");
+		drvsrvpost(s);
+		drvhealthrun("gpufs");
+	}
+
+	/*
+	 * Find *our* GPU, not just any gpu-class node, and hand anything
+	 * else over before it is claimed or mapped.
+	 */
+	{
+		int i, mine = 0;
+
+		for(i = 0; i < (int)nelem(malicompat); i++)
+			if(drvfindcompat(&gpu.d, "gpu", malicompat[i]) == 0){
+				mine = 1;
+				break;
+			}
+		if(!mine){
+			for(i = 0; i < (int)nelem(backends); i++){
+				Drv d;
+
+				if(drvfindcompat(&d, "gpu", backends[i].compat) < 0)
+					continue;
+				if(info)
+					print("gpufs: %s is not Mali, running %s\n",
+					      d.name, backends[i].path);
+				exec(backends[i].path, argv);
+				fprint(2, "gpufs: exec %s: %r\n",
+				       backends[i].path);
+				exits("exec");
+			}
+			if(info)
+				print("gpufs: no driver for the gpu in #P\n");
+			exits("noudev");
 		}
-		drvfail("gpufs: no GPU in #P");
 	}
 	if(drvmap(&gpu.d) < 0){
 		setwhy(&gpu, "cannot map %s: %r", gpu.d.name);

@@ -114,12 +114,22 @@ oslongjmp(void *regs, osjmpbuf env, int val)
 	longjmp(env, val);
 }
 
+/*
+ * This host has no threads: one Harvey process runs one VM, on the stack
+ * that disinit() drives with vmachine().  release() asks for a second VM
+ * thread when its queue is empty; running vmachine() here would re-enter the
+ * VM from inside the interpreter and never return.  The request is dropped
+ * and the caller carries on -- acquire() finds isched.idle set by release()
+ * and returns, so the syscall finishes on the same stack.  A second Dis
+ * thread would need a thread-backed kproc and a per-thread up.
+ */
 void
 kproc(char *name, void (*fn)(void *), void *arg, int flags)
 {
 	USED(name);
+	USED(fn);
+	USED(arg);
 	USED(flags);
-	fn(arg);
 }
 
 void
@@ -204,6 +214,66 @@ freedyncode(Module *m)
 	USED(m);
 }
 
+/* The JIT is not built: no code is generated, so nothing to free or abort,
+ * and the type table never reaches a compiler-side hook. */
+void
+freejitcode(void *p, ulong size)
+{
+	USED(p);
+	USED(size);
+}
+
+void
+compileabort(void)
+{
+}
+
+void
+freetypejit(Type *t)
+{
+	USED(t);
+}
+
+/* lib9's strdup, from the pool: see lib9.h.  The module loader stores
+ * m->name with this and free()s it, so it must be emu memory. */
+char*
+emu_strdup(const char *s)
+{
+	char *p;
+	usize n;
+
+	n = strlen(s) + 1;
+	p = malloc(n);
+	if(p != nil)
+		memmove(p, s, n);
+	return p;
+}
+
+/* random.c seeds the Dis random module from this.  There is no /dev/urandom
+ * underneath a Harvey user program, so it is seeded from the clock. */
+void
+prng(uchar *buf, int nbytes)
+{
+	static uvlong s;
+	int i;
+
+	if(s == 0)
+		s = nsec() | 1;
+	for(i = 0; i < nbytes; i++){
+		s ^= s << 13;
+		s ^= s >> 7;
+		s ^= s << 17;
+		buf[i] = s;
+	}
+}
+
+int
+prngtry(uchar *buf, int nbytes)
+{
+	prng(buf, nbytes);
+	return 0;
+}
+
 int
 dynldable(int type)
 {
@@ -218,9 +288,16 @@ compile(Module *m, int type, Modlink *ml)
 	return -1;
 }
 
+/*
+ * The builtin modules are registered from here: purgatorio generates this
+ * function from its module list (libinterp/mkfile), and this host builds
+ * only the ones it ports.  Without the call, every `load Sys` returns nil
+ * and a module dies with "module not loaded".
+ */
 void
 modinit(void)
 {
+	sysmodinit();
 }
 
 WORD
@@ -331,9 +408,9 @@ closesigs(Skeyset *s)
 }
 
 int
-export(int fd, char *dir, int auth)
+export(int fd, char *dir, int auth, int flag)
 {
-	USED(fd); USED(dir); USED(auth);
+	USED(fd); USED(dir); USED(auth); USED(flag);
 	return -1;
 }
 

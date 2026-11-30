@@ -22,7 +22,7 @@ unsupported   no native driver; use a compatibility host or sponsor a port
 | USB HID | `#P` | o9xhci | HID | pending | unsupported | HID class driver not written |
 | USB storage | `#P` | o9xhci | MSC | pending | unsupported | class driver not written |
 | Display / HDMI | `#P` | VOP2/DW-HDMI | o9display | `#V/display` | partial | fixed 1920x1080 RGB888 on HDMI0; no EDID/modeset, no audio |
-| IOMMU | `#P` | rkiommu | — | — | partial | two-level tables, 40-bit PA; used by VOP2 |
+| IOMMU | `#P` | rkiommu | — | iommutest | working | per-claim domains: a device whose node names an `iommus` gets its claimant's chunks identity-mapped; VOP2 keeps its own; a fault revokes the claim, empties the tables and stays enforcing; `iommutest -e` enables a unit on the VENC |
 | eMMC | `#P` | SDHCI (dwcmshc) | emmc/emmcfs, ext2srv | `/srv/emmc`, `/mnt/emmcroot` | partial | PIO+ADMA2, HS200 8-bit; DOS partitions; writable 128 MiB ext2 root + 200 GiB ext2 data at /mnt/data |
 | SD card | `#P` | SDHCI (sdmmc0) | — | — | unsupported | slot not driven |
 | SPI NOR | `#P` | RK SFC | — | — | unsupported | boot flash not readable |
@@ -39,9 +39,9 @@ unsupported   no native driver; use a compatibility host or sponsor a port
 | PCIe 2x1 | `#P` | DWC PCIe + combphy | — | — | unsupported | M.2 slot; no NVMe |
 | VPU (decode) | `#P` | rkvdec | — | — | unsupported | H.264/H.265 decode |
 | VEPU (encode) | `#P` | vepu | — | — | unsupported | — |
-| RGA (2D) | `#P` | rga | — | — | unsupported | blit/scale |
+| RGA (2D) | `#P` | RGA2 | rgafs | `/srv/rga` | partial | version 3.2, 640x480 RGB888 surface; solid fill, bitblt with uniform scaling and constant-alpha blend; no YUV, ROP3, per-pixel alpha or rotation |
 | NPU | `#P` | rknpu (NVDLA-derived) | npufs | `/srv/npu` | experimental | vdd_npu/PD_NPU/clocks/resets and the register window; no jobs or IOMMU yet |
-| GPU | `#P` | Mali G52 | gpufs | `/srv/gpu` | partial | power/clock/reset + GPU_ID/feature block on hardware; no GPU MMU, jobs or graphics |
+| GPU | `#P` | Mali G52 | gpufs | `/srv/gpu` | partial | power/clock/reset, LPAE MMU, tiler+fragment jobs and precompiled Bifrost shaders; a rect fill of any colour/position renders and reads back; no client draw protocol, geometry or textures beyond the 1:1 blit |
 | ISP / camera | `#P` | rkisp + vicap | — | — | unsupported | MIPI CSI |
 | eFuse / OTP | `#P` | RK efuse | — | — | unsupported | — |
 | TPM 2.0 (add-on) | `#P` | CRB/TIS | tpmfs | `/mnt/tpm` | experimental | SPI/CRB module, PCR and seal/unseal |

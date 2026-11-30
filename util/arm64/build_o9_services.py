@@ -66,8 +66,12 @@ LIBRARIES = {
 LIBO9_SOURCES = [
     O9_ROOT / name for name in (
         "o9_dispatch.c", "o9_runtime.c", "o9_filetree.c", "o9_view.c",
-        "o9_crypto.c", "monocypher.c", "o9_tab_discard.c",
+        "o9_crypto.c", "monocypher.c", "tweetnacl_p9.c",
+        "o9_hxenv.c", "o9_tab_discard.c",
     )
+] + [
+    # Harvey side: /dev/urandom for tweetnacl_p9.c's randombytes().
+    ROOT / "sys/src/cmd/o9random.c",
 ] + [
     O9_ROOT / "libtab" / name for name in (
         "tab_error.c", "tab_create.c", "tab_row.c", "tab_rowmap.c",

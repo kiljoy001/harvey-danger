@@ -44,6 +44,10 @@ struct Rkiommu {
 	u32 irq;
 	Rkdomain *dom;
 	int enabled;
+	int revoked;		/* faulted: tables emptied, unit left on */
+	int watching;		/* fault interrupt has a handler */
+	u32 faults;
+	u64 lastfault;
 };
 
 Rkiommu *rkiommuinit(Fdtinfo *);
@@ -51,12 +55,26 @@ Rkiommu *rkiommubybase(u64);
 Rkdomain *rkiommudomain(void);
 void rkiommudomainfree(Rkdomain *);
 int rkiommuattach(Rkiommu *, Rkdomain *);
+void rkiommuwatch(Rkiommu *);
+void rkiommudetach(Rkiommu *);
 int rkiommuenable(Rkiommu *);
 int rkiommudisable(Rkiommu *);
 int rkiommumap(Rkiommu *, u64 iova, u64 pa, usize size, int writable);
 int rkiommuunmap(Rkiommu *, u64 iova, usize size);
 void rkiommuzap(Rkiommu *, u64 iova, usize size);
-void rkiommufault(Rkiommu *);
+void rkiommurevoke(Rkiommu *);
+void rkiommumask(Rkiommu *);
+int rkiommureset(Rkiommu *);
+u64 rkiommufault(Rkiommu *, int ack);
 int rkiommuptest(void);
+
+/*
+ * Called from the fault interrupt with the unit's fault address.  Returns
+ * nonzero when a claim owns the unit and the fault was handled by revoking
+ * it; the interrupt then leaves the access stalled.  A zero return (or no
+ * hook) means nobody owns the unit -- the kernel's own VOP2, say -- and the
+ * fault is acknowledged so the master retries.
+ */
+extern int (*rkiommufaulthook)(Rkiommu *, u64);
 
 #endif

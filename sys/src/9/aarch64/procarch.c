@@ -24,6 +24,10 @@ _Static_assert(__builtin_offsetof(Ureg, pc) == 272, "ARM64 PC frame offset");
 int
 userureg(Ureg *r)
 {
+	/* A nil frame (timerintr(nil, 0)) is not a user trap; the timer
+	 * paths pass nil exactly as on ARM32. */
+	if(r == nil)
+		return 0;
 	return (r->psr & 15) == 0;
 }
 

@@ -660,7 +660,7 @@ vop2init(Fdtinfo *info)
 	print("vop2: stat0 %x", voprd(0x60));
 	microdelay(50000);
 	print(" stat1 %x\n", voprd(0x60));
-	rkiommufault(mmu);
+	rkiommufault(mmu, 1);	/* probe: let the master retry */
 #ifdef RK_DISPLAY_PROBE
 	displayprobe(mmu, fb);
 #endif

@@ -467,6 +467,128 @@ loaddirs(LklFid *lf, long dfd)
 	return 0;
 }
 
+extern int	wifiscan_buf(char*, int);
+extern int	wificonnect(const char*, const char*);
+extern int	wifidisconnect(void);
+extern int	wifitcpcheck(const char*, int);
+extern void	wifistatus_buf(char*, int);
+extern int	modem_probe(void);
+extern int	modem_set_opmode(int);
+extern int	modem_scan(void);
+extern int	modem_voice_dial(const char*);
+extern int	modem_voice_answer(int);
+extern int	modem_voice_hangup(int);
+extern int	modem_voice_calls(void);
+extern int	modem_wms_list(void);
+extern int	modem_wms_send(const char*, const char*);
+extern int	modem_wds_status(void);
+extern int	modem_wds_start(const char*);
+extern int	modem_wds_stop(void);
+extern void	modemstatus_buf(char*, int);
+extern char	lkl_dmesg[];
+extern int	lkl_dmesg_len;
+static long
+readsysfsint(const char *path, long *out)
+{
+	char buf[64];
+	long fd, n;
+
+	fd = lklopenat(LklAtFdcwd, path, LklOrdonly, 0);
+	if(fd < 0)
+		return -1;
+	n = sys0(LklNrRead, fd, (long)buf, sizeof(buf) - 1, 0, 0, 0);
+	lklclose(fd);
+	if(n <= 0)
+		return -1;
+	buf[n] = 0;
+	*out = strtol(buf, nil, 10);
+	return 0;
+}
+
+static void
+powerstatus_buf(char *buf, int len)
+{
+	char pmi[64], pm[64], p[128], name[64];
+	long vbat = -1, vph = -1, vbus = -1, ibus = -1;
+	long chgt = -1, pmi_t = -1, pm_t = -1, xo_t = -1, cpu_t = -1;
+	long pct = -1;
+	int i;
+	char *e = buf + len, *s = buf;
+
+	pmi[0] = 0;
+	pm[0] = 0;
+	for(i = 0; i < 4; i++){
+		long fd, n;
+		snprint(p, sizeof p, "/sys/bus/iio/devices/iio:device%d/name", i);
+		fd = lklopenat(LklAtFdcwd, p, LklOrdonly, 0);
+		if(fd < 0)
+			continue;
+		n = sys0(LklNrRead, fd, (long)name, sizeof(name) - 1, 0, 0, 0);
+		lklclose(fd);
+		if(n <= 0)
+			continue;
+		name[n] = 0;
+		if(strstr(name, "pmic@2:adc") != nil)
+			snprint(pmi, sizeof pmi, "/sys/bus/iio/devices/iio:device%d", i);
+		else if(strstr(name, "pmic@0:adc") != nil)
+			snprint(pm, sizeof pm, "/sys/bus/iio/devices/iio:device%d", i);
+	}
+	if(pmi[0]){
+		snprint(p, sizeof p, "%s/in_voltage_vbat_sns_input", pmi);
+		readsysfsint(p, &vbat);
+		snprint(p, sizeof p, "%s/in_voltage_vph_pwr_input", pmi);
+		readsysfsint(p, &vph);
+		snprint(p, sizeof p, "%s/in_voltage_usb_in_v_div_16_input", pmi);
+		readsysfsint(p, &vbus);
+		snprint(p, sizeof p, "%s/in_voltage_usb_in_i_uv_input", pmi);
+		readsysfsint(p, &ibus);
+		snprint(p, sizeof p, "%s/in_temp_chg_temp_input", pmi);
+		readsysfsint(p, &chgt);
+		snprint(p, sizeof p, "%s/in_temp_die_temp_input", pmi);
+		readsysfsint(p, &pmi_t);
+	}
+	if(pm[0]){
+		snprint(p, sizeof p, "%s/in_temp_die_temp_input", pm);
+		readsysfsint(p, &pm_t);
+		snprint(p, sizeof p, "%s/in_temp_xo_therm_input", pm);
+		readsysfsint(p, &xo_t);
+	}
+	readsysfsint("/sys/class/thermal/thermal_zone0/temp", &cpu_t);
+
+	if(vbat >= 0){
+		long mv = vbat / 1000;
+		if(mv <= 3400)
+			pct = 0;
+		else if(mv >= 4350)
+			pct = 100;
+		else
+			pct = (mv - 3400) * 100 / (4350 - 3400);
+		s = seprint(s, e, "vbat_mv %ld\nest_pct %ld\n", mv, pct);
+	}
+	if(vph >= 0)
+		s = seprint(s, e, "vph_mv %ld\n", vph / 1000);
+	if(vbus >= 0)
+		s = seprint(s, e, "vbus_mv %ld\nusb_present %d\n",
+			vbus / 1000, (vbus / 1000) > 4000 ? 1 : 0);
+	if(ibus >= 0)
+		s = seprint(s, e, "ibus_ua %ld\n", ibus);
+	if(chgt >= 0)
+		s = seprint(s, e, "chg_temp_mc %ld\n", chgt);
+	if(pmi_t >= 0)
+		s = seprint(s, e, "pmi632_temp_mc %ld\n", pmi_t);
+	if(pm_t >= 0)
+		s = seprint(s, e, "pm6125_temp_mc %ld\n", pm_t);
+	if(xo_t >= 0)
+		s = seprint(s, e, "xo_temp_mc %ld\n", xo_t);
+	if(cpu_t >= 0)
+		s = seprint(s, e, "cpu_temp_mc %ld\n", cpu_t);
+	if(s == buf)
+		seprint(s, e, "status unavailable\n");
+}
+
+static QLock	wifiscanlk;
+static QLock	modemlk;
+
 static void
 doopen(Req *r, LklFid *lf)
 {
@@ -488,6 +610,74 @@ doopen(Req *r, LklFid *lf)
 	}
 
 	m = r->ifcall.mode & 3;
+	if(strcmp(lf->path, "/dmesg") == 0 && (m == OREAD || m == ORDWR)){
+		long dfd = lklopenat(LklAtFdcwd, "/dmesg",
+			LklOwronly | LklOcreat | LklOtrunc, 0444);
+		if(dfd >= 0){
+			int len = lkl_dmesg_len;
+			if(len > 0)
+				sys0(LklNrWrite, dfd, (long)lkl_dmesg, len, 0, 0, 0);
+			lklclose(dfd);
+		}
+	}
+	if(strcmp(lf->path, "/wifistatus") == 0 && (m == OREAD || m == ORDWR)){
+		char sbuf[512];
+		long sfd;
+
+		wifistatus_buf(sbuf, sizeof sbuf);
+		sfd = lklopenat(LklAtFdcwd, "/wifistatus",
+			LklOwronly | LklOcreat | LklOtrunc, 0444);
+		if(sfd >= 0){
+			sys0(LklNrWrite, sfd, (long)sbuf, strlen(sbuf), 0, 0, 0);
+			lklclose(sfd);
+		}
+	}
+	if(strcmp(lf->path, "/modemstatus") == 0 && (m == OREAD || m == ORDWR)){
+		char mbuf[2048];
+		long mfd;
+
+		qlock(&modemlk);
+		modemstatus_buf(mbuf, sizeof mbuf);
+		qunlock(&modemlk);
+		mfd = lklopenat(LklAtFdcwd, "/modemstatus",
+			LklOwronly | LklOcreat | LklOtrunc, 0444);
+		if(mfd >= 0){
+			sys0(LklNrWrite, mfd, (long)mbuf, strlen(mbuf), 0, 0, 0);
+			lklclose(mfd);
+		}
+	}
+	if(strcmp(lf->path, "/power") == 0 && (m == OREAD || m == ORDWR)){
+		char pbuf[512];
+		long pfd;
+
+		powerstatus_buf(pbuf, sizeof pbuf);
+		pfd = lklopenat(LklAtFdcwd, "/power",
+			LklOwronly | LklOcreat | LklOtrunc, 0444);
+		if(pfd >= 0){
+			sys0(LklNrWrite, pfd, (long)pbuf, strlen(pbuf), 0, 0, 0);
+			lklclose(pfd);
+		}
+	}
+	if(strcmp(lf->path, "/wifiscan") == 0 && (m == OREAD || m == ORDWR)){
+		char *scanbuf;
+		long wfd, n;
+
+		qlock(&wifiscanlk);
+		scanbuf = malloc(16384);
+		if(scanbuf != nil){
+			wifiscan_buf(scanbuf, 16384);
+			wfd = lklopenat(LklAtFdcwd, "/wifiscan",
+				LklOwronly | LklOcreat | LklOtrunc, 0444);
+			if(wfd >= 0){
+				n = strlen(scanbuf);
+				if(n > 0)
+					sys0(LklNrWrite, wfd, (long)scanbuf, n, 0, 0, 0);
+				lklclose(wfd);
+			}
+			free(scanbuf);
+		}
+		qunlock(&wifiscanlk);
+	}
 	switch(m){
 	case OREAD:  flags = LklOrdonly; break;
 	case OWRITE: flags = LklOwronly; break;
@@ -664,10 +854,120 @@ doread(Req *r, LklFid *lf, WorkItem *wi)
 }
 
 static void
+ipabind_thread(void *arg)
+{
+	long bfd, br;
+
+	USED(arg);
+	bfd = lklopenat(LklAtFdcwd, "/sys/bus/platform/drivers/ipa/bind", LklOwronly, 0);
+	if(bfd >= 0){
+		br = sys0(LklNrWrite, bfd, (long)"5840000.ipa", 11, 0, 0, 0);
+		lklclose(bfd);
+		lkl_printf("lkl9p: bind 5840000.ipa -> %ld\n", br);
+	}
+}
+
+static void
 dowrite(Req *r, LklFid *lf, WorkItem *wi)
 {
 	long n, tot;
 
+	if(strcmp(lf->path, "/wifictl") == 0){
+		char cmd[256], *p, *q;
+		int len = r->ifcall.count;
+
+		if(len >= (int)sizeof cmd)
+			len = sizeof(cmd) - 1;
+		memmove(cmd, r->ifcall.data, len);
+		cmd[len] = 0;
+		while(len > 0 && (cmd[len-1] == '\n' || cmd[len-1] == '\r' || cmd[len-1] == ' '))
+			cmd[--len] = 0;
+		if(strncmp(cmd, "connect ", 8) == 0){
+			p = cmd + 8;
+			while(*p == ' ')
+				p++;
+			q = strchr(p, ' ');
+			if(q != nil){
+				*q++ = 0;
+				while(*q == ' ')
+					q++;
+			}
+			qlock(&wifiscanlk);
+			wificonnect(p, q);
+			qunlock(&wifiscanlk);
+		}else if(strcmp(cmd, "disconnect") == 0){
+			qlock(&wifiscanlk);
+			wifidisconnect();
+			qunlock(&wifiscanlk);
+		}else if(strncmp(cmd, "tcpcheck ", 9) == 0){
+			int port = 80;
+			p = cmd + 9;
+			while(*p == ' ')
+				p++;
+			q = strchr(p, ' ');
+			if(q != nil){
+				*q++ = 0;
+				port = (int)strtol(q, nil, 10);
+			}
+			wifitcpcheck(p, port);
+		}
+		r->ofcall.count = r->ifcall.count;
+		respond(r, nil);
+		return;
+	}
+	if(strcmp(lf->path, "/modemctl") == 0){
+		char cmd[128];
+		int len = r->ifcall.count;
+
+		if(len >= (int)sizeof cmd)
+			len = sizeof(cmd) - 1;
+		memmove(cmd, r->ifcall.data, len);
+		cmd[len] = 0;
+		while(len > 0 && (cmd[len-1] == '\n' || cmd[len-1] == '\r' || cmd[len-1] == ' '))
+			cmd[--len] = 0;
+		qlock(&modemlk);
+		if(strcmp(cmd, "probe") == 0)
+			modem_probe();
+		else if(strcmp(cmd, "online") == 0)
+			modem_set_opmode(0);
+		else if(strcmp(cmd, "lpm") == 0)
+			modem_set_opmode(1);
+		else if(strcmp(cmd, "offline") == 0)
+			modem_set_opmode(3);
+		else if(strcmp(cmd, "reset") == 0)
+			modem_set_opmode(4);
+		else if(strcmp(cmd, "scan") == 0)
+			modem_scan();
+		else if(strcmp(cmd, "calls") == 0)
+			modem_voice_calls();
+		else if(strncmp(cmd, "dial ", 5) == 0)
+			modem_voice_dial(cmd + 5);
+		else if(strncmp(cmd, "answer", 6) == 0)
+			modem_voice_answer(cmd[6] == ' ' ? atoi(cmd + 7) : 0);
+		else if(strncmp(cmd, "hangup", 6) == 0)
+			modem_voice_hangup(cmd[6] == ' ' ? atoi(cmd + 7) : 0);
+		else if(strcmp(cmd, "smslist") == 0)
+			modem_wms_list();
+		else if(strncmp(cmd, "sms ", 4) == 0){
+			char *sp = strchr(cmd + 4, ' ');
+			if(sp != nil){
+				*sp++ = 0;
+				modem_wms_send(cmd + 4, sp);
+			}
+		}
+		else if(strcmp(cmd, "datastat") == 0)
+			modem_wds_status();
+		else if(strncmp(cmd, "dataup ", 7) == 0)
+			modem_wds_start(cmd + 7);
+		else if(strcmp(cmd, "datadown") == 0)
+			modem_wds_stop();
+		else if(strcmp(cmd, "ipabind") == 0)
+			lklhost_spawn(ipabind_thread, nil);
+		qunlock(&modemlk);
+		r->ofcall.count = r->ifcall.count;
+		respond(r, nil);
+		return;
+	}
 	if(lf->isreg){
 		n = sys0(LklNrPwrite64, lf->fd, (long)r->ifcall.data,
 			r->ifcall.count, (long)r->ifcall.offset, 0, 0);
@@ -964,6 +1264,145 @@ rebootwatch(void *arg)
 	}
 }
 
+static u32
+lp_le32(u8 *p)
+{
+	return (u32)p[0] | ((u32)p[1]<<8) | ((u32)p[2]<<16) | ((u32)p[3]<<24);
+}
+
+static u64
+lp_le64(u8 *p)
+{
+	return (u64)lp_le32(p) | ((u64)lp_le32(p + 4) << 32);
+}
+
+/*
+ * Parse Android dynamic partition LP metadata inside 'super' and mount
+ * vendor_a (or vendor_b) strictly read-only at /fw/vendor via /dev/loop0.
+ */
+static void
+mount_super_vendor(char *superdev)
+{
+	u8 geo[64], hdr[256], *tbl, sb[128];
+	u32 magic, hdrsz, tblsz, meta_max = 65536, nslots = 2, slot;
+	u32 poff, pnum, pesz, eoff, enum_, eesz, i;
+	u64 voff = 0, vsz = 0;
+	int is_erofs = 0;
+	long sfd, lfd, r;
+	u8 linfo[232];
+
+	sfd = lklopenat(LklAtFdcwd, superdev, LklOrdonly, 0);
+	if(sfd < 0){
+		lkl_printf("lkl9p: open %s -> %ld\n", superdev, sfd);
+		return;
+	}
+	if(sys0(LklNrPread64, sfd, (long)geo, sizeof geo, 0x1000, 0, 0) == sizeof geo &&
+	   lp_le32(geo) == 0x616c4467){
+		meta_max = lp_le32(geo + 0x28);
+		nslots = lp_le32(geo + 0x2c);
+		if(meta_max == 0 || meta_max > 262144) meta_max = 65536;
+		if(nslots == 0 || nslots > 4) nslots = 2;
+	}
+	for(slot = 0; slot < nslots && vsz == 0; slot++){
+		u64 mbase = 0x3000ULL + (u64)slot * meta_max;
+		if(sys0(LklNrPread64, sfd, (long)hdr, sizeof hdr, mbase, 0, 0) < 0x68)
+			continue;
+		magic = lp_le32(hdr + 0x00);
+		hdrsz = lp_le32(hdr + 0x08);
+		tblsz = lp_le32(hdr + 0x2c);
+		if(magic != 0x414c5030 || hdrsz < 0x68 || tblsz == 0 || tblsz > 65536)
+			continue;
+		poff = lp_le32(hdr + 0x50);
+		pnum = lp_le32(hdr + 0x54);
+		pesz = lp_le32(hdr + 0x58);
+		eoff = lp_le32(hdr + 0x5c);
+		enum_ = lp_le32(hdr + 0x60);
+		eesz = lp_le32(hdr + 0x64);
+		tbl = malloc(tblsz);
+		if(tbl == nil)
+			break;
+		if(sys0(LklNrPread64, sfd, (long)tbl, tblsz, mbase + hdrsz, 0, 0) != (long)tblsz){
+			free(tbl);
+			continue;
+		}
+		for(i = 0; i < pnum; i++){
+			u8 *pe = tbl + poff + i * pesz;
+			u32 eidx, en;
+			if(poff + (i + 1) * pesz > tblsz)
+				break;
+			if(strncmp((char *)pe, "vendor_a", 36) != 0 &&
+			   strncmp((char *)pe, "vendor_b", 36) != 0)
+				continue;
+			eidx = lp_le32(pe + 0x28);
+			en = lp_le32(pe + 0x2c);
+			if(en == 0 || eidx >= enum_ || eoff + (eidx + 1) * eesz > tblsz)
+				continue;
+			{
+				u8 *ee = tbl + eoff + eidx * eesz;
+				u32 ttype = lp_le32(ee + 0x08);
+				u64 csz = lp_le64(ee + 0x00) * 512ULL;
+				u64 coff = lp_le64(ee + 0x0c) * 512ULL;
+				u32 m400 = 0, m438 = 0;
+				if(ttype != 0)
+					continue;
+				if(sys0(LklNrPread64, sfd, (long)sb, sizeof sb, coff + 0x400, 0, 0) == sizeof sb){
+					m400 = lp_le32(sb);
+					m438 = lp_le32(sb + 0x38);
+				}
+				lkl_printf("lkl9p: super slot%ud %.16s off=%#llux sz=%#llux @400=%#ux @438=%#ux\n",
+					slot, (char *)pe, coff, csz, m400, m438);
+				if((m438 & 0xffff) == 0xef53){
+					voff = coff; vsz = csz; is_erofs = 0;
+					break;
+				}
+				if(m400 == 0xe0f5e1e2){
+					voff = coff; vsz = csz; is_erofs = 1;
+					break;
+				}
+			}
+		}
+		free(tbl);
+	}
+	if(vsz == 0){
+		lklclose(sfd);
+		return;
+	}
+	sys0(LklNrMknodat, LklAtFdcwd, (long)"/dev/loop0", 0060600, (7<<8) | 0, 0, 0);
+	lfd = lklopenat(LklAtFdcwd, "/dev/loop0", LklOrdonly, 0);
+	if(lfd < 0){
+		lkl_printf("lkl9p: open /dev/loop0 -> %ld\n", lfd);
+		lklclose(sfd);
+		return;
+	}
+	r = sys0(LklNrIoctl, lfd, 0x4c00, sfd, 0, 0, 0);	/* LOOP_SET_FD */
+	if(r < 0){
+		lkl_printf("lkl9p: LOOP_SET_FD -> %ld\n", r);
+		lklclose(lfd);
+		lklclose(sfd);
+		return;
+	}
+	memset(linfo, 0, sizeof linfo);
+	*(u64 *)(linfo + 0x18) = voff;		/* lo_offset */
+	*(u64 *)(linfo + 0x20) = vsz;		/* lo_sizelimit */
+	*(u32 *)(linfo + 0x34) = 1;		/* LO_FLAGS_READ_ONLY */
+	r = sys0(LklNrIoctl, lfd, 0x4c04, (long)linfo, 0, 0, 0);	/* LOOP_SET_STATUS64 */
+	lklclose(lfd);
+	lklclose(sfd);
+	if(r < 0){
+		lkl_printf("lkl9p: LOOP_SET_STATUS64 -> %ld\n", r);
+		return;
+	}
+	lklmkdirat(LklAtFdcwd, "/fw/vendor", 0555);
+	r = sys0(LklNrMount, (long)"/dev/loop0", (long)"/fw/vendor",
+		 (long)(is_erofs ? "erofs" : "ext4"), 1, 0, 0);
+	lkl_printf("lkl9p: mount /dev/loop0 /fw/vendor (%s RO) -> %ld\n",
+		is_erofs ? "erofs" : "ext4", r);
+	lklmkdirat(LklAtFdcwd, "/cam", 0755);
+	r = sys0(LklNrMount, (long)"/sys/devices/platform/soc@0/5c11000.camss",
+		 (long)"/cam", 0, 0x1000, 0, 0);	/* MS_BIND */
+	lkl_printf("lkl9p: bind /cam -> %ld\n", r);
+}
+
 static void
 mkblocknodes(void *arg)
 {
@@ -1035,12 +1474,50 @@ mkblocknodes(void *arg)
 			lklmkdirat(LklAtFdcwd, "/fw/modem", 0555);
 			lklmkdirat(LklAtFdcwd, "/fw/bt", 0555);
 			lklmkdirat(LklAtFdcwd, "/fw/dsp", 0555);
+			lklmkdirat(LklAtFdcwd, "/fw/persist", 0555);
+			/* Find and mount persist strictly read-only (MS_RDONLY=1) for Motorola HOB/DHOB/SHOB */
+			for(i = 1; i <= 77; i++){
+				char upath[96], ubuf[256], dpath[64];
+				long ufd, un;
+				snprint(upath, sizeof upath, "/sys/block/mmcblk0/mmcblk0p%d/uevent", i);
+				ufd = lklopenat(LklAtFdcwd, upath, LklOrdonly, 0);
+				if(ufd < 0)
+					continue;
+				un = sys0(LklNrRead, ufd, (long)ubuf, sizeof(ubuf) - 1, 0, 0, 0);
+				lklclose(ufd);
+				if(un <= 0)
+					continue;
+				ubuf[un] = 0;
+				if(strstr(ubuf, "PARTNAME=persist\n") != nil){
+					snprint(dpath, sizeof dpath, "/dev/mmcblk0p%d", i);
+					r = sys0(LklNrMount, (long)dpath, (long)"/fw/persist",
+						 (long)"ext4", 1, 0, 0);
+					lkl_printf("lkl9p: mount %s /fw/persist (RO) -> %ld\n", dpath, r);
+				}else if(strstr(ubuf, "PARTNAME=super\n") != nil){
+					snprint(dpath, sizeof dpath, "/dev/mmcblk0p%d", i);
+					mount_super_vendor(dpath);
+				}
+			}
 			r = sys0(LklNrMount, (long)"/dev/mmcblk0p31", (long)"/fw/modem",
 				 (long)"vfat", 1, 0, 0);
 			if(r < 0)
 				r = sys0(LklNrMount, (long)"/dev/mmcblk0p31",
 					 (long)"/fw/modem", (long)"ext4", 1, 0, 0);
 			lkl_printf("lkl9p: mount /fw/modem -> %ld\n", r);
+			if(r == 0){
+				long ffd = lklopenat(LklAtFdcwd,
+					"/sys/module/firmware_class/parameters/path",
+					LklOwronly, 0);
+				if(ffd >= 0){
+					sys0(LklNrWrite, ffd, (long)"/fw/modem/image", 15, 0, 0, 0);
+					lklclose(ffd);
+					lkl_printf("lkl9p: firmware_class.path=/fw/modem/image\n");
+				}
+				{
+					extern void qcom_qrtr_start(void);
+					qcom_qrtr_start();
+				}
+			}
 			r = sys0(LklNrMount, (long)"/dev/mmcblk0p33", (long)"/fw/bt",
 				 (long)"vfat", 1, 0, 0);
 			if(r < 0)
@@ -1050,8 +1527,84 @@ mkblocknodes(void *arg)
 			r = sys0(LklNrMount, (long)"/dev/mmcblk0p35", (long)"/fw/dsp",
 				 (long)"ext4", 1, 0, 0);
 			lkl_printf("lkl9p: mount /fw/dsp -> %ld\n", r);
+			/*
+			 * Auto-start Modem (4080000.remoteproc) once firmware
+			 * partitions are mounted and QRTR services (rmtfs +
+			 * tqftpserv) are published, so WCN3990 wlan0 comes up
+			 * automatically without manual intervention.
+			 */
+			{
+				extern void qcom_qrtr_wait_ready(void);
+				qcom_qrtr_wait_ready();
+			}
+			/* Start ADSP (ab00000) first, then MPSS (6080000). */
+			{
+				static char *want[] = { "ab00000", "6080000" };
+				int w;
+				for(w = 0; w < 2; w++){
+					for(i = 0; i < 4; i++){
+						char rname[64], rpath[96];
+						long rfd, rn;
+
+						snprint(rpath, sizeof rpath,
+							"/sys/class/remoteproc/remoteproc%d/name", i);
+						rfd = lklopenat(LklAtFdcwd, rpath, LklOrdonly, 0);
+						if(rfd < 0)
+							continue;
+						rn = sys0(LklNrRead, rfd, (long)rname, sizeof(rname) - 1, 0, 0, 0);
+						lklclose(rfd);
+						if(rn <= 0)
+							continue;
+						rname[rn] = 0;
+						if(strstr(rname, want[w]) != nil){
+							snprint(rpath, sizeof rpath,
+								"/sys/class/remoteproc/remoteproc%d/state", i);
+							rfd = lklopenat(LklAtFdcwd, rpath, LklOwronly, 0);
+							if(rfd >= 0){
+								rn = sys0(LklNrWrite, rfd, (long)"start", 5, 0, 0, 0);
+								lklclose(rfd);
+								lkl_printf("lkl9p: auto-start %s (%s) -> %ld\n", rpath, want[w], rn);
+							}
+							break;
+						}
+					}
+				}
+			}
 		}
 	}
+}
+
+/*
+ * sysfs is where the node helpers below learn each device's major:minor
+ * (there is no devtmpfs: CONFIG_DEVTMPFS makes LKL fault early), so it has
+ * to be mounted before they run -- and before lkl9p_start, because the
+ * emmc family waits for /dev/mmcblk0 before it gets there.
+ */
+void
+lklmountsysfs(void)
+{
+	static int done;
+
+	if(done)
+		return;
+	lklmkdirat(LklAtFdcwd, "/sys", 0555);
+	if(sys0(LklNrMount, (long)"sysfs", (long)"/sys", (long)"sysfs",
+		0, 0, 0) == 0)
+		done = 1;
+	else
+		lkl_printf("lkl9p: mount /sys failed: %r\n");
+}
+
+/*
+ * Make the block nodes now, from the sysfs major:minor.  The emmc family
+ * waits for /dev/mmcblk0 before it exports its namespace, and without
+ * devtmpfs these hand-made nodes are the only way the device can appear.
+ */
+void
+lklmkblocknodes(void)
+{
+	lklmountsysfs();
+	mkblocknodes(nil);
 }
 
 static void
@@ -1157,6 +1710,7 @@ lkl9p_start(char *srvname)
 
 	lklmkdirat(LklAtFdcwd, "/proc", 0555);
 	sys0(LklNrMount, (long)"proc", (long)"/proc", (long)"proc", 0, 0, 0);
+	lklmountsysfs();
 	mkfwfiles();
 	/*
 	 * Input event nodes for inspection (there is no devtmpfs in
@@ -1175,6 +1729,24 @@ lkl9p_start(char *srvname)
 		lklclose(dfd);
 	}
 	dfd = lklopenat(LklAtFdcwd, "/rebootbl", LklOwronly | LklOcreat | LklOtrunc, 0644);
+	if(dfd >= 0)
+		lklclose(dfd);
+	dfd = lklopenat(LklAtFdcwd, "/wifiscan", LklOwronly | LklOcreat | LklOtrunc, 0444);
+	if(dfd >= 0)
+		lklclose(dfd);
+	dfd = lklopenat(LklAtFdcwd, "/wifictl", LklOwronly | LklOcreat | LklOtrunc, 0644);
+	if(dfd >= 0)
+		lklclose(dfd);
+	dfd = lklopenat(LklAtFdcwd, "/wifistatus", LklOwronly | LklOcreat | LklOtrunc, 0444);
+	if(dfd >= 0)
+		lklclose(dfd);
+	dfd = lklopenat(LklAtFdcwd, "/modemctl", LklOwronly | LklOcreat | LklOtrunc, 0644);
+	if(dfd >= 0)
+		lklclose(dfd);
+	dfd = lklopenat(LklAtFdcwd, "/modemstatus", LklOwronly | LklOcreat | LklOtrunc, 0444);
+	if(dfd >= 0)
+		lklclose(dfd);
+	dfd = lklopenat(LklAtFdcwd, "/power", LklOwronly | LklOcreat | LklOtrunc, 0444);
 	if(dfd >= 0)
 		lklclose(dfd);
 

@@ -3,14 +3,18 @@
 
 Sources come from two trees:
 
-  * purgatorio/libinterp - the Dis interpreter (unchanged)
-  * purgatorio/emu/port  - the kernel services the interpreter needs
-  * util/arm64/emu       - the Harvey host: sysfile9.c (the Sys module),
-                           disvm.c (entry point), asm-arm64.S
+  * util/arm64/emu/inferno - infernode's libinterp and the emu/port pieces
+                             the interpreter needs, imported by
+                             util/arm64/emu/import_infernode.py
+  * util/arm64/emu         - the Harvey host: k9.c (the Sys module),
+                             disvm.c (entry point), asm-arm64.S
 
-Inferno's own Chan/Dev layer is deliberately not built: sysfile9.c
-implements the kernel entry points the Sys module calls directly on
-Harvey's libc.
+infernode's Dis word is pointer-sized and its heap is 64-bit clean, which
+is why the VM comes from there: purgatorio's word is 32-bit and its heap
+walk assumes sizeof(void*) == sizeof(WORD).
+
+Inferno's own Chan/Dev layer is deliberately not built: k9.c implements
+the kernel entry points the Sys module calls directly on Harvey's libc.
 """
 from __future__ import annotations
 
@@ -21,7 +25,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PURG = Path(os.environ.get("PURGATORIO", ROOT.parent / "purgatorio"))
+INFERNO = ROOT / "util/arm64/emu/inferno"
 OUT = Path(os.environ.get("ARM64_EMU_OUT", ROOT / "build/arm64-emu"))
 CC = os.environ.get("ARM64_CC") or shutil.which("clang-23") or "clang"
 LD = os.environ.get("ARM64_LD", "ld.lld")
@@ -57,29 +61,26 @@ def cflags() -> list[str]:
         "--target=aarch64-none-elf", "-ffreestanding", "-fno-builtin",
         "-fno-stack-protector", "-fno-vectorize", "-fno-slp-vectorize",
         "-mstrict-align", "-fsigned-char", "-fcommon", "-O1", "-g",
-        "-DEMU", "-DROOT=\"/dis\"", "-DUSE_FPdbleword",
+        "-DEMU", "-DHARVEY", "-DROOT=\"/dis\"",
         "-I", str(ROOT / "util/arm64/emu"),
-        # The canonic table (gen/mkgen.sh) describes what a 32-bit module
-        # passes; gen_sysmod.py derives this target's table from it.  The
-        # includes here do not redirect libinterp/runt.c's quoted
-        # #include "sysmod.h" (see local_source), but other sources and
-        # the JIT headers live in these directories.
-        "-I", str(OUT / "gen"),
+        # The tables limbo derives from the module definitions, rebuilt by
+        # gen/mkgen.sh, come before the imported sources so a quoted
+        # include there falls through to them.
         "-I", str(ROOT / "util/arm64/emu/gen"),
+        "-I", str(INFERNO / "include"),
+        "-I", str(INFERNO / "emu/port"),
+        "-I", str(INFERNO / "libinterp"),
         "-I", str(ROOT / "aarch64/include"),
         "-I", str(ROOT / "sys/include"),
-        "-I", str(PURG / "emu/port"),
-        "-I", str(PURG / "include"),
-        "-I", str(PURG / "libinterp"),
     ]
 
 
 def sources() -> list[Path]:
     files = []
     for name in LIBINTERP:
-        files.append(PURG / "libinterp" / f"{name}.c")
+        files.append(INFERNO / "libinterp" / f"{name}.c")
     for name in EMUPORT:
-        files.append(PURG / "emu/port" / f"{name}.c")
+        files.append(INFERNO / "emu/port" / f"{name}.c")
     for name in HOST:
         files.append(ROOT / "util/arm64/emu" / f"{name}.c")
     files.append(ROOT / "util/arm64/emu/asm-arm64.S")
@@ -89,37 +90,12 @@ def sources() -> list[Path]:
     return files
 
 
-def gen_sysmod_table() -> None:
-    """Write OUT/gen/sysmod.h for this target before anything includes it."""
-    sys.path.insert(0, str(ROOT / "util/arm64"))
-    import gen_sysmod
-    gen_sysmod.main()
-
-
-def local_source(src: Path) -> Path:
-    """Return the path to compile for src.
-
-    libinterp/runt.c does `#include "sysmod.h"`, and a quoted include is
-    searched for beside the including file before any -I directory.  It
-    would therefore always take purgatorio's checked-in 32-bit table,
-    whatever the include order.  Compile a copy that sits beside the
-    table gen_sysmod.py wrote for this target.
-    """
-    if src == PURG / "libinterp" / "runt.c":
-        dst = OUT / "gen" / "runt.c"
-        dst.write_text(src.read_text())
-        return dst
-    return src
-
-
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    gen_sysmod_table()
     objs = []
     failed = []
     for src in sources():
         obj = OUT / (src.stem + ".o")
-        src = local_source(src)
         r = subprocess.run([CC, *cflags(), "-c", str(src), "-o", str(obj)],
                            capture_output=True, text=True)
         if r.returncode != 0:

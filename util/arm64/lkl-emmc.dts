@@ -2,10 +2,17 @@
  * Trimmed device tree for the LKL eMMC bring-up (Orange Pi 3B, RK3566).
  *
  * Only what sdhci + sdhci-of-dwcmshc need to bind and probe: the eMMC
- * controller, its clock inputs (fixed, because U-Boot has already enabled
- * and rate-set them), and an interrupt controller so the DT interrupt
- * specifier can be parsed.  Memory and the command line come from LKL's
- * own mem= parameter, not from here.
+ * controller, the CRU so the driver can rate-set cclk_emmc the way a
+ * normal boot does, an oscillator, and an interrupt controller so the DT
+ * interrupt specifier can be parsed.  Memory and the command line come
+ * from LKL's own mem= parameter, not from here.
+ *
+ * cclk_emmc has no divider of its own (COMPOSITE_NODIV in clk-rk3568.c),
+ * so the identify clock is a parent switch to clk_osc0_div_375k and HS200
+ * is a switch back to gpll_200m -- which is exactly what clk_set_rate()
+ * does.  Fixed clocks cannot do that: with a 150 or 200 MHz fixed core
+ * clock the SDHCI's internal divider produces a card clock the card
+ * answers with end-bit errors, and the base has to be 375 kHz itself.
  */
 /dts-v1/;
 
@@ -23,14 +30,68 @@
 		#address-cells = <0>;
 	};
 
+	xin24m: xin24m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <24000000>;
+		clock-output-names = "xin24m";
+	};
+
+	grf: syscon@fdc60000 {
+		compatible = "rockchip,rk3568-grf", "syscon";
+		reg = <0x0 0xfdc60000 0x0 0x10000>;
+	};
+
+	pmugrf: syscon@fdc20000 {
+		compatible = "rockchip,rk3568-pmugrf", "syscon";
+		reg = <0x0 0xfdc20000 0x0 0x10000>;
+	};
+
+	/*
+	 * The CRU and PMUCRU are registered as they are; no assigned rates,
+	 * because the guest shares them with the running system.  The only
+	 * rates it changes are cclk_emmc's parent and the osc0 divider that
+	 * feeds the 375 kHz parent, which nothing else uses.
+	 */
+	cru: clock-controller@fdd20000 {
+		compatible = "rockchip,rk3568-cru";
+		reg = <0x0 0xfdd20000 0x0 0x1000>;
+		clocks = <&xin24m>;
+		clock-names = "xin24m";
+		#clock-cells = <1>;
+		#reset-cells = <1>;
+	};
+
+	pmucru: clock-controller@fdd00000 {
+		compatible = "rockchip,rk3568-pmucru";
+		reg = <0x0 0xfdd00000 0x0 0x1000>;
+		clocks = <&xin24m>;
+		clock-names = "xin24m";
+		#clock-cells = <1>;
+		#reset-cells = <1>;
+	};
+
 	mmc@fe310000 {
 		compatible = "rockchip,rk3568-dwcmshc";
 		reg = <0x0 0xfe310000 0x0 0x10000>;
 		interrupt-parent = <&gic>;
 		interrupts = <0 19 4>;		/* GIC_SPI 19, LEVEL_HIGH */
-		clocks = <&core_clk>, <&bus_clk>, <&axi_clk>,
-			 <&block_clk>, <&timer_clk>;
+		/*
+		 * The clock IDs are from dt-bindings/clock/rk3568-cru.h:
+		 * CCLK_EMMC 124, HCLK_EMMC 122, ACLK_EMMC 121,
+		 * BCLK_EMMC 123, TCLK_EMMC 125.
+		 */
+		clocks = <&cru 124>, <&cru 122>, <&cru 121>,
+			 <&cru 123>, <&cru 125>;
 		clock-names = "core", "bus", "axi", "block", "timer";
+		/*
+		 * Mainline's rk356x DTS gives the controller node these
+		 * rates; BCLK_EMMC (block, 123) and TCLK_EMMC (timer, 125)
+		 * feed the IP's block/timer side, so set them the way a
+		 * normal boot does.
+		 */
+		assigned-clocks = <&cru 123>, <&cru 125>;
+		assigned-clock-rates = <200000000>, <24000000>;
 		/*
 		 * The rails are on the RK809 PMIC and are already enabled by
 		 * U-Boot.  Model them as fixed regulators so the mmc core uses
@@ -41,6 +102,9 @@
 		vmmc-supply = <&vcc_3v3>;
 		vqmmc-supply = <&vcc_1v8>;
 		bus-width = <8>;
+		cap-mmc-highspeed;
+		max-frequency = <200000000>;
+		mmc-hs200-1_8v;
 		non-removable;
 		no-sdio;
 		no-sd;
@@ -61,35 +125,5 @@
 		regulator-min-microvolt = <1800000>;
 		regulator-max-microvolt = <1800000>;
 		regulator-always-on;
-	};
-
-	core_clk: core-clk {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <200000000>;
-	};
-
-	bus_clk: bus-clk {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <100000000>;
-	};
-
-	axi_clk: axi-clk {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <200000000>;
-	};
-
-	block_clk: block-clk {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <200000000>;
-	};
-
-	timer_clk: timer-clk {
-		compatible = "fixed-clock";
-		#clock-cells = <0>;
-		clock-frequency = <24000000>;
 	};
 };

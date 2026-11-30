@@ -5,6 +5,15 @@
  * Inferno kernel below it: the Sys module's k* calls are in k9.c and go
  * straight to Harvey's libc, so a Dis program opens Harvey paths.
  *
+ * There is one VM and one thread.  The emu normally runs the scheduler on
+ * a thread of its own (kproc("dis", vmachine, ...) from release()), and
+ * this host drops that request instead of re-entering the VM on the same
+ * stack (see kproc in stubs.c).  The cost is that a blocking syscall -- a
+ * sleep, a read on a pipe with no writer -- blocks the only VM: a program
+ * that sleeps stalls the whole module rather than yielding to another Dis
+ * process.  Real concurrency needs a thread-backed kproc and a per-thread
+ * up.
+ *
  *	disvm /dis/hello.dis
  */
 #include "dat.h"

@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+"""Check the framebuffer descriptor gpufs writes for a quad (mode 9).
+
+This is the hardware-free half of the quad test.  gpufs prints the words the
+fragment job will read, at the offsets Mesa's genxml gives them:
+
+    gpufs: draw quad target 0x20000000 pa 0x49400000 stride 7680 rect 168,168 64x64
+    gpufs: draw quad bound px 168,168..231,231 tiles 10,10..14,14
+    gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0xa800a8 10=0xe700e7 ...
+    gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 10=0x1e00 ...
+    gpufs: fbd fragjob 0=0xa000a 1=0xe000e 2=0xa009001 3=0x0
+    gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 13=0x5 18=0xa0094c0
+    gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 13=0x6000 14=0xa003090 15=0x0
+    gpufs: fbd fragdraw 4=0xc000000 20=0xa0092a0 22=0xa002080
+    gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 frag 0xa003200+160
+    gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 20=0xa0092a0 22=0xa002040
+    gpufs: fbd attrib 0xbf533333 0xbf533333 0x0 0x3f800000 0x0 0x0 0x3f800000 0x0
+    gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 attr 0x2fc00000 0x0 0x2fc00000 0x10
+    gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000
+    gpufs: fbd vary 0x0 0x0 0x3f800000 0x0 ...
+
+The full-frame bound is what repainted the scanout with the render target's
+clear colour and timed out on the board: the fragment job clears and writes
+back every tile in its payload bound, so a 120x68 tile bound is 8160 tiles
+of clear, while the quad is 5x5.  The checks below decode the words and
+require the frame and job bounds to be the quad's rect, in pixels and in
+tiles, not the frame.
+
+The X/clear byte, the tile clear colour and the no-frame-shader bits are
+reported rather than failed: the tiles a quad covers are cleared to the
+target clear colour first, so up to 15 pixels of that colour survive around
+the quad at tile granularity.
+
+    test_gpufs_fbd.py quad.log
+    test_gpufs_fbd.py --self-test
+"""
+import re
+import struct
+import sys
+import tempfile
+from pathlib import Path
+
+TILE = 16
+FRAME_W, FRAME_H = 1920, 1080
+FRAME_TILES = (FRAME_W // TILE, FRAME_H // TILE)   # 120 x 68
+
+TARGET = re.compile(
+    r"draw quad target (0x[0-9a-f]+) pa (0x[0-9a-f]+) stride (\d+) "
+    r"rect (-?\d+),(-?\d+) (\d+)x(\d+)")
+BOUND = re.compile(
+    r"draw quad bound px (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+) "
+    r"tiles (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+)")
+WORDS = re.compile(r"(?:^|\s)([0-9]+)=(0x[0-9a-f]+)")
+
+
+def words(line, name):
+    """The k=value pairs on a '... fbd <name> ...' line, or None."""
+    if f"fbd {name} " not in line:
+        return None
+    return {int(k): int(v, 16) for k, v in WORDS.findall(line)}
+
+
+VERTDRAW = re.compile(
+    r"fbd vertdraw 4=(0x[0-9a-f]+) 16=(0x[0-9a-f]+) 18=(0x[0-9a-f]+) "
+    r"20=(0x[0-9a-f]+) 22=(0x[0-9a-f]+)")
+ATTR = re.compile(r"fbd attrib ((?:0x[0-9a-f]+ ?){8})")
+ATTRDESC = re.compile(
+    r"fbd attrdesc abuf (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) "
+    r"attr (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)")
+VARY = re.compile(r"fbd vary ((?:0x[0-9a-f]+ ?){4,8})")
+MEM = re.compile(r"fbd mem pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
+                 r"var=(0x[0-9a-f]+)")
+SHADERS = re.compile(
+    r"fbd shaders vs (0x[0-9a-f]+)\+(\d+) sec (0x[0-9a-f]+) "
+    r"frag (0x[0-9a-f]+)\+(\d+)")
+
+
+def parse(log):
+    quads = []
+    for line in log.splitlines():
+        m = TARGET.search(line)
+        if m:
+            va, pa, stride, x, y, w, h = (
+                int(m.group(1), 16), int(m.group(2), 16), int(m.group(3)),
+                int(m.group(4)), int(m.group(5)), int(m.group(6)),
+                int(m.group(7)))
+            quads.append({"va": va, "pa": pa, "stride": stride,
+                          "rect": (x, y, w, h)})
+            continue
+        if not quads:
+            continue
+        m = BOUND.search(line)
+        if m:
+            quads[-1]["bound"] = tuple(int(g) for g in m.groups())
+            continue
+        m = VERTDRAW.search(line)
+        if m:
+            quads[-1]["vd"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = ATTR.search(line)
+        if m:
+            quads[-1]["attr"] = [int(w, 16) for w in m.group(1).split()]
+            continue
+        m = ATTRDESC.search(line)
+        if m:
+            quads[-1]["ad"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = MEM.search(line)
+        if m:
+            quads[-1]["mem"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = VARY.search(line)
+        if m:
+            quads[-1]["vary"] = [int(w, 16) for w in m.group(1).split()]
+            continue
+        m = SHADERS.search(line)
+        if m:
+            quads[-1]["sh"] = {
+                "vs": int(m.group(1), 16), "vsize": int(m.group(2)),
+                "sec": int(m.group(3), 16), "frag": int(m.group(4), 16),
+                "fsize": int(m.group(5))}
+            continue
+        for name, key in (("params", "params"), ("rt", "rt"),
+                          ("fragjob", "job"), ("ivj", "ivj"),
+                          ("vsrsd", "vs"), ("fragdraw", "fd"),
+                          ("shaders", "sh")):
+            w = words(line, name)
+            if w is not None:
+                quads[-1][key] = w
+    return quads
+
+
+def check(q, i):
+    fails, notes = [], []
+    va, stride = q["va"], q["stride"]
+    x, y, w, h = q["rect"]
+    x1, y1 = x + w - 1, y + h - 1
+    tx, ty = x // TILE, y // TILE
+    mx, my = x1 // TILE, y1 // TILE
+    tw, th = mx - tx + 1, my - ty + 1
+
+    def bad(msg):
+        fails.append(f"quad {i}: {msg}")
+
+    p = q.get("params", {})
+    rt = q.get("rt", {})
+    jp = q.get("job", {})
+    if not p or not rt or not jp:
+        bad("missing fbd params/rt/fragjob lines")
+        return fails, notes
+    b = q.get("bound")
+    if b is None:
+        bad("missing bound line")
+        return fails, notes
+
+    # Framebuffer parameters: size, and the bound in pixels.
+    if (p.get(8, 0) & 0xFFFF) + 1 != FRAME_W or (p.get(8, 0) >> 16) + 1 != FRAME_H:
+        bad(f"fbd size {p.get(8, 0):#x} is not {FRAME_W}x{FRAME_H}")
+    if p.get(9) != (x | (y << 16)) or p.get(10) != (x1 | (y1 << 16)):
+        bad(f"fbd bound {p.get(9, 0):#x}..{p.get(10, 0):#x} != "
+            f"rect {x},{y}..{x1},{y1}")
+    pre = p.get(0, 0) & 7
+    if pre != 0:
+        notes.append(f"quad {i}: pre_frame {pre} is not Never")
+    if p.get(0, 0) & 0xFFFF != 0:
+        notes.append(f"quad {i}: fbd word 0 {p.get(0, 0):#x} is not zero")
+
+    # Render target: base, stride, write enable, internal format, clear.
+    if (rt.get(8, 0) | (rt.get(9, 0) << 32)) != va:
+        bad(f"rt base {rt.get(9, 0):#x}{rt.get(8, 0):08x} != target {va:#x}")
+    if rt.get(10) != stride:
+        bad(f"rt stride {rt.get(10, 0)} != {stride}")
+    if not rt.get(1, 0) & 1:
+        bad("render target write enable is clear")
+    if (rt.get(0, 0) >> 26) & 0x3F != 1:
+        bad(f"rt internal format {(rt.get(0, 0) >> 26) & 0x3F} is not 1 "
+            "(R8G8B8A8)")
+    clear = [rt.get(k, 0) for k in (12, 13, 14, 15)]
+    if len(set(clear)) != 1:
+        bad(f"rt clear colour words differ: {clear}")
+    notes.append(f"quad {i}: tile clear colour {clear[0]:#010x}")
+
+    # Fragment job payload: the tile bound is the quad's tiles.
+    if jp.get(0) != (tx | (ty << 16)) or jp.get(1) != (mx | (my << 16)):
+        bad(f"job tile bound {jp.get(0, 0):#x}..{jp.get(1, 0):#x} != "
+            f"tiles {tx},{ty}..{mx},{my}")
+    if jp.get(2, 0) & ~0xFFF != 0xA009000:
+        bad(f"job framebuffer {jp.get(2, 0):#x} is not the FBD at 0xa009000")
+    if (tw, th) == FRAME_TILES:
+        bad("job bound is the whole frame")
+    if tw * th > 64 or tw > 16 or th > 16:
+        bad(f"job bound {tw}x{th} tiles is much more than the quad")
+
+    # The printed bound line must agree with the decoded words.
+    if b != (x, y, x1, y1, tx, ty, mx, my):
+        bad(f"bound line {b} != rect {x},{y},{x1},{y1} tiles "
+            f"{tx},{ty},{mx},{my}")
+
+    # The tiler job must shade every vertex of the quad: Invocations and
+    # Index count are both stored minus one (six vertices = 5), and the
+    # header is a 64-bit INDEXED_VERTEX (type 10).  Leaving Invocations at
+    # the captured triangle's 2 shades three vertices against six indices;
+    # the polygon list then refers to positions that were never written.
+    iv = q.get("ivj", {})
+    if not iv:
+        bad("missing fbd ivj line")
+        return fails, notes
+    if (iv.get(4, 0) & 1) != 1 or ((iv.get(4, 0) >> 1) & 0xF) != 10:
+        bad(f"ivj header {iv.get(4, 0):#x} is not 64-bit INDEXED_VERTEX")
+    nvert = iv.get(8, 0) + 1
+    nindex = iv.get(13, 0) + 1
+    if nvert != 6 or nindex != 6:
+        bad(f"ivj shades {nvert} vertices for {nindex} indices, not 6/6")
+    if iv.get(0x12) != 0xA0094C0:
+        bad(f"ivj tiler context {iv.get(0x12, 0):#x} != 0xa0094c0")
+    if iv.get(9) != 0x28000000 or iv.get(10) != 0x18030008:
+        bad(f"ivj shifts/primitive {iv.get(9, 0):#x}/{iv.get(10, 0):#x} "
+            "changed")
+    notes.append(f"quad {i}: ivj {nvert} vertices, {nindex} indices")
+
+    # The vertex RSD carries the primary and the IDVS secondary (varying)
+    # shader addresses.  gpucc writes both as 0xdeadb0xx placeholders and
+    # gpufs must rebase both: an unpatched secondary makes the fragment
+    # job's varying pass jump to 0xdeadb090 and never complete.
+    vs = q.get("vs", {})
+    if not vs:
+        bad("missing fbd vsrsd line")
+        return fails, notes
+    if vs.get(0) != 0xA003000:
+        bad(f"vertex shader {vs.get(0, 0):#x} is not 0xa003000")
+    if vs.get(3) != 0x00030002:
+        bad(f"vertex RSD counts {vs.get(3, 0):#x} are not 2 attrs / 3 varyings")
+    if vs.get(0x0D) != 0x00006000:
+        bad(f"secondary preload {vs.get(0x0D, 0):#x} is not 0x6000")
+    sec = vs.get(0x0E, 0)
+    if (sec & 0xFFFFF000) == 0xDEADB000 or sec == 0:
+        bad(f"secondary shader {sec:#x} is the dead placeholder")
+    elif sec != 0xA003090:
+        bad(f"secondary shader {sec:#x} is not the primary + 0x90")
+    if vs.get(0x0F) != 0:
+        bad(f"secondary shader high word {vs.get(0x0F, 0):#x} is not 0")
+    notes.append(f"quad {i}: vs 0x{vs.get(0, 0):x} secondary 0x{sec:x}")
+
+    # The fragment draw carries the tables for the varying it reads.  Both
+    # were zero, so the fragment preloaded its varying from descriptor
+    # address 0: AS0 0x1002c2 = translation fault 2, read, shader core.
+    fd = q.get("fd", {})
+    if not fd:
+        bad("missing fbd fragdraw line")
+        return fails, notes
+    if fd.get(4) != 0xC000000:
+        bad(f"frag position {fd.get(4, 0):#x} is not 0xc000000 (VarVa)")
+    if fd.get(20) != 0xA0092A0:
+        bad(f"frag varying buffers {fd.get(20, 0):#x} is not 0xa0092a0")
+    if fd.get(22) != 0xA002080:
+        bad(f"frag varyings {fd.get(22, 0):#x} is not 0xa002080")
+    notes.append(f"quad {i}: frag varbufs 0x{fd.get(20, 0):x} "
+                 f"varyings 0x{fd.get(22, 0):x}")
+
+    # The fragment binary used to be copied to 0xa003100, inside the
+    # 304-byte vertex binary at 0xa003000, overwriting the tail of the
+    # IDVS secondary at 0xa003090.  The shader ranges must not overlap.
+    sh = q.get("sh", {})
+    if not sh:
+        bad("missing fbd shaders line")
+        return fails, notes
+    vs, vsize = sh.get("vs", 0), sh.get("vsize", 0)
+    sec, frag, fsize = sh.get("sec", 0), sh.get("frag", 0), sh.get("fsize", 0)
+    if vs != 0xA003000 or vsize == 0:
+        bad(f"vertex binary {vs:#x}+{vsize} is not 0xa003000")
+    if sec != 0xA003090:
+        bad(f"secondary shader {sec:#x} is not 0xa003090")
+    if frag != 0xA003200:
+        bad(f"fragment binary {frag:#x} is not 0xa003200")
+    if sec + (vsize - (sec - vs)) > frag:
+        bad(f"secondary {sec:#x}+{vsize - (sec - vs)} overlaps the "
+            f"fragment binary at {frag:#x}")
+    if frag < vs + vsize:
+        bad(f"fragment binary {frag:#x} overlaps the vertex binary "
+            f"{vs:#x}+{vsize}")
+    if frag + fsize > 0xA01A000:
+        bad(f"fragment binary {frag:#x}+{fsize} leaves the mapped pool")
+    notes.append(f"quad {i}: shaders vs {vs:#x}+{vsize} sec {sec:#x} "
+                 f"frag {frag:#x}+{fsize}")
+
+    # The tiler's vertex draw must fetch from the quad's tables, and the
+    # first vertex must be the quad corner in NDC (quadverts wrote it).
+    vd = q.get("vd")
+    if vd is None:
+        bad("missing fbd vertdraw line")
+        return fails, notes
+    if vd != [0, 0xA009140, 0xA009160, 0xA0092A0, 0xA002040]:
+        bad(f"vertex draw {[hex(v) for v in vd]} is not the quad's tables")
+    at = q.get("attr")
+    if at is None or len(at) != 8:
+        bad("missing fbd attrib line")
+    else:
+        fx, fy = struct.unpack("<ff", struct.pack("<II", at[0], at[1]))
+        wx = 2.0 * x / FRAME_W - 1.0
+        wy = 2.0 * y / FRAME_H - 1.0
+        if abs(fx - wx) > 1e-5 or abs(fy - wy) > 1e-5:
+            bad(f"vertex 0 is ({fx:.5f},{fy:.5f}), not the corner "
+                f"({wx:.5f},{wy:.5f})")
+        if at[2] != 0 or at[3] != 0x3F800000:
+            bad(f"vertex 0 z/w {at[2]:#x}/{at[3]:#x} is not 0/1")
+    ad = q.get("ad")
+    if ad is not None:
+        if ad[0] != 0xA008001 or ad[1] != 0x20 or ad[2] != 0xC0:
+            bad(f"attribute buffer {[hex(v) for v in ad[:3]]} is not "
+                "0xa008001/32/192")
+        if ad[3] != 0x2FC00000 or ad[5] != 0x2FC00000 or ad[6] != 0x10:
+            bad(f"attribute descriptors {[hex(v) for v in ad[3:]]} are not "
+                "RGBA32F at 0 and 16")
+    # The pool, tiler heap and varying buffer are separate DMA chunks.  The
+    # varying buffer used to live at pool+0x19000, inside the descriptor
+    # pool, while panvk allocates PANVK_VARY_BUF_POSITION/GENERAL on their
+    # own (panvk_vX_cmd_draw.c:440-492).
+    mem = q.get("mem")
+    if mem is None:
+        bad("missing fbd mem line")
+    else:
+        pool, heap, var = mem
+        ranges = [("pool", pool, 0x40000), ("heap", heap, 0x400000),
+                  ("var", var, 0x1000)]
+        for a in range(len(ranges)):
+            for b in range(a + 1, len(ranges)):
+                na, sa, la = ranges[a]
+                nb_, sb, lb = ranges[b]
+                if sa < sb + lb and sb < sa + la:
+                    bad(f"{na} {sa:#x}+{la:#x} overlaps {nb_} {sb:#x}+{lb:#x}")
+        notes.append(f"quad {i}: mem pool {pool:#x} heap {heap:#x} var {var:#x}")
+
+    vr = q.get("vary")
+    if vr is not None:
+        if all(w == 0 for w in vr):
+            notes.append(f"quad {i}: varying buffer is all zero "
+                         "(the IDVS varying pass wrote nothing)")
+        else:
+            notes.append(f"quad {i}: varying buffer {[hex(w) for w in vr[:4]]}")
+
+    notes.append(f"quad {i}: va {va:#x} pa {q['pa']:#x} stride {stride} "
+                 f"rect {x},{y} {w}x{h} bound {tw}x{th} tiles")
+    return fails, notes
+
+
+def run(log, expect_pass=True):
+    quads = parse(log)
+    if not quads:
+        print("FAIL: no quad target lines")
+        return False
+    fails, notes = [], []
+    for i, q in enumerate(quads):
+        f, n = check(q, i)
+        fails += f
+        notes += n
+    for n in notes:
+        print(n)
+    for f in fails:
+        print(("FAIL " if expect_pass else "expected: ") + f)
+    ok = bool(not fails) == expect_pass
+    print(("PASS" if ok else "FAIL") +
+          f": {len(quads)} quad(s), {len(fails)} problem(s)" +
+          ("" if expect_pass else " (full-frame case, failure is expected)"))
+    return ok
+
+
+def good_log():
+    """Four quads as quadtest asks for them, with the words gpufs writes."""
+    lines = []
+    fbdva = 0xA009000
+    for name, x in (("red", 168), ("green", 568), ("blue", 968),
+                    ("white", 1368)):
+        y, w = 168, 64
+        x1, y1 = x + w - 1, y + w - 1
+        tx, ty = x // TILE, y // TILE
+        mx, my = x1 // TILE, y1 // TILE
+        px0, px1 = x | (y << 16), x1 | (y1 << 16)
+        t0, t1 = tx | (ty << 16), mx | (my << 16)
+        col = {"red": (0, 0, 1, 0), "green": (0, 1, 0, 0),
+               "blue": (1, 0, 0, 0), "white": (1, 1, 1, 0)}[name]
+        fx = 2.0 * x / FRAME_W - 1.0
+        fy = 2.0 * y / FRAME_H - 1.0
+        fbits = lambda f: struct.unpack("<I", struct.pack("<f", f))[0]
+        one = 0x3F800000
+        attr = [fbits(fx), fbits(fy), 0, one] + \
+               [one if c else 0 for c in col]
+        vary = [(one if c else 0) for c in col] * 2
+        lines += [
+            f"gpufs: draw quad target 0x20000000 pa 0x49400000 stride 7680 "
+            f"rect {x},{y} {w}x{w}",
+            f"gpufs: draw quad bound px {x},{y}..{x1},{y1} "
+            f"tiles {tx},{ty}..{mx},{my}",
+            f"gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0x{px0:x} "
+            f"10=0x{px1:x} 11=0x1001080 12=0x10000",
+            "gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 "
+            "10=0x1e00 12=0xff00ff00 13=0xff00ff00 14=0xff00ff00 "
+            "15=0xff00ff00",
+            f"gpufs: fbd fragjob 0=0x{t0:x} 1=0x{t1:x} 2=0x{fbdva | 1:x} 3=0x0",
+            "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 "
+            "13=0x5 18=0xa0094c0",
+            "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
+            "13=0x6000 14=0xa003090 15=0x0",
+            "gpufs: fbd fragdraw 4=0xc000000 20=0xa0092a0 22=0xa002080",
+            "gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
+            "frag 0xa003200+160",
+            "gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 "
+            "20=0xa0092a0 22=0xa002040",
+            "gpufs: fbd attrib " + " ".join(f"0x{b:x}" for b in attr),
+            "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
+            "attr 0x2fc00000 0x0 0x2fc00000 0x10",
+            "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000",
+            "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in vary),
+            f"gpufs: quadtest {name} ok at {x + 32},200",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def full_frame(log):
+    """The board's broken case: the job and FBD bound to the whole frame."""
+    lines = []
+    for line in log.splitlines():
+        if "draw quad bound" in line:
+            line = ("gpufs: draw quad bound px 0,0..1919,1079 "
+                    "tiles 0,0..119,67")
+        elif "fbd params" in line:
+            line = ("gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f "
+                    "9=0x0 10=0x437077f 11=0x1001080 12=0x10000")
+        elif "fbd fragjob" in line:
+            line = ("gpufs: fbd fragjob 0=0x0 1=0x430077 2=0xa009001 3=0x0")
+        elif "fbd ivj" in line:
+            line = ("gpufs: fbd ivj 4=0x10015 8=0x2 9=0x28000000 "
+                    "10=0x18030008 13=0x5 18=0xa0094c0")
+        elif "fbd vsrsd" in line:
+            line = ("gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
+                    "13=0x6000 14=0xdeadb090 15=0x0")
+        elif "fbd fragdraw" in line:
+            line = "gpufs: fbd fragdraw 4=0xc000000 20=0x0 22=0x0"
+        elif "fbd shaders" in line:
+            line = ("gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
+                    "frag 0xa003100+160")
+        elif "fbd vertdraw" in line:
+            line = ("gpufs: fbd vertdraw 4=0x0 16=0x0 18=0x0 "
+                    "20=0x0 22=0x0")
+        elif "fbd mem" in line:
+            line = "gpufs: fbd mem pool=0x8100000 heap=0x8119000 var=0x8600000"
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    if len(sys.argv) > 2:
+        print(f"usage: {sys.argv[0]} [log] [--self-test]", file=sys.stderr)
+        return 2
+    if len(sys.argv) == 2 and sys.argv[1] != "--self-test":
+        ok = run(Path(sys.argv[1]).read_text(errors="replace"))
+        return 0 if ok else 1
+    if len(sys.argv) == 1:
+        fixture = Path(__file__).with_name("testdata") / "quad-fbd.log"
+        ok = run(fixture.read_text(errors="replace"))
+        return 0 if ok else 1
+
+    good = good_log()
+    bad = full_frame(good)
+    with tempfile.TemporaryDirectory() as d:
+        Path(d, "good.log").write_text(good)
+        Path(d, "bad.log").write_text(bad)
+        if not run(good, expect_pass=True):
+            print("SELFTEST FAIL: the quad-bounded log was rejected")
+            return 1
+        if not run(bad, expect_pass=False):
+            print("SELFTEST FAIL: the full-frame log was accepted")
+            return 1
+    print("SELFTEST PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
