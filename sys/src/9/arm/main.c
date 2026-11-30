@@ -272,12 +272,77 @@ arm32faultdump(u32 pc, u32 far)
 	printk("\n");
 }
 
+#ifdef ARM32FAULTDIAG
+/*
+ * Build-only: the last path that installed a user pc.  There is no user
+ * notify in this port yet; the paths are the first entry from userprobe,
+ * exec, a fork return, and a syscall return.
+ */
+char *arm32entrywhy = "boot";
+u32 arm32entrypc;
+
+void
+arm32setentry(char *why, u32 pc)
+{
+	arm32entrywhy = why;
+	arm32entrypc = pc;
+}
+
+/*
+ * The full trap frame at a failed user fault.  This is what the next
+ * hardware photo has to show: the fault type, the Ureg, the saved user
+ * mode, the process and syscall, the last pc writer, and the interrupt
+ * lock depth.  Short lines so the tablet screen does not scroll.
+ */
+static void
+faultreport(Ureg *u, u32 far, int ftype)
+{
+	Proc *up = externup();
+	Lock *ll;
+	u32 cpsr;
+	char *why;
+
+	__asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
+	why = arm32entrywhy != nil ? arm32entrywhy : "?";
+	ll = up != nil ? up->lastilock : nil;
+	print("fault: type %s far %#x pc %#x\n",
+		ftype == FT_EXEC ? "exec" :
+			ftype == FT_WRITE ? "write" : "read",
+		far, u != nil ? u->pc : 0);
+	print("fault: pid %d state %d psstate %s scallnr %ud\n",
+		up != nil ? up->pid : -1, up != nil ? up->state : -1,
+		up != nil && up->psstate != nil ? up->psstate : "?",
+		up != nil ? up->scallnr : 0);
+	print("fault: ureg pc %#x lr %#x sp %#x psr %#x\n",
+		u != nil ? u->pc : 0, u != nil ? u->lr : 0,
+		u != nil ? u->sp : 0, u != nil ? u->psr : 0);
+	print("fault: ureg mode %#x cpsr %#x mode %#x\n",
+		u != nil ? u->psr & 0x1f : 0, cpsr, cpsr & 0x1f);
+	print("fault: r0 %#x r1 %#x r2 %#x r3 %#x\n",
+		u != nil ? u->r0 : 0, u != nil ? u->r1 : 0,
+		u != nil ? u->r2 : 0, u != nil ? u->r3 : 0);
+	print("fault: r4 %#x r5 %#x r6 %#x r7 %#x\n",
+		u != nil ? u->r4 : 0, u != nil ? u->r5 : 0,
+		u != nil ? u->r6 : 0, u != nil ? u->r7 : 0);
+	print("fault: r8 %#x r9 %#x r10 %#x r11 %#x r12 %#x\n",
+		u != nil ? u->r8 : 0, u != nil ? u->r9 : 0,
+		u != nil ? u->r10 : 0, u != nil ? u->r11 : 0,
+		u != nil ? u->r12 : 0);
+	print("fault: entry %s pc %#x\n", why, arm32entrypc);
+	print("fault: ilock %d nlocks %d lastilock %#p\n",
+		machp()->ilockdepth, up != nil ? up->nlocks : -1, ll);
+	if(ll != nil)
+		print("fault: lock isilock %d pl %#x key %#x\n",
+			ll->isilock, ll->pl, ll->key);
+}
+#endif
+
 /*
  * Demand paging: hand the fault to the port's fault(), which finds the
  * segment, allocates a page and calls back into mmuput().
  */
 static void
-dofault(u32 far, u32 pc, int ftype, int user)
+dofault(u32 far, u32 pc, int ftype, int user, Ureg *u)
 {
 	if(fault(far, pc, ftype) < 0){
 		print("arm32: %s %s fault addr %p pc %p\n",
@@ -289,6 +354,9 @@ dofault(u32 far, u32 pc, int ftype, int user)
 			arm32faultdump(pc, far);
 			panic("kernel fault");
 		}
+#ifdef ARM32FAULTDIAG
+		faultreport(u, far, ftype);
+#endif
 		pexit("fault", 1);
 	}
 #if ARM32DIAG
@@ -314,7 +382,7 @@ arm32pagefault(Ureg *u, int exec)
 	diag("user fault: far %p pc %p sp %p r0 %p r1 %p r2 %p r3 %p lr %p psr %x\n",
 		far, u->pc, u->sp, u->r0, u->r1, u->r2, u->r3, u->lr, u->psr);
 #endif
-	dofault(far, u->pc, ftype, 1);
+	dofault(far, u->pc, ftype, 1, u);
 }
 
 /* A fault taken in kernel mode: only the pc and the kind are available. */
@@ -333,7 +401,7 @@ arm32kernfault(u32 pc, int exec)
 	}
 	if(hwfault(far))
 		return;
-	dofault(far, pc, ftype, 0);
+	dofault(far, pc, ftype, 0, nil);
 }
 
 static void

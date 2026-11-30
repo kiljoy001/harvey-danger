@@ -309,6 +309,18 @@ kbdputsc(int c, int external)
  * interrupt-disabling variants here.
  */
 /*
+ * This ilock writes the kernel Lock (dat.h), not the 8-byte libc Lock
+ * (sys/include/libc.h: key,sem).  The kernel libc links its own lock() and
+ * never calls ilock; the offsets below are asserted so a layout change or a
+ * wrongly-typed caller is caught at build time instead of clobbering the
+ * word after the lock.
+ */
+typedef char locklayout[
+	__builtin_offsetof(Lock, isilock) == 4 &&
+	__builtin_offsetof(Lock, pl) == 8 &&
+	sizeof(Lock) >= 28 ? 1 : -1];
+
+/*
  * ilock must actually mask interrupts.  The console output path
  * (putstrn -> kmesgputs/bootlogputs/consuartputs) is also reached from the
  * timer interrupt by the console input echo (kbdputcclock -> consuartpoll
@@ -320,27 +332,41 @@ kbdputsc(int c, int external)
 void
 ilock(Lock *l)
 {
+	Proc *up;
 	Mpl pl;
 
 	if(l == nil)
 		return;
+	up = externup();
 	pl = splhi();
 	while(_tas((int*)&l->key) != 0)
 		;
+	machp()->ilockdepth++;
+	if(up != nil)
+		up->lastilock = l;
 	l->isilock = 1;
 	l->pl = pl;
+	l->_pc = getcallerpc();
+	l->p = up;
+	l->m = machp();
 }
 
 void
 iunlock(Lock *l)
 {
+	Proc *up;
 	Mpl pl;
 
 	if(l == nil)
 		return;
+	up = externup();
 	pl = l->pl;
 	l->isilock = 0;
+	l->m = nil;
 	__atomic_store_n(&l->key, 0, __ATOMIC_RELEASE);
+	machp()->ilockdepth--;
+	if(up != nil)
+		up->lastilock = nil;
 	splx(pl);
 }
 
@@ -388,6 +414,9 @@ forkreturn(void)
 	splhi();
 	mmuswitch(p);
 	arm32fprestore(&p->FPU);
+#ifdef ARM32FAULTDIAG
+	arm32setentry("forkreturn", ((Ureg*)p->dbgreg)->pc);
+#endif
 	arm32enterureg(p->dbgreg);
 }
 

@@ -206,6 +206,12 @@ userprobe(void *arg)
 	 * Run the bootstrap: it execs /boot/init from the root namespace,
 	 * so the whole exec path is exercised on every boot.
 	 */
+#ifdef ARM32TESTTODJUMP
+	/* The goyave fastticks jump is 2^32 AON ticks = 2^17 s; force the
+	 * tod offset and the counter the same way, once, before init. */
+	todtestjump(131072000000000LL);
+	arm32testfastjump((u64)131072 * arm32timerfreq());
+#endif
 	arm32mark(StUserprobe);
 	trace('K');
 	n = arm32bootelf_end - arm32bootelf_start;
@@ -234,6 +240,9 @@ userprobe(void *arg)
 	arm32mmuswitch(up->MMU.mmul1pa);
 	arm32mark(StEnteruser);
 	trace('L');
+#ifdef ARM32FAULTDIAG
+	arm32setentry("first user", entry);
+#endif
 	arm32enteruser(entry, sp);
 	diag("elf: returned from user mode\n");
 }

@@ -104,6 +104,9 @@ arm32syscall(Ureg *u)
 		if(number >= nsyscall || systab[number].f == nil)
 			error(Ebadarg);
 		up->psstate = systab[number].n;
+#ifdef ARM32FAULTDIAG
+		arm32setentry("syscall entry", u->pc);
+#endif
 		spllo();
 		dispatch(number, &ar0, u);
 		poperror();
@@ -119,6 +122,10 @@ arm32syscall(Ureg *u)
 		u->r0 = ar0.p;
 	}
 	up->insyscall = 0;
+#ifdef ARM32FAULTDIAG
+	if(number != EXEC)
+		arm32setentry("syscall return", u->pc);
+#endif
 	if(up->newtlb){
 		arm32mmurelease(up);
 		up->newtlb = 0;

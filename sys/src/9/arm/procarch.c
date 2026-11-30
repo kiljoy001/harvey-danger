@@ -193,6 +193,9 @@ sysexecregs(usize entry, u32 ssize, void *tos)
 	memset(r, 0, sizeof *r);
 	r->sp = sp;
 	r->pc = entry;
+#ifdef ARM32FAULTDIAG
+	arm32setentry("exec", entry);
+#endif
 	r->psr = PsrMusr;
 	r->r0 = p->execargc;
 	r->r1 = sp + sizeof(usize);

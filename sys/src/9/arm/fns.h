@@ -142,6 +142,13 @@ void arm32fprestore(PFPU *);
 void arm32syscall(Ureg *);
 void arm32pagefault(Ureg *, int);
 void arm32kernfault(u32, int);
+#ifdef ARM32FAULTDIAG
+void arm32setentry(char *, u32);
+#endif
+#ifdef ARM32TESTTODJUMP
+void todtestjump(i64);
+void arm32testfastjump(u64);
+#endif
 int hwfault(u32);
 void usbprobe(void);
 #ifdef ARM32TESTPROF

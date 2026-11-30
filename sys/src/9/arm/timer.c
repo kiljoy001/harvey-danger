@@ -104,6 +104,19 @@ arm32fastnow(void)
 	return fasttime;
 }
 
+#ifdef ARM32TESTTODJUMP
+void
+arm32testfastjump(u64 ticks)
+{
+#ifdef BOARD_GOYAVE
+	aonticks += ticks;
+#else
+	fasttime += ticks;
+#endif
+	print("timer: forced fastticks jump %llud\n", ticks);
+}
+#endif
+
 void
 arm32clocktick(void)
 {
