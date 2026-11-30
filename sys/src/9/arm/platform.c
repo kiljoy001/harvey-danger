@@ -335,11 +335,25 @@ islo(void)
 	return 0;
 }
 
+/*
+ * True only when the trap frame is a user-mode one.
+ *
+ * The timer interrupt calls timerintr(nil, 0) (arm32timerirq(), main.c), and
+ * a kernel trap carries SVC mode in psr.  Returning true unconditionally made
+ * profclock() (sys/src/9/port/devproc.c:195-209) write its Tos to
+ * USTKTOP-sizeof(Tos) even when the process had no user stack segment, which
+ * took a translation fault and panicked the boot.  It stayed latent because
+ * that only happens when a profiling tick (addclock0link(profclock, 113),
+ * devproc.c:365) lands while a kernel-only process is Running before
+ * /boot/init has a stack; touchdiag5's open GPIO watch window was the first
+ * place that state lasted long enough.
+ */
 int
 userureg(Ureg *u)
 {
-	USED(u);
-	return 1;
+	if(u == nil)
+		return 0;
+	return (u->psr & 0x1f) == PsrMusr;
 }
 
 static void

@@ -129,6 +129,28 @@ userprobe(void *arg)
 	 * plan as amd64/aarch64.
 	 */
 	devtabinit();
+#ifdef ARM32TESTPROF
+	/*
+	 * The profiling clock's exact call with no trap frame, then real
+	 * ticks: both used to fault at USTKTOP-28 (profclock wrote the Tos
+	 * with no user stack segment) and panic.
+	 */
+	{
+		ulong t0;
+
+		proftest();
+		print("prof: nil-Ureg profiling tick survived\n");
+		t0 = sys->ticks;
+		spllo();	/* splx(0) would also clear the mode bits */
+		while(sys->ticks - t0 < 25)
+			microdelay(1000);
+		{
+			ulong d = (ulong)(sys->ticks - t0);
+
+			print("prof: %lud ticks survived\n", d);
+		}
+	}
+#endif
 #ifdef ARM32TOUCHDIAG
 	touchdiag();
 #endif

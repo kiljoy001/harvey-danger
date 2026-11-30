@@ -288,6 +288,8 @@ def main() -> None:
         CFLAGS.append("-DARM32TESTINPUT=1")
     if os.environ.get("ARM32TOUCHDIAG") == "1":
         CFLAGS.append("-DARM32TOUCHDIAG=1")
+    if os.environ.get("ARM32TESTPROF") == "1":
+        CFLAGS.append("-DARM32TESTPROF=1")
     if os.environ.get("ARM32USBPROBE") == "1":
         CFLAGS.append("-DARM32USBPROBE=1")
     if os.environ.get("ARM32TESTGPIO") == "1":

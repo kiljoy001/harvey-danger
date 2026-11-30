@@ -208,6 +208,19 @@ profclock(Ureg *ur, Timer *ti)
 	}
 }
 
+#ifdef ARM32TESTPROF
+/*
+ * Build-only test hook: the exact call the 113 ms clock link makes
+ * (addclock0link(profclock, 113) below), from the boot process before it
+ * has a user stack segment.
+ */
+void
+proftest(void)
+{
+	profclock(nil, nil);
+}
+#endif
+
 static int
 procgen(Chan *c, char *name, Dirtab *tab, int j, int s, Dir *dp)
 {
