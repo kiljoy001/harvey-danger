@@ -178,40 +178,54 @@ Before the fix, clang reports `fmtquote.c:114:9: runtime error: applying
 non-zero offset 24 to null pointer` and exits 1; after the fix:
 `all fmt quote cases PASS`.
 
-### User aliases and the Cortex-A7 D-cache (2026-11-30)
+### Cache maintenance and the Cortex-A7 (2026-11-30, corrected)
 
-The vendor Linux source (`/home/scott/Repo/harvey/ports/goyave/upstream/linux`)
-shows what a user PTE install must do on this SoC:
+**Correction:** the earlier VIPT-aliasing claim is withdrawn.  The Cortex-A7
+L1 D-cache is **PIPT**.  Vendor `arch/arm/kernel/setup.c:292-320`
+(`cacheid_init`) sets `CACHEID_PIPT` for an ARMv7 CTR with L1Ip=3, and the
+A7 proc entry `arch/arm/mm/proc-v7.S:449-453` (`0x410fc070`) uses the v7
+cache functions.  There is therefore no user/kernel D-cache alias:
+cleaning `KADDR(pa)` to PoC already covers every mapping.  The extra
+`DCIMVAC at va` added in `177c0b060` was redundant (it can only drop clean
+lines); it has been removed from the source.  The candidate image
+`6352a808` at `177c0b060` still contains it and is harmless.
 
-- `arch/arm/include/asm/pgtable.h:235-245`: `set_pte_at` calls
-  `__sync_icache_dcache(pteval)` for a present user PTE.
-- `arch/arm/mm/flush.c:230-254`: `__sync_icache_dcache`; for
-  `cache_is_vipt_aliasing()` it calls `__flush_dcache_page`, and for an
-  executable PTE `__flush_icache_all`.
-- `arch/arm/mm/flush.c:163-186` cleans/invalidates the kernel mapping
-  (`__cpuc_flush_dcache_area(page_address(page))`); `:200-225` iterates the
-  page's user mappings and calls `flush_cache_page`; `:85-99` for VIPT
-  aliasing calls `flush_pfn_alias` and `__flush_icache_all`.
-- `arch/arm/mm/cache-v7.S:75-80` is `mcr c7,c5,0` (I+BTB invalidate);
-  `:119-172` is the set/way D-cache clean+invalidate.
+Vendor Linux on an executable user PTE, and our `mmuput`:
 
-The tablet is `arm,cortex-a7` (`stock.dts:2345`), whose L1 D-cache is VIPT
-aliasing for 4 KiB pages: the kernel `KADDR(pa)` alias and the user `va`
-alias are different cache sets.  Our `mmuput` cleaned only
-`KADDR(page->pa)` and flushed the I-cache, so the user alias could still hold
-stale text/rodata from a previous process — instructions came from the
-I-cache (fresh) while literal-pool/data reads came from the stale user
-D-cache line, and a stale literal/return could produce the wild pc.  QEMU
-does not model caches, so virt can never show this.
+| Step | Vendor Linux (A7) | Our `mmuput` |
+|---|---|---|
+| PTE install | `set_pte_at` -> `__sync_icache_dcache(pteval)` **before** `set_pte_ext` (`arch/arm/include/asm/pgtable.h:235-245`) | writes the L2 PTE first, then the cache ops, then the L1/L2 clean + TLB |
+| D-cache page | `__flush_dcache_page` -> `__cpuc_flush_dcache_area(page_address(page), PAGE_SIZE)` = **clean+invalidate** by MVA (`c7,c14,1`) (`flush.c:163-186`); PIPT, all aliases | `arm32cacheclean(KADDR(page->pa), PGSZ)` = **clean** by MVA (`c7,c10,1`); adequate for PIPT; no user-alias invalidate now |
+| I-cache, exec | `__flush_icache_all` -> `v7_flush_icache_all`: `c7,c5,0` (ICIALLU; vendor comment "I+BTB"), no BPIALL and no dsb/isb inside that function (`cache-v7.S:75-80`) | `arm32cacheflush`: `c7,c5,0` + `dsb`/`isb`; no BPIALL |
+| Range path (not used for PTE) | `v7_coherent_user_range` (`flush_icache_range`): D clean to PoU `c7,c11,1`, I invalidate `c7,c5,1`, **BPIALL `c7,c5,6`**, `dsb`/`isb` (`cache-v7.S:271-304`) | not used; the PTE path uses the all-cache operations |
+| TLB | `set_pte_ext` + TLB maintenance; `isb` | `arm32cacheclean(l2/l1)`, `arm32tlbflush` (dsb/isb) |
 
-Fix (`sys/src/9/arm/mmu.c`, `l.S`): `arm32cacheinval` (DCIMVAC by MVA) on the
-user `va` after the kernel alias is cleaned to PoC, then the I-cache flush
-for executable pages; skip `PTEUNCACHED` device pages.  `newpage` now
-initialises its cachectl byte to 0 instead of an uninitialised local.
+The `set_pte_at` path does not use the range/BPIALL path; no BPIALL is added
+to the exec-PTE path.  Our I-cache op already has `dsb`/`isb` (the vendor
+helper does not).  The vendor flushes before the PTE; ours flushes after the
+PTE but before the TLB fill, so the user cannot fetch until both are done.
 
-The next image prints `init: TEXT sig`/`Text sig2 ... same|CHANGED` through
-the user mapping; if the alias fix is right, the tablet keeps the image's
-signature (`0xac2fc48d` here).
+**Other causes looked at, with evidence:**
+
+- Page recycled before the file read completes: `pio`
+  (`sys/src/9/port/fault.c:322-430`) allocates `newpage(1, nil, ...)` and
+  keeps the only reference (`ref=1`); the segment map slot `*p` is set
+  **after** the `c->dev->read` and `cachepage`.  The page allocator only
+  reuses `ref=0` pages, so the in-flight page cannot be handed out.
+- Page handed out while a previous owner is mapped: `dupseg`
+  (`sys/src/9/port/segment.c:161-245`) `sameseg`s read-only text and
+  `ptecpy`s data pages with a ref++; the old owner keeps its ref until
+  `putseg`/`putpage`.  `arm32mmurelease` (`sys/src/9/arm/mmu.c:304-321`)
+  frees only the L1 and its L2 tables, then `arm32mmuswitch(0)`; the user
+  pages are freed by the segment, not there.
+- ASID/TLB on rfork+exit: `arm32setttbr0` writes TTBR0 with no ASID
+  (`sys/src/9/arm/l.S`), and `arm32mmuswitch` issues `TLBIALL` before every
+  table switch; `forkreturn`/`mmuinstall` call it for the child's fresh L1.
+  There is no ASID to go stale, and no TLB entry survives a switch.
+
+The `TEXT sig` image (`0xac2fc48d` on virt) is read through the user mapping
+after `mmuput`; if the tablet prints the same signature, the text page
+bytes are the image and the remaining fault is not the page fill.
 
 ## Next
 

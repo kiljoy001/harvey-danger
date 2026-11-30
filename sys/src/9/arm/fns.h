@@ -69,7 +69,6 @@ u32 arm32ifar(void);
 extern char *arm32stage;
 void arm32mark(int);
 void arm32cacheclean(void*, u32);
-void arm32cacheinval(void*, u32);
 void arm32trace(char);
 enum {
 	StBoot, StSchedinit, StProcsave, StProcrestore, StIdle,

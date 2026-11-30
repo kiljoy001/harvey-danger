@@ -240,18 +240,17 @@ mmuput(usize va, Page *page, u32 attr)
 
 	l2[(va >> 12) & (L2Entries-1)] = (page->pa & ~(size-1)) | flags;
 	/*
-	 * The page was filled through the kernel alias (KADDR).  On the
-	 * Cortex-A7 the L1 D-cache is VIPT aliasing for 4 KiB pages, so the
-	 * user mapping is a different cache set: clean the kernel alias to
-	 * PoC, then invalidate the user alias at va, then flush the I-cache
-	 * for executable pages.  This is the Linux set_pte_at ->
-	 * __sync_icache_dcache path (arch/arm/include/asm/pgtable.h:235-245,
-	 * arch/arm/mm/flush.c:230-254 and flush_cache_page:85-99).  The
-	 * kernel tables must also reach PoC; always flush the TLB.
+	 * The page was filled through the kernel alias (KADDR).  The
+	 * Cortex-A7 D-cache is PIPT (Linux cacheid_init sets CACHEID_PIPT
+	 * for CTR L1Ip=3, arch/arm/kernel/setup.c:292-320), so one clean to
+	 * PoC covers every alias; for an executable PTE the vendor
+	 * __sync_icache_dcache does __flush_icache_all as well
+	 * (arch/arm/mm/flush.c:230-254).  The kernel tables must also reach
+	 * PoC; always flush the TLB.
 	 */
 	if(!(attr & PTEUNCACHED)){
+		/* A7 D-cache is PIPT: the KADDR(pa) clean covers every alias. */
 		arm32cacheclean(KADDR(page->pa), PGSZ);
-		arm32cacheinval((void*)va, PGSZ);
 	}
 	if(!(attr & PTENOEXEC) && !(attr & PTEUNCACHED))
 		arm32cacheflush();

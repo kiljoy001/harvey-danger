@@ -427,27 +427,6 @@ arm32cacheclean:
 	dsb
 	bx	lr
 
-/*
- * void arm32cacheinval(void *va, u32 bytes)
- *
- * Invalidate the D-cache lines covering [va, va+bytes) by MVA
- * (DCIMVAC).  On the Cortex-A7 the L1 D-cache is VIPT aliasing for 4 KiB
- * pages: the user mapping's line is a different set from the kernel
- * KADDR alias.  After the kernel alias is cleaned to PoC, invalidating
- * the user alias discards the stale line so the user reads the new page.
- * QEMU does not model caches; virt cannot show this.
- */
-	.global arm32cacheinval
-arm32cacheinval:
-	bic	r0, r0, #31
-	add	r1, r1, r0
-1:	mcr	p15, 0, r0, c7, c6, 1	/* DCIMVAC: invalidate line by MVA */
-	add	r0, r0, #32
-	cmp	r0, r1
-	blo	1b
-	dsb
-	bx	lr
-
 	.global arm32sp
 arm32sp:
 	mov	r0, sp
