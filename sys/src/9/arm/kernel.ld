@@ -15,6 +15,13 @@ SECTIONS
 	.text : {
 		*(.text.head)
 		*(.text.vectors)
+		/*
+		 * l.S keeps the exception vectors and the user-mode entry
+		 * path (arm32enteruser, arm32fpsave/fprestore) in .vectors.
+		 * Place it explicitly so it cannot drift into an orphan
+		 * section outside the loaded text segment.
+		 */
+		KEEP(*(.vectors))
 		*(.text*)
 	}
 
