@@ -1122,7 +1122,11 @@ quadverts(void *p)
 	b1 = (quadc1 >> 16 & 0xff) / 255.0f;
 	a1 = (quadc1 >> 24 & 0xff) / 255.0f;
 	{
-		float xyz[12] = {
+		/* Six vertices, four floats each.  This was [12]: the
+		 * initializer was truncated and i=3..5 read past it, so
+		 * the second triangle's attributes were stack garbage
+		 * (observed as the transform of (0,0,0,0)). */
+		float xyz[24] = {
 			nx0, ny0, 0, 1, nx1, ny0, 0, 1, nx0, ny1, 0, 1,
 			nx1, ny0, 0, 1, nx1, ny1, 0, 1, nx0, ny1, 0, 1,
 		};
