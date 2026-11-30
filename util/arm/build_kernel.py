@@ -78,7 +78,7 @@ SOURCES = [
     "l.S", "context.S",
     "main.c", "start.c", "mmu.c", "arch.c", "div.c", "lock.c", "console.c",
     "mach.c", "platform.c", "qmalloc.c", "phys.c", "config.c", "procarch.c",
-    "timer.c", "syscall.c", "elf32.c",
+    "timer.c", "syscall.c", "elf32.c", "touch.c",
 ]
 LIBC = ROOT / "sys/src/libc"
 
