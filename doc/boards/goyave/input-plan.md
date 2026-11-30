@@ -406,6 +406,49 @@ then a huge `todfix`, then hung before the first selftest line (the forced
 deadline is not a faithful repro).  So the jump alone does not reproduce
 the fault on virt.
 
+### GPIO82 interrupt path and the touchdiag8 selftest line (2026-11-30)
+
+**IRQ path.**  The touch node's `gpios = <0x34 0x52 0>` points at phandle
+0x34, `gpio@f5220000` (`sprd,d-gpio-gpio`, gpiobase 0, 256 pins,
+`stockk/dt/stock.dts:1681-1691`); that node's parent is
+`interrupts = <0 0x23 0>`, SPI 35 = GIC 32+35 = **67**
+(`stock.dts:1690`; `input-plan.md:66-70`).  Pin 82 is in that controller,
+not the d-eic one (`gpio@f5200000`, SPI 37/GIC 69).  The vendor's d-gpio
+IRQ code is `gpio-eic.c:352` (IC ack), `:360`/`:368` (IE mask/unmask),
+`:411-414` (level-low: IS=1, IBE=0, IEV=0), with the register offsets at
+`:40-49` (IS 0x0c, IBE 0x10, IEV 0x14, IE 0x18, RIS 0x1c, MIS 0x20,
+IC 0x24).  The GIC banked enable is the same one `arm32gicinit()` uses
+(`timer.c`).
+
+`ARM32TESTTOUCHIRQ=1` now programs GPIO82 level-low, clears IC, sets IE,
+sets SPI 35 priority/target, clears pending, enables it, and forces one
+SPI pending as a self-test before the watch.  `touchirq()` runs from
+`arm32irqhandler` for GIC 67, increments `touchirqs`, acks the GPIO and
+masks IE; the watch re-arms after the vendor packet read.  The heartbeat
+prints `int <level> irq <count>`, so `int 0` is the asserted level, not a
+missing IRQ.  Proven on QEMU virt by forcing SPI 67 with no GPIO device:
+`touch: irq selftest 1`, i.e. the GIC enable/priority/target/ISPENDR and
+the handler branch work.  The goyave image `harvey-goyave-irqdiag.img`
+will show `irq selftest 1` before the watch and a rising `irq` count on
+touch if the d_gpio parent is SPI 35 as the DT says.
+
+**The touchdiag8 selftest line.**  The photo line
+`ok30605286000...harvey324096FAIL14141414...` is the init selftest with
+every **literal** segment of `print` missing: the nsec line's `init: nsec`
+and punctuation, the seek line's prefix, and the rfork line's prefix are
+gone, while the converted values remain.  `FAIL14141414` is
+`init: rfork+pipe+vfp FAIL (1414, parent=1414)`: the child's
+`fprint("fork-vfp=%d", 1414)` put only `1414` into the pipe, so the
+parent's `strcmp` failed.  There is no 0x41414141 pattern in the source;
+it is the value 1414 repeated, not an unfilled buffer.  The rc echo line
+prints literals fine, so the loss is in init's formatter/pipe path, not
+the console as a whole.  The new init selftest writes
+`SELFTEST-W write-literal` with raw `write`, `SELFTEST-P print-literal`
+through the formatter, and `SELFTEST-R rawpipe: ABCDEFGH` through a raw
+pipe write: the next photo separates formatter-literal loss from a kernel
+copy/pipe loss.  Not fixed until that photo; it is the same family as the
+open exec fault (userland memory/format state), not a test bug.
+
 ### Inferred / design consequences
 
 - Probe prints event format/size and their I2C errors; it chooses 6 for
