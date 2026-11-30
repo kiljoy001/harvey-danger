@@ -2438,7 +2438,26 @@ fswrite(Req *r, void *aux)
 		qunlock(&g->lk);
 		return;
 	}
-	if(strncmp(cmd, "quad", 4) == 0){
+	if(strcmp(cmd, "quadtest") == 0){
+		/*
+		 * Exact, and ahead of the "quad" handler: that one matched a
+		 * prefix, so it swallowed "quadtest" and the self-check never
+		 * ran.  It needs no GPU until it has a scanout buffer, so -f
+		 * can exercise the dispatch.
+		 */
+		print("gpufs: ctl quadtest\n");
+		if(fbonly || g->powered || pmuon(g) == 0){
+			quadtest(g);
+			r->ofcall.count = r->ifcall.count;
+			respond(r, nil);
+		}else
+			respond(r, g->why);
+		qunlock(&g->lk);
+		return;
+	}
+	/* "quad" alone, or "quad <x> <y> <w> <h> <c> [c]": not a prefix, so a
+	 * later command cannot be hidden behind it. */
+	if(strcmp(cmd, "quad") == 0 || strncmp(cmd, "quad ", 5) == 0){
 		char *q;
 
 		quadx = quady = 0;
@@ -2459,17 +2478,6 @@ fswrite(Req *r, void *aux)
 		      quadx, quady, quadw, quadh, quadc0, quadc1);
 		if(g->powered || pmuon(g) == 0){
 			gpudraw(g, 9);
-			r->ofcall.count = r->ifcall.count;
-			respond(r, nil);
-		}else
-			respond(r, g->why);
-		qunlock(&g->lk);
-		return;
-	}
-	if(strcmp(cmd, "quadtest") == 0){
-		print("gpufs: ctl quadtest\n");
-		if(g->powered || pmuon(g) == 0){
-			quadtest(g);
 			r->ofcall.count = r->ifcall.count;
 			respond(r, nil);
 		}else
