@@ -251,6 +251,11 @@ arm32kernelinit(void)
 		conf.npage, conf.upages);
 
 	procinit0();
+	/*
+	 * Install the %q quote verb before any child status is formatted;
+	 * without this every wait record reads back as the literal "%q%".
+	 */
+	fmtinit();
 	printinit();
 	diag("arm32: printinit done\n");
 	timersinit();
