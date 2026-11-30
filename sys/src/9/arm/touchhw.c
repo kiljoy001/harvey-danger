@@ -286,11 +286,49 @@ printhex(u8 *b, int n)
 	print("\n");
 }
 
+static int touchirqs;
+
+/*
+ * Sample GPIO 82 once a second for ten "seconds".
+ *
+ * This runs in the process that will exec /boot/init, before user mode.
+ * It must not yield: with interrupts enabled a timer tick reaches sched(),
+ * and the process can be resumed into user mode/exec before init's stack
+ * segment exists.  The touchdiag4 screen shows exactly that - pid 1, a
+ * translation fault at USTKTOP-28, and a pc inside the userland init's
+ * print(), while this loop was running.
+ *
+ * microdelay() is a busy loop and the AON counter keeps running, so masking
+ * interrupts loses no time: the first tick after splx() applies the whole
+ * delta.  (microdelay() counts loop iterations, so ten samples are about
+ * half a second of busy-wait, not ten real seconds.)
+ */
+void
+touchgpiowatch(int us)
+{
+	u32 spl;
+	int i, level, mis, ris;
+
+	spl = splhi();
+	touchirqs = 0;
+	for(i = 0; i < 10; i++){
+		level = (rd(GpioReg + GpioData) & GpioBit) != 0;
+		mis = (rd(GpioReg + GpioMis) & GpioBit) != 0;
+		ris = (rd(GpioReg + GpioRis) & GpioBit) != 0;
+		if(mis)
+			touchirqs++;
+		print("touch: gpio82 data %d mis %d ris %d irqs %d\n",
+			level, mis, ris, touchirqs);
+		microdelay(us);
+	}
+	splx(spl);
+}
+
 void
 touchdiag(void)
 {
 	u8 b[128], info, size;
-	int i, trigger, format, esize, eread, ferr, serr, acks, level, irqs;
+	int i, trigger, format, esize, eread, ferr, serr, acks;
 
 	print("touch: i2c1 %#x, probe %#x then %#x\n", I2c1, TouchAddr, AltAddr);
 	i2cinit();
@@ -359,16 +397,7 @@ touchdiag(void)
 
 	gpio82init();
 	print("touch: GPIO82 level-low; 10 s level/counter:\n");
-	irqs = 0;
-	for(i = 0; i < 10; i++){
-		level = (rd(GpioReg + GpioData) & GpioBit) != 0;
-		if(rd(GpioReg + GpioMis) & GpioBit)
-			irqs++;
-		print("touch: gpio82 data %d mis %d ris %d irqs %d\n",
-			level, (rd(GpioReg + GpioMis) & GpioBit) != 0,
-			(rd(GpioReg + GpioRis) & GpioBit) != 0, irqs);
-		microdelay(1000000);
-	}
+	touchgpiowatch(1000000);
 	print("touch: gpio config done\n");
 	print("touch: raw events follow\n");
 	for(;;){
@@ -376,14 +405,14 @@ touchdiag(void)
 			microdelay(10000);
 			continue;
 		}
-		irqs++;
+		touchirqs++;
 		if(i2creg(TouchAddr, 2, 0x10, b, 1) < 0){
 			wr(GpioReg + GpioIc, GpioBit);
 			continue;
 		}
 		info = b[0];
 		size = info & 0x7f;
-		print("touch: info %02x size %d irqs %d\n", info, size, irqs);
+		print("touch: info %02x size %d irqs %d\n", info, size, touchirqs);
 		if(size + 1 > (int)sizeof b){
 			print("touch: packet too large %d\n", size);
 			wr(GpioReg + GpioIc, GpioBit);

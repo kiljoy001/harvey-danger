@@ -132,6 +132,10 @@ userprobe(void *arg)
 #ifdef ARM32TOUCHDIAG
 	touchdiag();
 #endif
+#ifdef ARM32TESTGPIO
+	/* Shortened delay: the real one is minutes under TCG. */
+	touchgpiowatch(10000);
+#endif
 #ifdef ARM32TESTGUARD
 	hwguardtest();
 	{
