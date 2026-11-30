@@ -1256,7 +1256,15 @@ gpudraw(Gpu *g, int mode)
 		print("gpufs: draw: mmu update failed\n");
 		return;
 	}
-	if(mode == 6 || mode == 7 || mode == 8){
+	/*
+	 * Modes 6-9 all render into the scanout.  Mode 9 was missing here,
+	 * so it kept the static blob's render target -- pool+0x4000, the
+	 * 64x64 test buffer, stride 256 -- and every quad was drawn and
+	 * cleared there: the scanout never changed and the "draw pixel" line
+	 * read the clear colour.  The nested 7/8/9 block below was already
+	 * setting a 1920x1080 bound, on a 64x64 target.
+	 */
+	if(mode == 6 || mode == 7 || mode == 8 || mode == 9){
 		Fbinfo fi;
 		if(fbinfo(&fi) < 0){
 			print("gpufs: draw: no scanout buffer\n");
@@ -1287,7 +1295,10 @@ gpudraw(Gpu *g, int mode)
 		}
 		print("gpufs: draw target scanout %#llux stride %ud %s\n",
 		      FbVa, fi.stride,
-		      (mode == 7 || mode == 8) ? "full" : "64x64");
+		      (mode == 7 || mode == 8 || mode == 9) ? "full" : "64x64");
+		if(mode == 9)
+			print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
+			      FbVa, fi.pa, fi.stride, quadx, quady, quadw, quadh);
 	}
 	if(mode == 8){
 		u32 *src;
@@ -1342,6 +1353,8 @@ gpudraw(Gpu *g, int mode)
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
 
+	if(mode == 9)
+		return;		/* the scanout is the target: quadtest reads it */
 	drvdmacache(DrvInval, poolpa + 0x4000, 0x4000);
 	rt = (u32 *)(pool + 0x4000);
 	print("gpufs: draw pixel %#ux %#ux (row 1 %#ux, row 63 %#ux)\n",
@@ -1733,6 +1746,8 @@ quadtest(Gpu *g)
 		print("gpufs: quadtest: no scanout buffer\n");
 		return;
 	}
+	print("gpufs: quadtest target %#llux pa %#llux stride %ud\n",
+	      FbVa, fi.pa, fi.stride);
 	print("gpufs: quadtest clear full screen\n");
 	gpuclr(g, 0xff000000, 1920, 1080, 0, 0, 0, 0, 0);
 

@@ -20,6 +20,10 @@ byte is blue, not red.  So a pixel word is decoded as
 which is the opposite byte order from the 0xRRGGBBAA words the draw
 targets use.  Everything here says "xrgb" so the two are not confused.
 
+The X byte is not compared: the scanout carries 0xff there (the words
+print as 0xff000000 for black), while the expected screen uses 0x00, so
+comparison and the diff mask the top byte and report it separately.
+
 Writes `<base>-raw.png` from the log, `<base>-expected.png` for what
 quadtest asked for (a black screen with the four 64x64 quads at
 x = 200 + i*400, y = 200, red/green/blue/white), and `<base>-diff.png`
@@ -152,11 +156,17 @@ def centres(w: int, h: int, pixels) -> None:
         y = QUAD_Y
         if 0 <= x < w and 0 <= y < h:
             v = pixels[y * w + x]
-            print(f"quad {name:5} at {x:4},{y:3}: 0x{v:08x} -> "
+            print(f"quad {name:5} at {x:4},{y:3}: 0x{v:08x} "
+                  f"(x=0x{v >> 24:02x}) -> "
                   f"rgb{''.join('%02x' % b for b in rgb(v))} "
-                  f"{'ok' if v == c else 'expected 0x%08x' % c}")
+                  f"{'ok' if rgb24(v) == c else 'expected 0x%06x' % c}")
         else:
             print(f"quad {name:5} at {x:4},{y:3}: outside the dump")
+
+
+def rgb24(v: int) -> int:
+    """The compared part of a pixel: X is not meaningful."""
+    return v & 0xFFFFFF
 
 
 def diff_image(w: int, h: int, a, b):
@@ -165,7 +175,7 @@ def diff_image(w: int, h: int, a, b):
     out = []
     ndiff = 0
     for i in range(w * h):
-        if a[i] == b[i]:
+        if rgb24(a[i]) == rgb24(b[i]):
             out.append(0x00000000)
         else:
             out.append(0x00FF00FF)   # magenta
