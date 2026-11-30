@@ -148,8 +148,9 @@ from `MIP_R1_INFO_IC_ID` (`melfas_mms400_reg.h:39`).
 - Each 6-byte event starts at buffer offset 1; the vendor loop is
   `for (i = 1; i < sz; i += event_size)` (`melfas_mms400_mod.c:179`):
   - `b0`: press `0x80`, screen `0x40`, id in `0..0xf`
-    (`melfas_mms400_reg.h:98-102`).  Firmware RE also has bit 5 set in
-    both press and release; the parser ignores it.
+    (`melfas_mms400_reg.h:98-102`).  Firmware RE: bit 5 is clear for
+    M4HP press/move/release; bit 4 is the cfgflag and the parser ignores
+    it.
   - `id = (b0 & 0xf) - 1` (`melfas_mms400_mod.c:182`).
   - `x = b2 | ((b1 & 0xf) << 8)` (`melfas_mms400_mod.c:183`).
   - `y = b3 | (((b1 >> 4) & 0xf) << 8)` (`melfas_mms400_mod.c:184`).
@@ -163,12 +164,14 @@ from `MIP_R1_INFO_IC_ID` (`melfas_mms400_reg.h:39`).
 - Alert: byte 1 is type, 1 = ESD, 2 = wake
   (`melfas_mms400.c:528-543`, `melfas_mms400_reg.h:104-105`).
 
-**Ready status** (`R0 = 0x06`, `R1 = 0x00`): 0x05 none, 0xA0 ready,
-0x77 log (`melfas_mms400.c:293-302`, `melfas_mms400_reg.h:107-109`).  For
+**Ready status** (`R0 = 0x06`, `R1 = 0x00`): 0x05 none, 0xA0
+test/image ready, 0x77 log (`melfas_mms400.c:293-302`,
+`melfas_mms400_reg.h:107-109`).  For
 0x77, write `R0 = 0x10`, `R1 = 0x14`, value 0 to skip the log
-(`melfas_mms400.c:312-315`).  Firmware RE: the CHIP writes 0xA0 when a
-packet is queued and spins until the host reads it, so the host must drain
-the packet promptly.
+(`melfas_mms400.c:312-315`).  M4HP firmware observation: normal touch
+events do **not** write 0xA0; 0xA0 is written by the test/image data
+sender.  The normal status is 0x05, and reading `R0 = 0x06`, `R1 = 0x00`
+sets it to 0x05.
 
 **Firmware:** the vendor driver force-updates the firmware at probe:
 `MMS_USE_AUTO_FW_UPDATE 1` and `MMS_EXT_FW_FORCE_UPDATE 1`
@@ -183,10 +186,13 @@ access only; no `R0=0x0a/0x0c` write paths, no flash commands.
 
 ## From the firmware
 
-Firmware facts from Scott's RE.  The image in the tree is
+From Scott's M4HP disassembly (RE notes outside this tree).  The image in
+the tree is
 `ports/goyave/upstream/vendor-touch/firmware/melfas/melfas_mms400.fw.ihex`;
 its first bytes decode to `MBN\x01M4HP`, and the `KANAS_*.mfsb` files
 start `MBN\x01M1HS`.
+
+### Observed in the M4HP image
 
 - The requested blob is `melfas/melfas_mms400.fw`, built from
   `firmware/melfas/melfas_mms400.fw.ihex` (`firmware/Makefile:138-139`,
@@ -201,15 +207,76 @@ start `MBN\x01M1HS`.
   the same string is at file offset 0x9398.
 - The param section (flash 0xac00) carries the tag `GOYA` and the
   600/1024 panel values; the image is goyave-specific.
-- Ready-status byte: the chip writes 0xA0 (READY) when a packet is queued
-  and spins until the host reads it; 0x77 is log status.  Matches
-  `R0 = 0x06`, `R1 = 0x00`.
-- The 6-byte event layout was checked on the M1HS image, not M4HP: byte 1
-  low nibble = x high, high nibble = y high; byte 2 = x low; byte 3 = y
-  low; byte 4 = major; byte 5 = pressure clipped to 255; byte 0 has bit 5
-  set in both press and release, bit 6 = screen, bit 7 = press.  Treat as
-  **likely** for M4HP and verify on the device.
-- Never write the touch firmware.
+- Register dispatch: the boot I2C slave ISR at 0x94 calls the RAM
+  read/write callbacks installed by core (0x611c/0x60bc).  The register
+  address is `R0<<8 | R1`; the callback returns a RAM address for the
+  `R0` descriptor, and the last `R1` start at or below the request wins.
+  Descriptor table (R0 and the R1 starts that matter here):
+
+| R0 | R1 starts / fields |
+|---|---|
+| 0x01 INFO | 0x00 name (16 B), 0x20 versions, 0x30 section bounds, 0x40 build date, 0x50 `"MIP"` (version at 0x58), 0x70 IC id |
+| 0x02 EVENT | 0x00; event format u16 at 0x04, event size at 0x06; 0x10 info byte; 0x11 data |
+| 0x06 CTRL | 0x00 status, 0x01 event-ready, 0x10 mode, 0x11 trigger type |
+| 0x08 PARAM | R1 starts 0, 0x10, 0x20, ... |
+| 0x0A TEST | test buffer registers |
+| 0x0C IMAGE | image buffer registers |
+| 0x10 LOG | log registers (0x00, 0x10, 0x20, 0x30, 0x31, ...) |
+
+- Event format/size: a table at flash 0x8d60 is `{6, 8}`; the index is the
+  event-format u16 (0 -> size 6, 1 -> size 8).  Firmware reports them at
+  `R0=0x02`, `R1=0x04` (format) and `R1=0x06` (size).  The vendor driver
+  hardcodes 6 because this image's format is 0.
+- Event builder: each 6-byte event is appended to the data buffer; the
+  info byte is `total length & 0x7f` (bit 7 is the alert flag).
+  - press/move: `b0 = 0xC0 | (cfgflag << 4) | slot(1..N)`; press 0x80,
+    screen 0x40, **bit 5 CLEAR**.
+  - release: `b0 = 0x40 | (cfgflag << 4) | slot`; press bit clear.
+  - `b1 = (x>>8 & 0xf) | ((y>>8) << 4)`.
+  - `b2 = x & 0xff`, `b3 = y & 0xff`.
+  - `b4 = min(area, 255)`, 0 on release.
+  - `b5 = min(pressure, 255)` when format is 0.
+  - key press: `b0 = 0x80 | key` (key 1..); key release: `b0 = key`
+    (screen bit clear); `b1..b4 = 0`, `b5 = value`.
+  - alert: info bit 7 set and a size; type byte 1 = ESD, 2 = wake.
+- Trigger type: read `R0=0x06`, `R1=0x11`; the default is 1 = INT pin.
+  2 = register-ready mode, where the chip sets the event-ready byte at
+  `R0=0x06`, `R1=0x01` instead of asserting INT.
+- INT deassert: with trigger type 1, INT is asserted until the host reads
+  to the end of the packet (`addr 0x210 + size`).  The driver must read
+  the info byte plus all `size` data bytes in one transfer.
+- Status: normal touch status is 0x05; reading `R0=0x06`, `R1=0x00` sets
+  it to 0x05.  0xA0 is written by the test/image data sender, not by
+  normal touch events.
+
+### Inferred / design consequences
+
+- Probe must require event format 0 and event size 6; otherwise print the
+  values and **refuse to run** rather than hardcoding 6.
+- Read `1 + size` bytes in one transfer from `R0=0x02`, `R1=0x10`
+  (max 1 + 0x7f); do not split the first event from the rest.
+- Default to trigger type 1 (INT pin).  If it reads 2, poll
+  `R0=0x06`, `R1=0x01` for the event-ready byte instead of waiting on the
+  GPIO.
+- The M4HP parser must not expect bit 5 in `b0`; only bits 7 (press),
+  6 (screen) and the low nibble (slot/key) are meaningful.  Bit 4 is the
+  cfgflag and is a don't-care for the fixtures (use 0).
+- A key event has the screen bit clear; a key release is `b0 = key`
+  (no 0x80/0x40 bits).
+- The earlier M1HS-derived note (bit 5 set in press and release) is wrong
+  for M4HP.
+
+### Unverified on hardware
+
+- The exact `cfgflag` value the panel config produces (0 in the fixtures).
+- Slot numbering and whether slot 0 is ever emitted; parser rejects it.
+- Area/pressure scaling and the release values the panel actually sends.
+- Trigger type 2/event-ready behaviour and whether the GPIO INT is
+  level-low as the vendor driver requests.
+- Whether the bootloader leaves `vddsim2` powered; probe first.
+- Panel orientation/calibration in the final on-screen keyboard.
+
+Never write the touch firmware.
 
 ## Plan
 
@@ -245,34 +312,38 @@ struct touchevent {
 };
 ```
 
-Parse one packet:
+The driver reads `1 + size` bytes in one transfer from `R0=0x02`,
+`R1=0x10`; the parser receives that whole buffer.  Parse one packet:
 
 - `info = buf[0]`; `size = info & 0x7f`; `alert = info >> 7`.
 - Alert: type `buf[1]`; return an alert event (1 ESD, 2 wake), no touch.
 - Touch: events at `buf[1]`, `buf[1+6]`, ... while offset < `size`; a
-  packet may contain more than one event; `size > 6` means more data than
-  one event and needs the next read.
+  packet may contain more than one event (`size` 12 = two events).
 - Reject/ignore: `size < 6`, `size` not a multiple of 6, offset+6 beyond
   the supplied buffer, `id < 0` or `id >= max`, key number 0/unknown.
 - `down = (b0 & 0x80) != 0`; `screen = (b0 & 0x40) != 0`; key when
-  screen is clear.
+  screen is clear.  Bit 5 is clear for M4HP; bit 4 is the cfgflag and is
+  ignored.  A key release has `b0 = key` (no press/screen bits).
 
-Table-driven unit test with synthetic packets:
+Table-driven unit test with exact M4HP bytes.  `cfgflag = 0`; slot 1 is
+id 0; slot 2 is id 1; x=0x123, y=0x234, area=10, pressure=20 for the first
+press.
 
-| Case | Packet | Expect |
+| Case | Packet bytes | Expect |
 |---|---|---|
-| one finger down | `down,id1,b1,b2,b3,4,5` | id 0, x/y, down |
-| one finger move | same with new x/y | id 0, down, new x/y |
-| one finger up | press bit clear | id 0, up |
-| two fingers interleaved | two 6-byte events | two ids, independent slots |
-| multi-event packet | `size=12`, two events | two events |
-| touchkey | screen bit clear, key 1..4 | key event, no finger |
-| alert ESD | bit7 set, type 1 | alert, no touch |
-| alert wake | bit7 set, type 2 | alert, no touch |
-| truncated | `size=3` | no events, error/ignore |
-| size > buffer | `size=12`, only 6 bytes | reject, ask for more |
-| id 0 | `id=(b0&0xf)-1 = -1` | reject |
-| high x/y bits | b1 nibbles set | full 10-bit x/y |
+| press slot 1 | `06 C1 21 23 34 0A 14` | id 0, x 0x123, y 0x234, down, major 10, pressure 20 |
+| move slot 1 | `06 C1 21 45 56 0B 15` | id 0, x 0x145, y 0x256, down |
+| release slot 1 | `06 41 21 45 56 00 00` | id 0, up, major 0 |
+| key press 1 | `06 81 00 00 00 00 05` | key 1, down, no id |
+| key release 1 | `06 01 00 00 00 00 05` | key 1, up, no id |
+| two slots press | `0C C1 21 23 34 0A 14 C2 43 45 56 0B 15` | id 0 at 0x123/0x234, id 1 at 0x345/0x456, both down |
+| two slots release | `0C 41 21 23 34 00 00 42 43 45 56 00 00` | id 0 and id 1 up |
+| alert ESD | `86 01 00 00 00 00 00` | alert type 1, no touch |
+| alert wake | `86 02 00 00 00 00 00` | alert type 2, no touch |
+| truncated | `03 C1 21` | no events, error/ignore |
+| size > buffer | `0C C1 21 23 34 0A 14` | reject, missing second event |
+| id 0 | `06 C0 21 23 34 0A 14` | reject (`id = -1`) |
+| high x/y bits | `06 C1 F3 45 56 0A 14` | x 0x345, y 0xF56 |
 
 Run the test on the host (a small C or Python model of the same table) and
 under QEMU as a kernel self-test with `ARM32TESTINPUT=1`; no hardware.
@@ -300,11 +371,20 @@ The first input image is a **read-only diagnostic**, not the keyboard:
 2. Print on the screen: which address ACKed, IC ID (0x70), product name,
    firmware versions (0x20..0x27), resolution X/Y, node counts, ready
    status.
-3. Configure the GPIO 82 INT as level-low, one-shot; on each IRQ read the
-   event packet and print `id x y down` (plus key/alert).
-4. No firmware writes, no flash commands, no `#m`/keyboard yet.
-5. If touch events never arrive, print the ready status, IRQ count and raw
-   packet-info byte so the next step is measurable.
+3. Read `R0=0x02`, `R1=0x04` (event format) and `R1=0x06` (event size).
+   Require format 0 and size 6; otherwise print both and **stop** (do not
+   hardcode 6 or parse an unknown format).
+4. Read `R0=0x06`, `R1=0x11` (trigger type); print it.  Default 1 is the
+   INT pin.  If it is 2, poll `R0=0x06`, `R1=0x01` (event-ready) instead
+   of waiting on the GPIO.
+5. Configure GPIO 82 as a level-low, one-shot input (trigger type 1).  On
+   each event read `1 + size` bytes from `R0=0x02`, `R1=0x10` in one
+   transfer (the read to the end deasserts INT) and print `id x y down`
+   (plus key/alert).
+6. No firmware writes, no flash commands, no `#m`/keyboard yet.
+7. If touch events never arrive, print the status byte, trigger type, IRQ
+   count and raw packet-info byte so the next step is measurable.  Normal
+   status is 0x05; 0xA0 is the test/image sender, not a touch event.
 
 This is the smallest flash that proves the chip, power, bus, INT and event
 format.  It uses the existing `KERNEL` boot-image path and the same
