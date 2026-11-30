@@ -92,6 +92,10 @@ arm32syscall(Ureg *u)
 	up->dbgreg = u;
 	up->pc = u->pc;
 	up->scallnr = number;
+#ifdef ARM32TESTKSTACK
+	if(u->pc == 0 || (u->pc >= 0x80000000 && u->pc < 0x80300000))
+		print("kstack: entry pc %#x sp %#x u %#p\n", u->pc, u->sp, u);
+#endif
 	up->insyscall = 1;
 	up->nsyscall++;
 	up->nqsyscall++;

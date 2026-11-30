@@ -429,9 +429,24 @@ sysrforkchild(Proc *child, Proc *parent)
 	if(parent->dbgreg == nil)
 		panic("arm32 fork: missing parent register frame");
 	top = STACKALIGN((usize)(child->kstack + KSTACK));
+#ifdef ARM32KSTACKOFF
+	top -= (ARM32KSTACKOFF);
+	top = STACKALIGN(top);
+#endif
 	r = (Ureg *)(top - sizeof(Ureg));
 	memmove(r, parent->dbgreg, sizeof(*r));
 	r->r0 = 0;
+#ifdef ARM32TESTKSTACK
+	{
+		Ureg *pu = parent->dbgreg;
+
+		if(r->pc != pu->pc || r->psr != pu->psr || r->sp != pu->sp)
+			panic("kstack: copy pc %#x/%#x psr %#x/%#x sp %#x/%#x",
+				r->pc, pu->pc, r->psr, pu->psr, r->sp, pu->sp);
+		print("kstack: top %#p ureg %#p pc %#x psr %#x sp %#x\n",
+			top, r, r->pc, r->psr, r->sp);
+	}
+#endif
 	child->dbgreg = r;
 	arm32fpsave(&parent->FPU);
 	child->FPU = parent->FPU;

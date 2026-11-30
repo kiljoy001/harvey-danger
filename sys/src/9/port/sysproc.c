@@ -111,6 +111,12 @@ sysrfork(Ar0 *ar0, ...)
 	}
 
 	p = newproc();
+#ifdef ARM32TESTKSTACK
+	/* Poison the child's kstack before the Ureg copy: any frame slot the
+	 * trap return reads without writing it shows 0xa5 instead of a
+	 * plausible pc/psr. */
+	memset(p->kstack, 0xa5, KSTACK);
+#endif
 
 	if(flag & RFCORE){
 		if(!waserror()){

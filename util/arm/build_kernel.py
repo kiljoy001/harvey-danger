@@ -310,6 +310,10 @@ def main() -> None:
         CFLAGS.append("-DARM32TESTSTACK=1")
     if os.environ.get("ARM32TESTPOOL") == "1":
         CFLAGS.append("-DARM32TESTPOOL=1")
+    if os.environ.get("ARM32TESTKSTACK") == "1":
+        CFLAGS.append("-DARM32TESTKSTACK=1")
+    if os.environ.get("ARM32KSTACKOFF"):
+        CFLAGS.append("-DARM32KSTACKOFF=" + os.environ["ARM32KSTACKOFF"])
     if os.environ.get("ARM32FAULTDIAG") == "1":
         CFLAGS.append("-DARM32FAULTDIAG=1")
     if os.environ.get("ARM32TESTTODJUMP") == "1":
