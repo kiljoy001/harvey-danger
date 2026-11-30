@@ -229,6 +229,10 @@ gpio82init(void)
 {
 	u32 a = GpioReg;
 
+	print("touch: gpio clock on\n");
+	wr(AonApbEb0, rd(AonApbEb0) | (1u << 3));
+	microdelay(10);
+	print("touch: gpio clock ok\n");
 	wr(a + GpioDmsk, rd(a + GpioDmsk) & ~GpioBit);
 	wr(a + GpioDir, rd(a + GpioDir) & ~GpioBit);
 	wr(a + GpioInen, rd(a + GpioInen) | GpioBit);
