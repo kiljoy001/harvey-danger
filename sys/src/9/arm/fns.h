@@ -142,6 +142,7 @@ void arm32syscall(Ureg *);
 void arm32pagefault(Ureg *, int);
 void arm32kernfault(u32, int);
 int hwfault(u32);
+void usbprobe(void);
 void dumpmmuwalk(void);
 u32 cr3get(void);
 void stacksnippet(void);

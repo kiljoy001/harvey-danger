@@ -80,6 +80,7 @@ SOURCES = [
     "mach.c", "platform.c", "qmalloc.c", "phys.c", "config.c", "procarch.c",
     "timer.c", "syscall.c", "elf32.c", "touch.c", "touchfs.c",
     "touchhw.c", "touchhw_pure.c", "hwguard.c",
+    "usbprobe.c", "usbprobe_pure.c",
 ]
 LIBC = ROOT / "sys/src/libc"
 
@@ -287,6 +288,8 @@ def main() -> None:
         CFLAGS.append("-DARM32TESTINPUT=1")
     if os.environ.get("ARM32TOUCHDIAG") == "1":
         CFLAGS.append("-DARM32TOUCHDIAG=1")
+    if os.environ.get("ARM32USBPROBE") == "1":
+        CFLAGS.append("-DARM32USBPROBE=1")
     if os.environ.get("ARM32TESTGPIO") == "1":
         CFLAGS.append("-DARM32TESTGPIO=1")
     guard = os.environ.get("ARM32TESTGUARD")
