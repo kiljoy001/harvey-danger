@@ -310,6 +310,10 @@ arm32pagefault(Ureg *u, int exec)
 		far = arm32dfar();
 		ftype = (arm32dfsr() & (1U<<11)) ? FT_WRITE : FT_READ;
 	}
+#if ARM32DIAG
+	diag("user fault: far %p pc %p sp %p r0 %p r1 %p r2 %p r3 %p lr %p psr %x\n",
+		far, u->pc, u->sp, u->r0, u->r1, u->r2, u->r3, u->lr, u->psr);
+#endif
 	dofault(far, u->pc, ftype, 1);
 }
 

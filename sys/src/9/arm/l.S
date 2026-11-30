@@ -232,8 +232,14 @@ arm32fprestore:
 /*
  * Aborts.
  *
- * r1 carries the fault kind (1 = instruction fetch, 0 = data) across the
- * common entry because the frame is built before the C call.
+ * The fault kind (1 = instruction fetch, 0 = data) cannot be carried in
+ * r0-r12: those registers are shared with user mode, so stashing the
+ * kind there before the frame is built would replace the interrupted
+ * user register with the kind.  That is exactly what went wrong when
+ * main() took a stack page fault at its frame store: r1 (the store
+ * address) came back as 0 and the instruction retried against address
+ * 0.  Pick the path in the entry stub instead, and set r1 only after
+ * the user registers have been saved.
  *
  * A fault from user mode builds a full Ureg and returns through RFEIA.
  * A fault from kernel mode is the kernel touching a demand-paged user
@@ -241,34 +247,66 @@ arm32fprestore:
  * kernel code runs.  Those must NOT use the S-bit STM/LDM: the ^ forms
  * address the *user* bank, so restoring them would overwrite the live
  * kernel registers with whatever the user bank last held.  Save just
- * the caller-saved registers (plus r4, which carries the fault kind)
- * and return to the interrupted instruction with the untouched frame.
+ * the caller-saved registers and return to the interrupted instruction
+ * with the untouched frame.
  */
 	.balign 4
 arm32pabort:
 	sub	lr, lr, #4		/* faulting instruction */
-	mov	r1, #1
-	b	arm32abort
+	b	arm32abortp
 
 	.balign 4
 arm32dabort:
 	sub	lr, lr, #8		/* faulting instruction */
-	mov	r1, #0
-	b	arm32abort
+	b	arm32abortd
 
-	.balign 4
-arm32abort:
+arm32abortp:
 	srsdb	sp!, #0x13		/* pc, interrupted psr */
 	cpsid	if, #0x13
-	ldr	r2, [sp, #4]
-	and	r2, r2, #0x1f		/* interrupted mode */
-	cmp	r2, #0x10		/* user? */
-	beq	arm32userabort
+	stmdb	sp!, {r12}		/* scratch, also user state */
+	ldr	r12, [sp, #8]		/* interrupted psr */
+	and	r12, r12, #0x1f		/* interrupted mode */
+	cmp	r12, #0x10		/* user? */
+	beq	1f
+	ldmia	sp!, {r12}
+	b	arm32abortpk
 
+1:	ldmia	sp!, {r12}
+	mov	lr, #1			/* kind; the user lr is banked */
+	b	arm32userabort
+
+arm32abortd:
+	srsdb	sp!, #0x13		/* pc, interrupted psr */
+	cpsid	if, #0x13
+	stmdb	sp!, {r12}		/* scratch, also user state */
+	ldr	r12, [sp, #8]		/* interrupted psr */
+	and	r12, r12, #0x1f		/* interrupted mode */
+	cmp	r12, #0x10		/* user? */
+	beq	1f
+	ldmia	sp!, {r12}
+	b	arm32abortdk
+
+1:	ldmia	sp!, {r12}
+	mov	lr, #0			/* kind; the user lr is banked */
+	b	arm32userabort
+
+arm32abortpk:
 	/* Kernel-mode fault. */
 	sub	sp, sp, #(8*4)
 	stmia	sp, {r0-r4, r12, lr}
 	ldr	r0, [sp, #(8*4)]	/* interrupted pc */
+	mov	r1, #1
+	bl	arm32kernfault
+	ldmia	sp, {r0-r4, r12, lr}
+	add	sp, sp, #(8*4)
+	rfeia	sp!
+
+arm32abortdk:
+	/* Kernel-mode fault. */
+	sub	sp, sp, #(8*4)
+	stmia	sp, {r0-r4, r12, lr}
+	ldr	r0, [sp, #(8*4)]	/* interrupted pc */
+	mov	r1, #0
 	bl	arm32kernfault
 	ldmia	sp, {r0-r4, r12, lr}
 	add	sp, sp, #(8*4)
@@ -283,6 +321,7 @@ arm32userabort:
 	str	r3, [sp, #(15*4)]	/* Ureg.pc */
 	str	r4, [sp, #(16*4)]	/* Ureg.psr */
 	mov	r0, sp
+	mov	r1, lr			/* kind from the entry path */
 	bl	arm32pagefault
 	ldmia	sp, {r0-r14}^
 	add	sp, sp, #(18*4)

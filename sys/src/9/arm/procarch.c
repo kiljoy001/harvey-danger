@@ -188,5 +188,9 @@ sysexecregs(usize entry, u32 ssize, void *tos)
 	r->r0 = p->execargc;
 	r->r1 = sp + sizeof(usize);
 	r->r2 = (usize)tos;
+#if ARM32DIAG
+	diag("exec regs: entry %p ssize %ux sp %p argv %p tos %p argc %d\n",
+		entry, ssize, sp, r->r1, r->r2, p->execargc);
+#endif
 	return (void *)(usize)p->execargc;
 }
