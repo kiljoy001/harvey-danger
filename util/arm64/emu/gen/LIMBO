@@ -1,2 +1,2 @@
-/home/scott/Repo/infernode-amd64/Linux/amd64/bin/limbo
-	"announce",0xb7c4ac0,Sys_announce,72,2,{0x0,0x80,},
+/home/scott/Repo/purgatorio/Linux/386/bin/limbo
+	"announce",0xb7c4ac0,Sys_announce,40,2,{0x0,0x80,},
