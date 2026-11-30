@@ -282,20 +282,26 @@ Never write the touch firmware.
 
 ### 1. Physical bases and controller facts (no device)
 
-Resolve and write down, before any driver code:
+Everything in the `0xf5......` range is an SCI_IOMAP virtual address.  The
+physical values below are the facts that are in this tree; anything not
+listed is **unknown** and must be read from the vendor
+`__hardware-sc8830.h` before a register is touched.
 
-- i2c1 physical `0x70600000` (`ports/goyave/docs/hardware.md:84`) and the
-  VC/clock enable for `clk_i2c1`.
-- PMIC/ADI access for `vddsim2`: the `reg` tuple
-  `0x40038814`/`0x4003882c` (`sc2723-regulators.dtsi:253`) plus the ADI
-  controller base/protocol from the vendor header; the provided DTS gives
-  register addresses, not the bus access.
-- d-gpio (`gpio@f5220000`, phandle 0x34) and EIC (`gpio@f5200000`)
-  physical bases, pin mux and level-interrupt programming.  These are
-  SCI_IOMAP VAs in the FDT; the physical values are not in the provided
-  vendor-touch files.
-- Confirm whether the bootloader leaves `vddsim2` on: the first probe reads
-  before enabling anything.
+| Item | Fact | Status |
+|---|---|---|
+| i2c1 | physical `0x70600000` (`ports/goyave/docs/hardware.md:84`); controller IRQ SPI 12 / GIC 44; `clk_i2c1`, APB 26 MHz | known |
+| i2c1 registers | `I2C_CTL 0x00`, `CMD 0x04`, `CLKD0/1 0x08/0x0c`, `RST 0x10` (`i2c-sprd.c:42-48`); 400 kHz after probe (`melfas_mms400.c:949`, `i2c-sprd.c:396-416`) | known |
+| d-gpio | stock FDT `gpio@f5220000` (VA), 256 lines, phandle 0x34; parent SPI 35 / GIC 67; touch INT GPIO 82 | physical base unknown |
+| EIC | stock FDT `gpio@f5200000` (VA), gpiobase 0x120, 16 lines; parent SPI 37 / GIC 69 | physical base unknown; not the touch line in the source DTS |
+| ADI/PMIC | `adi_bus` at VA `0xf53f8000`, `adic` at VA `0xf53f0000` (stock FDT); `vddsim2` power-down reg `0x40038814` bit 3 (0x8) and voltage-trim reg `0x4003882c` bits 15:8 (0xff00) (`sc2723-regulators.dtsi:253`) | ADI physical base / access **unknown** |
+| boots power | whether the bootloader leaves `vddsim2` on | **unknown** |
+
+`vddsim2` DTS default is 1.8 V; the vendor driver raises it to 3.3 V.  Do not
+write the ADI/PMIC until the access path is known; the first probe reads
+0x48/0x20 before any power write.  The goyave kernel currently maps
+`0x40000000..0x40500000` as device, so the `0x400388xx` addresses are in a
+mapped window, but that does not establish the ADI protocol or the voltage
+selector encoding.
 
 ### 2. Pure parser, test-first (no kernel dependency)
 
