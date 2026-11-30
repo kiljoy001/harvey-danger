@@ -182,6 +182,10 @@ arm32irqhandler(void)
 				diag("arm32: irq %d\n", ticks);
 		}
 	}
+#ifdef ARM32TESTTOUCHIRQ
+	if(id == touchirqid())
+		touchirq();
+#endif
 	gicc(GiccEoir) = id;
 
 	/*

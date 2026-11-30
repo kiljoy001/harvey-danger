@@ -193,6 +193,14 @@ userprobe(void *arg)
 #ifdef ARM32TESTTOUCHPOLL
 	touchpoll(0, 6);
 #endif
+#ifdef ARM32TESTTOUCHIRQ
+#ifndef ARM32TOUCHDIAG
+	/* Virt has no touch chip: force the same SPI 35 and show the GIC
+	 * dispatch reaching touchirq().  The GPIO accesses are caught by
+	 * the abort guard. */
+	touchirqtest();
+#endif
+#endif
 #ifdef ARM32TESTGUARD
 	hwguardtest();
 	{

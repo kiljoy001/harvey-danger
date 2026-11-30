@@ -149,6 +149,11 @@ void arm32setentry(char *, u32);
 void todtestjump(i64);
 void arm32testfastjump(u64);
 #endif
+#ifdef ARM32TESTTOUCHIRQ
+int touchirqid(void);
+void touchirq(void);
+void touchirqtest(void);
+#endif
 int hwfault(u32);
 void usbprobe(void);
 #ifdef ARM32TESTPROF

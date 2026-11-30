@@ -114,6 +114,9 @@ enum {
 	Vddsim2V	= 0x4003882c,	/* DTS :253; header V_CTRL5 bits15:8 */
 	TouchAddr	= 0x48,
 	AltAddr		= 0x20,
+	/* d_gpio gpio@f5220000: interrupts = <0 0x23 0> (stock.dts:1690),
+	 * i.e. SPI 35 = GIC 32+35 = 67; input-plan.md:66-70. */
+	Touchirq	= 32 + 0x23,
 	/* melfas/melfas_mms400.fw built into the stock kernel: boot, core,
 	 * custom, param (touch-firmware-findings.txt:1).  Read-only compare. */
 	FwBoot		= 0x122,
@@ -321,6 +324,96 @@ gpio82input(void)
 		(rd(GpioReg + GpioData) & GpioBit) != 0);
 }
 
+#ifdef ARM32TESTTOUCHIRQ
+/*
+ * GPIO82 interrupt path, per the vendor and the DT:
+ *   - pin 82 is on d_gpio (phandle 0x34, gpiobase 0, 256 pins;
+ *     stock.dts:1681-1691), parent interrupts = <0 0x23 0> = SPI 35 =
+ *     GIC 67; the touch node uses that phandle (stock.dts:1894-1902).
+ *   - level-low: IS=1, IBE=0, IEV=0 (vendor-sc/gpio-eic.c:411-414).
+ *   - IE unmasks (gpio-eic.c:360,368); IC acknowledges (:352);
+ *     MIS/RIS are the masked/raw status (:46-48).
+ * The GIC banked enable register takes the SPI (timer.c:arm32gicinit).
+ */
+volatile int touchirqs;
+
+#define GICD32(r)	(*(volatile u32*)((u32)GICD + (r)))
+
+enum {
+	GicdIsenabler	= 0x100,
+	GicdIcpendr	= 0x280,
+	GicdIspendr	= 0x200,
+	GicdIpriority	= 0x400,
+	GicdItargets	= 0x800,
+};
+
+int
+touchirqid(void)
+{
+	return Touchirq;
+}
+
+void
+touchirq(void)
+{
+	touchirqs++;
+	wr(GpioReg + GpioIc, GpioBit);
+	/* Level-low would re-fire until the packet is read; mask here and
+	 * let the watch re-arm after the vendor read. */
+	wr(GpioReg + GpioIe, rd(GpioReg + GpioIe) & ~GpioBit);
+}
+
+static void
+touchirqrearm(void)
+{
+	wr(GpioReg + GpioIc, GpioBit);
+	wr(GpioReg + GpioIe, rd(GpioReg + GpioIe) | GpioBit);
+}
+
+static void
+touchirqsetup(void)
+{
+	u32 v;
+
+	/* Level-low, not both edges. */
+	v = rd(GpioReg + GpioIs);
+	wr(GpioReg + GpioIs, v | GpioBit);
+	v = rd(GpioReg + GpioIbe);
+	wr(GpioReg + GpioIbe, v & ~GpioBit);
+	v = rd(GpioReg + GpioIev);
+	wr(GpioReg + GpioIev, v & ~GpioBit);
+	wr(GpioReg + GpioIc, GpioBit);
+	v = rd(GpioReg + GpioIe);
+	wr(GpioReg + GpioIe, v | GpioBit);
+
+	/* SPI 35 = GIC 67: priority, CPU0 target, clear pending, enable. */
+	GICD32(GicdIpriority + (Touchirq & ~3)) = 0xa0a0a0a0;
+	GICD32(GicdItargets + (Touchirq & ~3)) = 0x01010101;
+	GICD32(GicdIcpendr + (Touchirq / 32) * 4) = 1u << (Touchirq % 32);
+	GICD32(GicdIsenabler + (Touchirq / 32) * 4) |= 1u << (Touchirq % 32);
+
+	print("touch: irq is %#x ibe %#x iev %#x ie %#x\n",
+		rd(GpioReg + GpioIs), rd(GpioReg + GpioIbe),
+		rd(GpioReg + GpioIev), rd(GpioReg + GpioIe));
+	print("touch: irq mis %#x ris %#x gic %d\n",
+		rd(GpioReg + GpioMis), rd(GpioReg + GpioRis), Touchirq);
+
+	/* Prove the GIC line even before a touch: force one SPI pending. */
+	touchirqs = 0;
+	GICD32(GicdIspendr + (Touchirq / 32) * 4) = 1u << (Touchirq % 32);
+	microdelay(1000);
+	print("touch: irq selftest %d\n", touchirqs);
+	touchirqrearm();
+	touchirqs = 0;
+}
+
+void
+touchirqtest(void)
+{
+	touchirqsetup();
+}
+#endif
+
 static void
 tspvendor(void)
 {
@@ -423,9 +516,16 @@ touchpoll(int haveTouch, int esize)
 		if((int)((now - start) / hz) != beat){
 			beat = (int)((now - start) / hz);
 			if(haveTouch)
+#ifdef ARM32TESTTOUCHIRQ
+				print("touch: beat %d pkts %d int %d irq %d\n",
+					beat, pkts,
+					(rd(GpioReg + GpioData) & GpioBit) != 0,
+					touchirqs);
+#else
 				print("touch: beat %d pkts %d int %d\n", beat,
 					pkts,
 					(rd(GpioReg + GpioData) & GpioBit) != 0);
+#endif
 			else
 				print("touch: beat %d pkts %d\n", beat, pkts);
 		}
@@ -449,6 +549,9 @@ touchpoll(int haveTouch, int esize)
 						handlepkt(pkt, size, esize, &pkts);
 				}
 			}
+#ifdef ARM32TESTTOUCHIRQ
+			touchirqrearm();
+#endif
 		}else if(polls % 20 == 0){
 			/* Test hook: one synthetic 6-byte press a second. */
 			handlepkt(fake, 6, esize, &pkts);
@@ -566,6 +669,11 @@ touchdiag(void)
 		format, ferr, eread, serr, esize);
 	print("touch: event config done\n");
 	tspvendor();
+#ifdef ARM32TESTTOUCHIRQ
+	print("touch: irq block\n");
+	touchirqsetup();
+	print("touch: irq block done\n");
+#endif
 	touchpoll(1, esize);
 	print("touch: diagnostic done\n");
 }
