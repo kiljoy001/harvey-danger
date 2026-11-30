@@ -1165,6 +1165,9 @@ fbddump(u32 *d, u32 *vs)
 	      vs[0], vs[3], vs[0x0C], vs[0x0D], vs[0x0E], vs[0x0F]);
 	print("gpufs: fbd fragdraw 4=%#ux 20=%#ux 22=%#ux\n",
 	      d[0x380/4 + 4], d[0x380/4 + 20], d[0x380/4 + 22]);
+	print("gpufs: fbd shaders vs %#x+%ud sec %#ux frag %#ux+%ud\n",
+	      0xA003000, (u32)sizeof shader_fillvert_bin, vs[0x0E],
+	      d[0x240/4], (u32)sizeof shader_fillfrag_bin);
 }
 
 /*
@@ -1302,22 +1305,29 @@ gpudraw(Gpu *g, int mode)
 	memmove(pool + 0x9580, shader_job_frag, sizeof shader_job_frag);
 
 	if(mode == 9){
-		memmove(pool + 0x3100, shader_fillfrag_bin,
+		/*
+		 * +0x3200, not +0x3100: the quad's vertex binary is 304
+		 * bytes at +0x3000 and its IDVS secondary ends at +0x3130,
+		 * so the old +0x3100 copy overwrote the secondary's tail
+		 * and the fragment job's varying pass raised
+		 * INSTR_INVALID_ENC when it reached it.
+		 */
+		memmove(pool + 0x3200, shader_fillfrag_bin,
 		        sizeof shader_fillfrag_bin);
 		memmove(pool + 0x9240, shader_fillfrag_rsd,
 		        sizeof shader_fillfrag_rsd);
 	} else if(mode == 8){
-		memmove(pool + 0x3100, shader_blitfrag_bin,
+		memmove(pool + 0x3200, shader_blitfrag_bin,
 		        sizeof shader_blitfrag_bin);
 		memmove(pool + 0x9240, shader_blitfrag_rsd,
 		        sizeof shader_blitfrag_rsd);
 	} else {
-		memmove(pool + 0x3100, shader_frag_bin,
+		memmove(pool + 0x3200, shader_frag_bin,
 		        sizeof shader_frag_bin);
 		memmove(pool + 0x9240, shader_frag_rsd,
 		        sizeof shader_frag_rsd);
 	}
-	*(u32 *)(pool + 0x9240) = 0xa003100;
+	*(u32 *)(pool + 0x9240) = 0xa003200;
 
 	if(mode == 9){
 		memmove(pool + 0x3000, shader_fillvert_bin,

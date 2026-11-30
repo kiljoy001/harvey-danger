@@ -12,6 +12,7 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 13=0x5 18=0xa0094c0
     gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 13=0x6000 14=0xa003090 15=0x0
     gpufs: fbd fragdraw 4=0xa019000 20=0xa0092a0 22=0xa002080
+    gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 frag 0xa003200+160
 
 The full-frame bound is what repainted the scanout with the render target's
 clear colour and timed out on the board: the fragment job clears and writes
@@ -53,6 +54,11 @@ def words(line, name):
     return {int(k): int(v, 16) for k, v in WORDS.findall(line)}
 
 
+SHADERS = re.compile(
+    r"fbd shaders vs (0x[0-9a-f]+)\+(\d+) sec (0x[0-9a-f]+) "
+    r"frag (0x[0-9a-f]+)\+(\d+)")
+
+
 def parse(log):
     quads = []
     for line in log.splitlines():
@@ -71,9 +77,17 @@ def parse(log):
         if m:
             quads[-1]["bound"] = tuple(int(g) for g in m.groups())
             continue
+        m = SHADERS.search(line)
+        if m:
+            quads[-1]["sh"] = {
+                "vs": int(m.group(1), 16), "vsize": int(m.group(2)),
+                "sec": int(m.group(3), 16), "frag": int(m.group(4), 16),
+                "fsize": int(m.group(5))}
+            continue
         for name, key in (("params", "params"), ("rt", "rt"),
                           ("fragjob", "job"), ("ivj", "ivj"),
-                          ("vsrsd", "vs"), ("fragdraw", "fd")):
+                          ("vsrsd", "vs"), ("fragdraw", "fd"),
+                          ("shaders", "sh")):
             w = words(line, name)
             if w is not None:
                 quads[-1][key] = w
@@ -207,6 +221,32 @@ def check(q, i):
     notes.append(f"quad {i}: frag varbufs 0x{fd.get(20, 0):x} "
                  f"varyings 0x{fd.get(22, 0):x}")
 
+    # The fragment binary used to be copied to 0xa003100, inside the
+    # 304-byte vertex binary at 0xa003000, overwriting the tail of the
+    # IDVS secondary at 0xa003090.  The shader ranges must not overlap.
+    sh = q.get("sh", {})
+    if not sh:
+        bad("missing fbd shaders line")
+        return fails, notes
+    vs, vsize = sh.get("vs", 0), sh.get("vsize", 0)
+    sec, frag, fsize = sh.get("sec", 0), sh.get("frag", 0), sh.get("fsize", 0)
+    if vs != 0xA003000 or vsize == 0:
+        bad(f"vertex binary {vs:#x}+{vsize} is not 0xa003000")
+    if sec != 0xA003090:
+        bad(f"secondary shader {sec:#x} is not 0xa003090")
+    if frag != 0xA003200:
+        bad(f"fragment binary {frag:#x} is not 0xa003200")
+    if sec + (vsize - (sec - vs)) > frag:
+        bad(f"secondary {sec:#x}+{vsize - (sec - vs)} overlaps the "
+            f"fragment binary at {frag:#x}")
+    if frag < vs + vsize:
+        bad(f"fragment binary {frag:#x} overlaps the vertex binary "
+            f"{vs:#x}+{vsize}")
+    if frag + fsize > 0xA01A000:
+        bad(f"fragment binary {frag:#x}+{fsize} leaves the mapped pool")
+    notes.append(f"quad {i}: shaders vs {vs:#x}+{vsize} sec {sec:#x} "
+                 f"frag {frag:#x}+{fsize}")
+
     notes.append(f"quad {i}: va {va:#x} pa {q['pa']:#x} stride {stride} "
                  f"rect {x},{y} {w}x{h} bound {tw}x{th} tiles")
     return fails, notes
@@ -261,6 +301,8 @@ def good_log():
             "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
             "13=0x6000 14=0xa003090 15=0x0",
             "gpufs: fbd fragdraw 4=0xa019000 20=0xa0092a0 22=0xa002080",
+            "gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
+            "frag 0xa003200+160",
             f"gpufs: quadtest {name} ok at {x + 32},200",
         ]
     return "\n".join(lines) + "\n"
@@ -286,6 +328,9 @@ def full_frame(log):
                     "13=0x6000 14=0xdeadb090 15=0x0")
         elif "fbd fragdraw" in line:
             line = "gpufs: fbd fragdraw 4=0xa019000 20=0x0 22=0x0"
+        elif "fbd shaders" in line:
+            line = ("gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
+                    "frag 0xa003100+160")
         lines.append(line)
     return "\n".join(lines) + "\n"
 
