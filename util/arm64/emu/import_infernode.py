@@ -31,6 +31,52 @@ print proc qio random uqid
 """.split()
 
 
+# The two places the import diverges from infernode, applied after copying so
+# a re-import reproduces them.  Both are because EMU here is a hosted Harvey
+# user process, not infernode's native arm64 kernel, and has no mmap.
+PATCHES = [
+    (
+        "include/interp.h",
+        """#if defined(__aarch64__) && !__STDC_HOSTED__\t/* the native kernel: -ffreestanding */""",
+        """/*
+ * Harvey: EMU is a hosted user process even though it is built
+ * -ffreestanding, so R is the global vm0's registers.  The native arm64
+ * kernel's per-core model is only for os/arm64, which this is not.
+ */
+#ifdef HARVEY_EMU_NATIVE_VMREG
+#error "the native arm64 VM register model is not used on Harvey"
+#endif
+#if 0\t/* the native kernel's x28 model, not for EMU on Harvey */""",
+    ),
+    (
+        "emu/port/alloc.c",
+        """#elif defined(__APPLE__)
+\t/* macOS ARM64 hardened runtime doesn't allow PROT_EXEC without entitlements */
+\tt = (Bhdr *) mmap(0, alloc, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANON, -1, 0);
+\tif(t == (void*)-1) {""",
+        """#elif defined(__APPLE__)
+\t/* macOS ARM64 hardened runtime doesn't allow PROT_EXEC without entitlements */
+\tt = (Bhdr *) mmap(0, alloc, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANON, -1, 0);
+\tif(t == (void*)-1) {
+#elif defined(HARVEY)
+\t/* A Harvey user process has no mmap; libc's sbrk grows the heap. */
+\tt = (Bhdr *)sbrk((u32)alloc);
+\tif(t == (void*)-1) {""",
+    ),
+]
+
+
+def patch() -> None:
+    for name, old, new in PATCHES:
+        p = DST / name
+        s = p.read_text()
+        if new in s:
+            continue
+        if old not in s:
+            sys.exit(f"import_infernode: {name}: patch site not found")
+        p.write_text(s.replace(old, new, 1))
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         return 1
@@ -59,6 +105,7 @@ def main() -> int:
     for p in ep.iterdir():
         if p.suffix == ".h" or (p.suffix == ".c" and p.stem in EMUPORT):
             shutil.copy2(p, DST / "emu/port" / p.name)
+    patch()
     n = sum(1 for _ in DST.rglob("*") if _.is_file())
     print(f"import_infernode: {n} files in {DST}")
     return 0
