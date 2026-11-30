@@ -255,6 +255,7 @@ arm32kernelinit(void)
 
 	arm32physinit(PHYSDRAM + Ramsize);
 	conf.npage = Ramsize / PGSZ;
+	conf.ialloc = 64 * MiB;
 	conf.upages = arm32physfreepages();
 	conf.nproc = 64;
 	conf.nimage = 32;

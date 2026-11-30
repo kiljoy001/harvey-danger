@@ -17,6 +17,7 @@
 
 extern Dev consdevtab, dupdevtab, envdevtab, pipedevtab, procdevtab;
 extern Dev mntdevtab, srvdevtab, rootdevtab, segmentdevtab, ramdevtab;
+extern Dev touchdevtab, touchmousedevtab;
 
 Dev *devtab[] = {
 	&rootdevtab,
@@ -29,6 +30,8 @@ Dev *devtab[] = {
 	&srvdevtab,
 	&segmentdevtab,
 	&ramdevtab,
+	&touchdevtab,
+	&touchmousedevtab,
 	nil,
 };
 
