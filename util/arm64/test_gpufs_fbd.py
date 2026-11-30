@@ -11,6 +11,7 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd fragjob 0=0xa000a 1=0xe000e 2=0xa009001 3=0x0
     gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 13=0x5 18=0xa0094c0
     gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 13=0x6000 14=0xa003090 15=0x0
+    gpufs: fbd fragdraw 4=0xa019000 20=0xa0092a0 22=0xa002080
 
 The full-frame bound is what repainted the scanout with the render target's
 clear colour and timed out on the board: the fragment job clears and writes
@@ -72,7 +73,7 @@ def parse(log):
             continue
         for name, key in (("params", "params"), ("rt", "rt"),
                           ("fragjob", "job"), ("ivj", "ivj"),
-                          ("vsrsd", "vs")):
+                          ("vsrsd", "vs"), ("fragdraw", "fd")):
             w = words(line, name)
             if w is not None:
                 quads[-1][key] = w
@@ -190,6 +191,22 @@ def check(q, i):
         bad(f"secondary shader high word {vs.get(0x0F, 0):#x} is not 0")
     notes.append(f"quad {i}: vs 0x{vs.get(0, 0):x} secondary 0x{sec:x}")
 
+    # The fragment draw carries the tables for the varying it reads.  Both
+    # were zero, so the fragment preloaded its varying from descriptor
+    # address 0: AS0 0x1002c2 = translation fault 2, read, shader core.
+    fd = q.get("fd", {})
+    if not fd:
+        bad("missing fbd fragdraw line")
+        return fails, notes
+    if fd.get(4) != 0xA019000:
+        bad(f"frag position {fd.get(4, 0):#x} is not 0xa019000")
+    if fd.get(20) != 0xA0092A0:
+        bad(f"frag varying buffers {fd.get(20, 0):#x} is not 0xa0092a0")
+    if fd.get(22) != 0xA002080:
+        bad(f"frag varyings {fd.get(22, 0):#x} is not 0xa002080")
+    notes.append(f"quad {i}: frag varbufs 0x{fd.get(20, 0):x} "
+                 f"varyings 0x{fd.get(22, 0):x}")
+
     notes.append(f"quad {i}: va {va:#x} pa {q['pa']:#x} stride {stride} "
                  f"rect {x},{y} {w}x{h} bound {tw}x{th} tiles")
     return fails, notes
@@ -243,6 +260,7 @@ def good_log():
             "13=0x5 18=0xa0094c0",
             "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
             "13=0x6000 14=0xa003090 15=0x0",
+            "gpufs: fbd fragdraw 4=0xa019000 20=0xa0092a0 22=0xa002080",
             f"gpufs: quadtest {name} ok at {x + 32},200",
         ]
     return "\n".join(lines) + "\n"
@@ -266,6 +284,8 @@ def full_frame(log):
         elif "fbd vsrsd" in line:
             line = ("gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
                     "13=0x6000 14=0xdeadb090 15=0x0")
+        elif "fbd fragdraw" in line:
+            line = "gpufs: fbd fragdraw 4=0xa019000 20=0x0 22=0x0"
         lines.append(line)
     return "\n".join(lines) + "\n"
 

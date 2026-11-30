@@ -21,6 +21,7 @@ FILL = {
     "shader_qabuf": "layout_abuf.bin",   # 2 attributes, stride 32, 192 bytes
     "shader_qattr": "layout_attr.bin",   # position at 0, colour at 16
     "shader_qvbuf": "layout_vbuf.bin",   # 6 vertices of varyings
+    "shader_qvary": "layout_qvary.bin",  # fragment's generic varying (buffer 0)
     "shader_qjob_ivj": "job_ivj.bin",    # index_count 6
 }
 

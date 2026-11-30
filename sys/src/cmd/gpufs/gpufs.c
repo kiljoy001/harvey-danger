@@ -1163,6 +1163,8 @@ fbddump(u32 *d, u32 *vs)
 	      ivj[4], ivj[8], ivj[9], ivj[10], ivj[0x0D], ivj[0x12]);
 	print("gpufs: fbd vsrsd 0=%#ux 3=%#ux 12=%#ux 13=%#ux 14=%#ux 15=%#ux\n",
 	      vs[0], vs[3], vs[0x0C], vs[0x0D], vs[0x0E], vs[0x0F]);
+	print("gpufs: fbd fragdraw 4=%#ux 20=%#ux 22=%#ux\n",
+	      d[0x380/4 + 4], d[0x380/4 + 20], d[0x380/4 + 22]);
 }
 
 /*
@@ -1194,7 +1196,7 @@ tilerdump(Gpu *g)
 	base = (u64)th[2] | ((u64)th[3] << 32);
 	bottom = (u64)th[4] | ((u64)th[5] << 32);
 	top = (u64)th[6] | ((u64)th[7] << 32);
-	print("gpufs: tiler ctx pl=%#llux mask=%#ux fb=%ux%ux heap=%#llux\n",
+	print("gpufs: tiler ctx pl=%#llux mask=%#ux fb=%dx%d heap=%#llux\n",
 	      plva, mask, w, hgt, (u64)tc[6] | ((u64)tc[7] << 32));
 	print("gpufs: tiler heap base=%#llux bottom=%#llux top=%#llux\n",
 	      base, bottom, top);
@@ -1353,6 +1355,7 @@ gpudraw(Gpu *g, int mode)
 		memmove(pool + 0x9140, shader_qabuf, sizeof shader_qabuf);
 		memmove(pool + 0x9160, shader_qattr, sizeof shader_qattr);
 		memmove(pool + 0x92a0, shader_qvbuf, sizeof shader_qvbuf);
+		memmove(pool + 0x2080, shader_qvary, sizeof shader_qvary);
 		memmove(pool + 0x9300, shader_qjob_ivj, sizeof shader_qjob_ivj);
 		quadverts(pool + 0x8000);
 	}

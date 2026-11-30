@@ -642,6 +642,7 @@ emit_layout(uint64_t attrptr, uint64_t varyptr)
    FILE *f;
 
    struct mali_attribute_packed attr2;
+   struct mali_attribute_packed qvary;
 
    memset(&abuf, 0, sizeof abuf);
    pan_pack(&abuf, ATTRIBUTE_BUFFER, cfg) {
@@ -678,6 +679,19 @@ emit_layout(uint64_t attrptr, uint64_t varyptr)
       cfg.offset_enable = false;
       cfg.buffer_index = 1;
    }
+   /*
+    * The fragment's view of the same generic varying: buffer 0 (the
+    * general varying buffer), offset 0.  The vertex descriptor above is
+    * the position (buffer 1); a fragment that reads a varying needs its
+    * own table, or it preloads from descriptor address 0.
+    */
+   memset(&qvary, 0, sizeof qvary);
+   pan_pack(&qvary, ATTRIBUTE, cfg) {
+      cfg.format = MALI_PACK_FMT(RGBA32F, RGBA, L);
+      cfg.offset = 0;
+      cfg.offset_enable = false;
+      cfg.buffer_index = 0;
+   }
    memset(&tls, 0, sizeof tls);
    pan_pack(&tls, LOCAL_STORAGE, cfg) {
       cfg.tls_size = 0;
@@ -704,6 +718,12 @@ emit_layout(uint64_t attrptr, uint64_t varyptr)
    }
    if((f = fopen("layout_vbuf.bin", "wb")) != NULL){ fwrite(&vbuf, 1, sizeof vbuf, f); fclose(f); }
    if((f = fopen("layout_vary.bin", "wb")) != NULL){ fwrite(&vary, 1, sizeof vary, f); fclose(f); }
+   if(quadmode){
+      if((f = fopen("layout_qvary.bin", "wb")) != NULL){
+         fwrite(&qvary, 1, sizeof qvary, f);
+         fclose(f);
+      }
+   }
    if((f = fopen("layout_tls.bin", "wb")) != NULL){ fwrite(&tls, 1, sizeof tls, f); fclose(f); }
    if((f = fopen("layout_vp.bin", "wb")) != NULL){ fwrite(&vp, 1, sizeof vp, f); fclose(f); }
    printf("layout abuf %u attr %u vbuf %u vary %u tls %u vp %u\n",
@@ -844,8 +864,11 @@ main(int argc, char **argv)
             struct mali_draw_packed fd, vd;
             memset(&fd, 0, sizeof fd);
             memset(&vd, 0, sizeof vd);
-            pack_draw(&fd, 0xa009240, 0, 0, 0, 0, 0xa009120, 0xa009100,
-                      0xa009220, 0, 0, 0xa009200, 0xa019000);
+            /* The fragment reads the generic varying: give it the
+             * descriptor table and the buffer table (the vertex's). */
+            pack_draw(&fd, 0xa009240, 0, 0, 0xa0092a0, 0xa002080,
+                      0xa009120, 0xa009100, 0xa009220, 0, 0, 0xa009200,
+                      0xa019000);
             pack_draw(&vd, 0xa002000, 0xa009140, 0xa009160, 0xa0092a0,
                       0xa002040, 0, 0xa009100, 0xa0091c0, 0xa0091d0, 0,
                       0xa009180, 0);
