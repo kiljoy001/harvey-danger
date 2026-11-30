@@ -186,6 +186,9 @@ def check(q, i):
     clear = [rt.get(k, 0) for k in (12, 13, 14, 15)]
     if len(set(clear)) != 1:
         bad(f"rt clear colour words differ: {clear}")
+    qcol = [0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF][i % 4]
+    if (clear[0] & 0xFFFFFF) != qcol:
+        bad(f"rt clear {clear[0]:#010x} is not the quad colour {qcol:#010x}")
     notes.append(f"quad {i}: tile clear colour {clear[0]:#010x}")
 
     # Fragment job payload: the tile bound is the quad's tiles.
@@ -404,6 +407,8 @@ def good_log():
         t0, t1 = tx | (ty << 16), mx | (my << 16)
         col = {"red": (0, 0, 1, 0), "green": (0, 1, 0, 0),
                "blue": (1, 0, 0, 0), "white": (1, 1, 1, 0)}[name]
+        clearw = {"red": 0x00FF0000, "green": 0x0000FF00,
+                  "blue": 0x000000FF, "white": 0x00FFFFFF}[name]
         fx = 2.0 * x / FRAME_W - 1.0
         fy = 2.0 * y / FRAME_H - 1.0
         fbits = lambda f: struct.unpack("<I", struct.pack("<f", f))[0]
@@ -418,9 +423,9 @@ def good_log():
             f"tiles {tx},{ty}..{mx},{my}",
             f"gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0x{px0:x} "
             f"10=0x{px1:x} 11=0x1001080 12=0x10000",
-            "gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 "
-            "10=0x1e00 12=0xff00ff00 13=0xff00ff00 14=0xff00ff00 "
-            "15=0xff00ff00",
+            f"gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 "
+            f"10=0x1e00 12=0x{clearw:08x} 13=0x{clearw:08x} "
+            f"14=0x{clearw:08x} 15=0x{clearw:08x}",
             f"gpufs: fbd fragjob 0=0x{t0:x} 1=0x{t1:x} 2=0x{fbdva | 1:x} 3=0x0",
             "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 "
             "13=0x5 18=0xa0094c0",

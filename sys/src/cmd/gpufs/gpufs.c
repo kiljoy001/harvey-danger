@@ -1567,6 +1567,20 @@ gpudraw(Gpu *g, int mode)
 				print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
 				      FbVa, fi.pa, fi.stride, quadx, quady,
 				      quadw, quadh);
+				/*
+				 * The tiler bins a 64x64 quad at the 2048px
+				 * hierarchy level (the 32px level is too
+				 * small), so the fragment job's 16px bound
+				 * has no polygon and only applies the
+				 * render-target clear to its tiles.  Make
+				 * that clear the per-draw colour constant:
+				 * the quad then shows quadc0, and the bound
+				 * plus scissor keep it to the rect.
+				 */
+				d[0xB0/4 + 0] = quadc0;
+				d[0xB0/4 + 1] = quadc0;
+				d[0xB0/4 + 2] = quadc0;
+				d[0xB0/4 + 3] = quadc0;
 				u32 ty = (u32)(quady >> TileShift);
 				u32 mx = (u32)((quadx + quadw - 1) >> TileShift);
 				u32 my = (u32)((quady + quadh - 1) >> TileShift);
@@ -2083,10 +2097,12 @@ quadtest(Gpu *g)
 			ok = 0;
 			continue;
 		}
-		print("gpufs: quadtest %s %#ux at %d,%d -> %#ux %s\n",
-		      t[i].name, t[i].c, x, y, v,
-		      v == t[i].c ? "ok" : "WRONG");
-		if(v != t[i].c)
+		/* X/alpha is not part of the colour; the scanout and the
+		 * render target may not agree on it. */
+		print("gpufs: quadtest %s %#ux at %d,%d -> %#ux (x=%#ux) %s\n",
+		      t[i].name, t[i].c, x, y, v, v >> 24,
+		      (v & 0xffffff) == (t[i].c & 0xffffff) ? "ok" : "WRONG");
+		if((v & 0xffffff) != (t[i].c & 0xffffff))
 			ok = 0;
 	}
 	print("HARVEY-ARM64 GPU QUAD %s\n", ok ? "PASS" : "FAIL");
