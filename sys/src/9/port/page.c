@@ -210,7 +210,7 @@ newpage(int clear, Segment **s, usize va, usize size, int color)
 {
 	Page *p;
 	KMap *k;
-	u8 ct;
+	u8 ct = 0;	/* cachectl: no pending text flush */
 	Pgsza *pa;
 	int i, dontalloc, si;
 

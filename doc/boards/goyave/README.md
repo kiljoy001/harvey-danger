@@ -178,6 +178,41 @@ Before the fix, clang reports `fmtquote.c:114:9: runtime error: applying
 non-zero offset 24 to null pointer` and exits 1; after the fix:
 `all fmt quote cases PASS`.
 
+### User aliases and the Cortex-A7 D-cache (2026-11-30)
+
+The vendor Linux source (`/home/scott/Repo/harvey/ports/goyave/upstream/linux`)
+shows what a user PTE install must do on this SoC:
+
+- `arch/arm/include/asm/pgtable.h:235-245`: `set_pte_at` calls
+  `__sync_icache_dcache(pteval)` for a present user PTE.
+- `arch/arm/mm/flush.c:230-254`: `__sync_icache_dcache`; for
+  `cache_is_vipt_aliasing()` it calls `__flush_dcache_page`, and for an
+  executable PTE `__flush_icache_all`.
+- `arch/arm/mm/flush.c:163-186` cleans/invalidates the kernel mapping
+  (`__cpuc_flush_dcache_area(page_address(page))`); `:200-225` iterates the
+  page's user mappings and calls `flush_cache_page`; `:85-99` for VIPT
+  aliasing calls `flush_pfn_alias` and `__flush_icache_all`.
+- `arch/arm/mm/cache-v7.S:75-80` is `mcr c7,c5,0` (I+BTB invalidate);
+  `:119-172` is the set/way D-cache clean+invalidate.
+
+The tablet is `arm,cortex-a7` (`stock.dts:2345`), whose L1 D-cache is VIPT
+aliasing for 4 KiB pages: the kernel `KADDR(pa)` alias and the user `va`
+alias are different cache sets.  Our `mmuput` cleaned only
+`KADDR(page->pa)` and flushed the I-cache, so the user alias could still hold
+stale text/rodata from a previous process — instructions came from the
+I-cache (fresh) while literal-pool/data reads came from the stale user
+D-cache line, and a stale literal/return could produce the wild pc.  QEMU
+does not model caches, so virt can never show this.
+
+Fix (`sys/src/9/arm/mmu.c`, `l.S`): `arm32cacheinval` (DCIMVAC by MVA) on the
+user `va` after the kernel alias is cleaned to PoC, then the I-cache flush
+for executable pages; skip `PTEUNCACHED` device pages.  `newpage` now
+initialises its cachectl byte to 0 instead of an uninitialised local.
+
+The next image prints `init: TEXT sig`/`Text sig2 ... same|CHANGED` through
+the user mapping; if the alias fix is right, the tablet keeps the image's
+signature (`0xac2fc48d` here).
+
 ## Next
 
 See `input-plan.md`: touch is the input.  The first input flash is a

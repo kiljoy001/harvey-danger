@@ -239,13 +239,22 @@ mmuput(usize va, Page *page, u32 attr)
 		flags = L2Device | ApUser;
 
 	l2[(va >> 12) & (L2Entries-1)] = (page->pa & ~(size-1)) | flags;
-	/* The table walker must see the entry: clean both tables to PoC.
-	 * For executable pages, clean D-cache to PoC and flush I-cache;
-	 * always flush TLB so CoW permission upgrades take effect immediately. */
-	if(!(attr & PTENOEXEC)){
+	/*
+	 * The page was filled through the kernel alias (KADDR).  On the
+	 * Cortex-A7 the L1 D-cache is VIPT aliasing for 4 KiB pages, so the
+	 * user mapping is a different cache set: clean the kernel alias to
+	 * PoC, then invalidate the user alias at va, then flush the I-cache
+	 * for executable pages.  This is the Linux set_pte_at ->
+	 * __sync_icache_dcache path (arch/arm/include/asm/pgtable.h:235-245,
+	 * arch/arm/mm/flush.c:230-254 and flush_cache_page:85-99).  The
+	 * kernel tables must also reach PoC; always flush the TLB.
+	 */
+	if(!(attr & PTEUNCACHED)){
 		arm32cacheclean(KADDR(page->pa), PGSZ);
-		arm32cacheflush();
+		arm32cacheinval((void*)va, PGSZ);
 	}
+	if(!(attr & PTENOEXEC) && !(attr & PTEUNCACHED))
+		arm32cacheflush();
 	arm32cacheclean(l2, L2Bytes);
 	arm32cacheclean(l1, L1Bytes);
 	arm32tlbflush();
