@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Check the framebuffer descriptor gpufs writes for a quad (mode 9).
+
+This is the hardware-free half of the quad test.  gpufs prints the words the
+fragment job will read, at the offsets Mesa's genxml gives them:
+
+    gpufs: draw quad target 0x20000000 pa 0x49400000 stride 7680 rect 168,168 64x64
+    gpufs: draw quad bound px 168,168..231,231 tiles 10,10..14,14
+    gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0xa800a8 10=0xe700e7 ...
+    gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 10=0x1e00 ...
+    gpufs: fbd fragjob 0=0xa000a 1=0xe000e 2=0xa009001 3=0x0
+
+The full-frame bound is what repainted the scanout with the render target's
+clear colour and timed out on the board: the fragment job clears and writes
+back every tile in its payload bound, so a 120x68 tile bound is 8160 tiles
+of clear, while the quad is 5x5.  The checks below decode the words and
+require the frame and job bounds to be the quad's rect, in pixels and in
+tiles, not the frame.
+
+The X/clear byte, the tile clear colour and the no-frame-shader bits are
+reported rather than failed: the tiles a quad covers are cleared to the
+target clear colour first, so up to 15 pixels of that colour survive around
+the quad at tile granularity.
+
+    test_gpufs_fbd.py quad.log
+    test_gpufs_fbd.py --self-test
+"""
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+TILE = 16
+FRAME_W, FRAME_H = 1920, 1080
+FRAME_TILES = (FRAME_W // TILE, FRAME_H // TILE)   # 120 x 68
+
+TARGET = re.compile(
+    r"draw quad target (0x[0-9a-f]+) pa (0x[0-9a-f]+) stride (\d+) "
+    r"rect (-?\d+),(-?\d+) (\d+)x(\d+)")
+BOUND = re.compile(
+    r"draw quad bound px (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+) "
+    r"tiles (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+)")
+WORDS = re.compile(r"(?:^|\s)([0-9]+)=(0x[0-9a-f]+)")
+
+
+def words(line, name):
+    """The k=value pairs on a '... fbd <name> ...' line, or None."""
+    if f"fbd {name} " not in line:
+        return None
+    return {int(k): int(v, 16) for k, v in WORDS.findall(line)}
+
+
+def parse(log):
+    quads = []
+    for line in log.splitlines():
+        m = TARGET.search(line)
+        if m:
+            va, pa, stride, x, y, w, h = (
+                int(m.group(1), 16), int(m.group(2), 16), int(m.group(3)),
+                int(m.group(4)), int(m.group(5)), int(m.group(6)),
+                int(m.group(7)))
+            quads.append({"va": va, "pa": pa, "stride": stride,
+                          "rect": (x, y, w, h)})
+            continue
+        if not quads:
+            continue
+        m = BOUND.search(line)
+        if m:
+            quads[-1]["bound"] = tuple(int(g) for g in m.groups())
+            continue
+        for name, key in (("params", "params"), ("rt", "rt"),
+                          ("fragjob", "job")):
+            w = words(line, name)
+            if w is not None:
+                quads[-1][key] = w
+    return quads
+
+
+def check(q, i):
+    fails, notes = [], []
+    va, stride = q["va"], q["stride"]
+    x, y, w, h = q["rect"]
+    x1, y1 = x + w - 1, y + h - 1
+    tx, ty = x // TILE, y // TILE
+    mx, my = x1 // TILE, y1 // TILE
+    tw, th = mx - tx + 1, my - ty + 1
+
+    def bad(msg):
+        fails.append(f"quad {i}: {msg}")
+
+    p = q.get("params", {})
+    rt = q.get("rt", {})
+    jp = q.get("job", {})
+    if not p or not rt or not jp:
+        bad("missing fbd params/rt/fragjob lines")
+        return fails, notes
+    b = q.get("bound")
+    if b is None:
+        bad("missing bound line")
+        return fails, notes
+
+    # Framebuffer parameters: size, and the bound in pixels.
+    if (p.get(8, 0) & 0xFFFF) + 1 != FRAME_W or (p.get(8, 0) >> 16) + 1 != FRAME_H:
+        bad(f"fbd size {p.get(8, 0):#x} is not {FRAME_W}x{FRAME_H}")
+    if p.get(9) != (x | (y << 16)) or p.get(10) != (x1 | (y1 << 16)):
+        bad(f"fbd bound {p.get(9, 0):#x}..{p.get(10, 0):#x} != "
+            f"rect {x},{y}..{x1},{y1}")
+    pre = p.get(0, 0) & 7
+    if pre != 0:
+        notes.append(f"quad {i}: pre_frame {pre} is not Never")
+    if p.get(0, 0) & 0xFFFF != 0:
+        notes.append(f"quad {i}: fbd word 0 {p.get(0, 0):#x} is not zero")
+
+    # Render target: base, stride, write enable, internal format, clear.
+    if (rt.get(8, 0) | (rt.get(9, 0) << 32)) != va:
+        bad(f"rt base {rt.get(9, 0):#x}{rt.get(8, 0):08x} != target {va:#x}")
+    if rt.get(10) != stride:
+        bad(f"rt stride {rt.get(10, 0)} != {stride}")
+    if not rt.get(1, 0) & 1:
+        bad("render target write enable is clear")
+    if (rt.get(0, 0) >> 26) & 0x3F != 1:
+        bad(f"rt internal format {(rt.get(0, 0) >> 26) & 0x3F} is not 1 "
+            "(R8G8B8A8)")
+    clear = [rt.get(k, 0) for k in (12, 13, 14, 15)]
+    if len(set(clear)) != 1:
+        bad(f"rt clear colour words differ: {clear}")
+    notes.append(f"quad {i}: tile clear colour {clear[0]:#010x}")
+
+    # Fragment job payload: the tile bound is the quad's tiles.
+    if jp.get(0) != (tx | (ty << 16)) or jp.get(1) != (mx | (my << 16)):
+        bad(f"job tile bound {jp.get(0, 0):#x}..{jp.get(1, 0):#x} != "
+            f"tiles {tx},{ty}..{mx},{my}")
+    if jp.get(2, 0) & ~0xFFF != 0xA009000:
+        bad(f"job framebuffer {jp.get(2, 0):#x} is not the FBD at 0xa009000")
+    if (tw, th) == FRAME_TILES:
+        bad("job bound is the whole frame")
+    if tw * th > 64 or tw > 16 or th > 16:
+        bad(f"job bound {tw}x{th} tiles is much more than the quad")
+
+    # The printed bound line must agree with the decoded words.
+    if b != (x, y, x1, y1, tx, ty, mx, my):
+        bad(f"bound line {b} != rect {x},{y},{x1},{y1} tiles "
+            f"{tx},{ty},{mx},{my}")
+
+    notes.append(f"quad {i}: va {va:#x} pa {q['pa']:#x} stride {stride} "
+                 f"rect {x},{y} {w}x{h} bound {tw}x{th} tiles")
+    return fails, notes
+
+
+def run(log, expect_pass=True):
+    quads = parse(log)
+    if not quads:
+        print("FAIL: no quad target lines")
+        return False
+    fails, notes = [], []
+    for i, q in enumerate(quads):
+        f, n = check(q, i)
+        fails += f
+        notes += n
+    for n in notes:
+        print(n)
+    for f in fails:
+        print(("FAIL " if expect_pass else "expected: ") + f)
+    ok = bool(not fails) == expect_pass
+    print(("PASS" if ok else "FAIL") +
+          f": {len(quads)} quad(s), {len(fails)} problem(s)" +
+          ("" if expect_pass else " (full-frame case, failure is expected)"))
+    return ok
+
+
+def good_log():
+    """Four quads as quadtest asks for them, with the words gpufs writes."""
+    lines = []
+    fbdva = 0xA009000
+    for name, x in (("red", 168), ("green", 568), ("blue", 968),
+                    ("white", 1368)):
+        y, w = 168, 64
+        x1, y1 = x + w - 1, y + w - 1
+        tx, ty = x // TILE, y // TILE
+        mx, my = x1 // TILE, y1 // TILE
+        px0, px1 = x | (y << 16), x1 | (y1 << 16)
+        t0, t1 = tx | (ty << 16), mx | (my << 16)
+        lines += [
+            f"gpufs: draw quad target 0x20000000 pa 0x49400000 stride 7680 "
+            f"rect {x},{y} {w}x{w}",
+            f"gpufs: draw quad bound px {x},{y}..{x1},{y1} "
+            f"tiles {tx},{ty}..{mx},{my}",
+            f"gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0x{px0:x} "
+            f"10=0x{px1:x} 11=0x1001080 12=0x10000",
+            "gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 "
+            "10=0x1e00 12=0xff00ff00 13=0xff00ff00 14=0xff00ff00 "
+            "15=0xff00ff00",
+            f"gpufs: fbd fragjob 0=0x{t0:x} 1=0x{t1:x} 2=0x{fbdva | 1:x} 3=0x0",
+            f"gpufs: quadtest {name} ok at {x + 32},200",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def full_frame(log):
+    """The board's broken case: the job and FBD bound to the whole frame."""
+    lines = []
+    for line in log.splitlines():
+        if "draw quad bound" in line:
+            line = ("gpufs: draw quad bound px 0,0..1919,1079 "
+                    "tiles 0,0..119,67")
+        elif "fbd params" in line:
+            line = ("gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f "
+                    "9=0x0 10=0x437077f 11=0x1001080 12=0x10000")
+        elif "fbd fragjob" in line:
+            line = ("gpufs: fbd fragjob 0=0x0 1=0x430077 2=0xa009001 3=0x0")
+        lines.append(line)
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    if len(sys.argv) > 2:
+        print(f"usage: {sys.argv[0]} [log] [--self-test]", file=sys.stderr)
+        return 2
+    if len(sys.argv) == 2 and sys.argv[1] != "--self-test":
+        ok = run(Path(sys.argv[1]).read_text(errors="replace"))
+        return 0 if ok else 1
+    if len(sys.argv) == 1:
+        fixture = Path(__file__).with_name("testdata") / "quad-fbd.log"
+        ok = run(fixture.read_text(errors="replace"))
+        return 0 if ok else 1
+
+    good = good_log()
+    bad = full_frame(good)
+    with tempfile.TemporaryDirectory() as d:
+        Path(d, "good.log").write_text(good)
+        Path(d, "bad.log").write_text(bad)
+        if not run(good, expect_pass=True):
+            print("SELFTEST FAIL: the quad-bounded log was rejected")
+            return 1
+        if not run(bad, expect_pass=False):
+            print("SELFTEST FAIL: the full-frame log was accepted")
+            return 1
+    print("SELFTEST PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

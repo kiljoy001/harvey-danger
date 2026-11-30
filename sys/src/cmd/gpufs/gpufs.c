@@ -1111,6 +1111,27 @@ quadverts(void *p)
 	}
 }
 
+/*
+ * Print the descriptor words the fragment job reads, at the offsets Mesa's
+ * genxml gives them: framebuffer parameters 0-12, the render target at
+ * +0x80, and the fragment job payload at +0x5a0.  A host-side test decodes
+ * these, so a wrong offset or a full-frame bound shows in a serial log.
+ */
+static void
+fbddump(u32 *d)
+{
+	u32 *rt = d + 0x80/4;
+	u32 *jp = d + 0x580/4 + 8;
+
+	print("gpufs: fbd params 0=%#ux 4=%#ux 8=%#ux 9=%#ux 10=%#ux 11=%#ux 12=%#ux\n",
+	      d[0], d[4], d[8], d[9], d[10], d[11], d[12]);
+	print("gpufs: fbd rt 0=%#ux 1=%#ux 8=%#ux 9=%#ux 10=%#ux 12=%#ux 13=%#ux 14=%#ux 15=%#ux\n",
+	      rt[0], rt[1], rt[8], rt[9], rt[10], rt[12], rt[13], rt[14],
+	      rt[15]);
+	print("gpufs: fbd fragjob 0=%#ux 1=%#ux 2=%#ux 3=%#ux\n",
+	      jp[0], jp[1], jp[2], jp[3]);
+}
+
 static void
 gpudraw(Gpu *g, int mode)
 {
@@ -1286,11 +1307,39 @@ gpudraw(Gpu *g, int mode)
 			d[0x5A0/4 + 1] = 119 | (67 << 16);	/* tile max */
 			d[0x13C/4] = wh;		/* viewport scissor max */
 			if(mode == 9){
-				/* The quad is the scissor, so the
-				 * full-screen triangle covers only it. */
-				d[0x138/4] = (u32)quadx | ((u32)quady << 16);
-				d[0x13C/4] = (u32)(quadx + quadw - 1) |
-				             ((u32)(quady + quadh - 1) << 16);
+				u32 tx = (u32)(quadx >> TileShift);
+				u32 ty = (u32)(quady >> TileShift);
+				u32 mx = (u32)((quadx + quadw - 1) >> TileShift);
+				u32 my = (u32)((quady + quadh - 1) >> TileShift);
+				u32 px0 = (u32)quadx | ((u32)quady << 16);
+				u32 px1 = (u32)(quadx + quadw - 1) |
+				          ((u32)(quady + quadh - 1) << 16);
+
+				/* The quad is the scissor as well as the
+				 * geometry: quadverts puts its corners at
+				 * the rect and this clips anything the
+				 * vertex transform would spill. */
+				d[0x138/4] = px0;
+				d[0x13C/4] = px1;
+				/*
+				 * The frame bound is the quad too, in pixels
+				 * and in tiles.  The fragment job clears and
+				 * writes back every tile it is told to touch,
+				 * so a full-frame bound repainted the whole
+				 * scanout with the FBD clear colour and ran
+				 * out of time doing it; the job now touches
+				 * the quad's tiles only and the rest of the
+				 * screen keeps what is in it.
+				 */
+				d[9] = px0;			/* bound min, pixels */
+				d[10] = px1;			/* bound max, pixels */
+				d[0x5A0/4 + 0] = tx | (ty << 16);	/* bound min, tiles */
+				d[0x5A0/4 + 1] = mx | (my << 16);	/* bound max, tiles */
+				print("gpufs: draw quad bound px %d,%d..%d,%d tiles %d,%d..%d,%d\n",
+				      quadx, quady, quadx + quadw - 1,
+				      quady + quadh - 1, (int)tx, (int)ty,
+				      (int)mx, (int)my);
+				fbddump(d);
 			}
 		}
 		print("gpufs: draw target scanout %#llux stride %ud %s\n",
