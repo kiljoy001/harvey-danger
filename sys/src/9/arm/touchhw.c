@@ -114,6 +114,12 @@ enum {
 	Vddsim2V	= 0x4003882c,	/* DTS :253; header V_CTRL5 bits15:8 */
 	TouchAddr	= 0x48,
 	AltAddr		= 0x20,
+	/* melfas/melfas_mms400.fw built into the stock kernel: boot, core,
+	 * custom, param (touch-firmware-findings.txt:1).  Read-only compare. */
+	FwBoot		= 0x122,
+	FwCore		= 0x122,
+	FwCustom	= 0x117,
+	FwParam		= 0x117,
 };
 
 /*
@@ -182,6 +188,18 @@ i2creg(int addr, u8 r0, u8 r1, u8 *b, int n)
 	return rc;
 }
 
+/* mms_i2c_read_next (melfas_mms400.c:111-147): no register phase. */
+static int
+i2cregcont(int addr, u8 *b, int n)
+{
+	int rc;
+
+	rc = i2c_seq_read_cont(&i2cbus, addr, b, n);
+	if(rc < 0)
+		print("touch: i2c continue error %d at %#x\n", rc, addr);
+	return rc;
+}
+
 static int
 i2cinit(void)
 {
@@ -229,9 +247,14 @@ adi_write(u32 reg, u32 val)
 }
 
 /* ADI read adi.c:163-190, direct write :244-266, channel enable :303-340;
- * vddsim2 DTS :253, 50 ms melfas_mms400_mod.c:128. */
+ * vddsim2 DTS :253.  The vendor sequence is mms_reboot (melfas_mms400.c:38-54):
+ * power_off (regulator_disable + msleep(10), _mod.c:49,94), power_on
+ * (regulator_enable + msleep(50), _mod.c:41,128), then msleep(10)
+ * (melfas_mms400.c:51).  The stock probe always runs this before it reads
+ * the versions (_fw_update.c:308-309), even when no firmware is written.
+ */
 static void
-touchpower(void)
+touchpowercycle(void)
 {
 	int pd, vol, trim;
 
@@ -244,14 +267,24 @@ touchpower(void)
 	vol = adi_read(Vddsim2V);
 	print("touch: vddsim2 pd %#x vol %#x\n", pd, vol);
 
-	/* vddsim2 only: clear power-down bit 3, set 3.3 V trim. */
-	adi_write(Vddsim2Pd, (pd < 0 ? 0 : pd) & ~(1u << adi_ldo_pd_bit()));
+	/* mms_power_off: disable, 10 ms.  A failed read must not write 0:
+	 * the vendor clears only the regulator's own bit (gap D10). */
+	if(pd >= 0)
+		adi_write(Vddsim2Pd, (u32)pd | (1u << adi_ldo_pd_bit()));
+	else
+		print("touch: vddsim2 pd read failed; no power-off write\n");
+	microdelay(10000);
+
+	/* mms_power_on: 3.3 V trim, enable, 50 ms. */
 	trim = adi_voltage_trim(1200000, 10000, 3300000);
+	if(pd >= 0)
+		adi_write(Vddsim2Pd, (u32)pd & ~(1u << adi_ldo_pd_bit()));
 	if(vol >= 0)
-		adi_write(Vddsim2V, (vol & ~0xff00) | (trim << 8));
-	print("touch: vddsim2 enable, trim %d (3.3 V)\n", trim);
+		adi_write(Vddsim2V, ((u32)vol & ~0xff00) | (trim << 8));
 	microdelay(50000);
-	print("touch: adi power done\n");
+	microdelay(10000);	/* mms_reboot: msleep(10) after power_on */
+	print("touch: vddsim2 off 10 ms, on 50 ms, 10 ms settle (trim %d, 3.3 V)\n",
+		trim);
 }
 
 /* GPIO regs/order gpio-eic.c:32-50; DMSK=1 :170; DIR/INEN :183-184;
@@ -264,6 +297,30 @@ touchpower(void)
  * gpio-eic.c:40-42 REG_GPIO_DATA 0x00, gpio-eic.c:33-34 group offset 0x80.
  * The block clock is AON_APB_EB0 bit 3 (gpio-eic.c:654; __regs_aon_apb.h:101).
  */
+/*
+ * The vendor puts the INT pin in input mode before it powers the chip:
+ * gpio_request sets DMSK=1 (gpio-eic.c:170), gpio_direction_input clears DIR
+ * and sets INEN (gpio-eic.c:183-184), and the IRQ is the pin (mod.c:394-399,
+ * 417).  Polling does not need the EIC interrupt, but a pin left as an
+ * output can hold the chip's open-drain INT high.
+ */
+static void
+gpio82input(void)
+{
+	u32 v;
+
+	wr(AonApbEb0, rd(AonApbEb0) | (1u << 3));
+	microdelay(10);
+	v = rd(GpioReg + GpioDmsk);
+	wr(GpioReg + GpioDmsk, v | GpioBit);
+	v = rd(GpioReg + GpioDir);
+	wr(GpioReg + GpioDir, v & ~GpioBit);
+	v = rd(GpioReg + GpioInen);
+	wr(GpioReg + GpioInen, v | GpioBit);
+	print("touch: gpio82 input, level %d\n",
+		(rd(GpioReg + GpioData) & GpioBit) != 0);
+}
+
 static void
 tspvendor(void)
 {
@@ -294,14 +351,21 @@ shortpkt(u8 *b, int n)
 }
 
 /*
- * Thirty-second touch watch without the GPIO block.
+ * Thirty-second touch watch, reading the packet exactly as the vendor ISR
+ * does.
  *
- * The event packet is read the way the vendor driver reads it: packet info
- * at R0=2 R1=0x10, then the data at R1=0x11 (melfas_mms400_reg.h:45-46
- * MIP_R1_EVENT_PACKET_INFO/PACKET_DATA; the driver reads info plus the
- * first event at 0x10 and the rest at 0x11, melfas_mms400.c:493-516).
- * The size is info & 0x7f bytes of data, six per event for format 0; the
- * read to the end deasserts INT, so no GPIO acknowledge is needed.
+ * The first transfer is 1 + event_size bytes at R0=2 R1=0x10: the info byte
+ * plus the first event (melfas_mms400.c:493-499; MIP_R1_EVENT_PACKET_INFO
+ * and PACKET_DATA at melfas_mms400_reg.h:45-46).  If the info byte's low 7
+ * bits are larger than event_size, the rest comes from a continuation read
+ * with no register phase (mms_i2c_read_next, melfas_mms400.c:111-147,
+ * called at :514-516).  Reading to the end of the packet deasserts INT
+ * (M4HP findings: 0x5bf0 -> 0x375c), so polling needs no GPIO acknowledge.
+ *
+ * Trigger type 1 (the firmware default, M4HP: CTRL 0x11 init 1) is the INT
+ * pin.  If the chip reports type 2, the vendor's register-ready mode, poll
+ * the event-ready byte at R0=6 R1=0x01 first (M4HP; melfas_mms400_reg.h:50)
+ * instead of relying on the pin.
  *
  * The window is real time from fastticks(): the AON counter on goyave, the
  * tick-maintained fasttime on virt.  A packet is polled every 50 ms, the
@@ -309,6 +373,8 @@ shortpkt(u8 *b, int n)
  * each second, so a dead controller or bus is visible without long lines.
  * The loop is bounded in both time and polls.
  */
+static int touchtrigger = 1;
+
 static void
 handlepkt(u8 *b, int size, int esize, int *pkts)
 {
@@ -332,8 +398,8 @@ touchpoll(int haveTouch, int esize)
 {
 	static u8 fake[7] = { 0x06, 0xC1, 0x21, 0x23, 0x34, 0x0A, 0x14 };
 	u64 start, hz, now, next;
-	int left, lastleft, beat, polls, pkts, size;
-	u8 info, data[64], pkt[65];
+	int left, lastleft, beat, polls, pkts, ready, size;
+	u8 info, pkt[1 + 128];
 
 	print("touch: TOUCH THE SCREEN NOW (30 s)\n");
 	start = fastticks(&hz);
@@ -356,16 +422,31 @@ touchpoll(int haveTouch, int esize)
 		}
 		if((int)((now - start) / hz) != beat){
 			beat = (int)((now - start) / hz);
-			print("touch: beat %d pkts %d\n", beat, pkts);
+			if(haveTouch)
+				print("touch: beat %d pkts %d int %d\n", beat,
+					pkts,
+					(rd(GpioReg + GpioData) & GpioBit) != 0);
+			else
+				print("touch: beat %d pkts %d\n", beat, pkts);
 		}
 		if(haveTouch){
-			if(i2creg(TouchAddr, 2, 0x10, &info, 1) == 0){
-				size = info & 0x7f;
-				if(size > 0 && size <= (int)sizeof data &&
-				   i2creg(TouchAddr, 2, 0x11, data, size) == 0){
-					pkt[0] = info;
-					memmove(pkt + 1, data, size);
-					handlepkt(pkt, size, esize, &pkts);
+			/* Type 2: the event-ready byte replaces the INT pin. */
+			ready = 1;
+			if(touchtrigger == 2)
+				ready = i2creg(TouchAddr, 6, 0x01, &info, 1) == 0 &&
+					info != 0;
+			if(ready){
+				if(i2creg(TouchAddr, 2, 0x10, pkt, 1 + esize) == 0){
+					size = pkt[0] & 0x7f;
+					if(size > (int)sizeof pkt - 1)
+						print("touch: packet size %d too large\n",
+							size);
+					else if(size > esize &&
+					   i2cregcont(TouchAddr, pkt + 1 + esize,
+						size - esize) != 0)
+						;	/* error already printed */
+					else if(size > 0)
+						handlepkt(pkt, size, esize, &pkts);
 				}
 			}
 		}else if(polls % 20 == 0){
@@ -380,14 +461,42 @@ touchpoll(int haveTouch, int esize)
 	print("touch: watch done, %d packets, %d polls\n", pkts, polls);
 }
 
+/* Compare INFO 0x20 with the melfas/melfas_mms400.fw built into the stock
+ * kernel (touch-firmware-findings.txt:1).  The stock driver does this and
+ * writes nothing when the versions are equal (melfas_mms438_fw_update.c:
+ * 337-364); this diagnostic never writes either way. */
+static void
+fwcheck(u8 *b)
+{
+	int i, same, chip[4], file[4] = { FwBoot, FwCore, FwCustom, FwParam };
+
+	same = 1;
+	for(i = 0; i < 4; i++){
+		chip[i] = b[2*i] | (b[2*i + 1] << 8);
+		if(chip[i] != file[i])
+			same = 0;
+	}
+	print("touch: fw chip %04x %04x %04x %04x file %04x %04x %04x %04x %s\n",
+		chip[0], chip[1], chip[2], chip[3],
+		file[0], file[1], file[2], file[3],
+		same ? "up to date (not writing)" : "differs (not writing)");
+}
+
 void
 touchdiag(void)
 {
 	u8 b[128];
-	int trigger, format, esize, eread, ferr, serr, acks;
+	int trigger, format, esize, eread, ferr, serr, acks, mode;
 
 	print("touch: i2c1 %#x, probe %#x then %#x\n", I2c1, TouchAddr, AltAddr);
 	i2cinit();
+
+	/* Vendor order (_mod.c:394-399, _c:906): INT is an input and the
+	 * chip is power-cycled before any init read. */
+	gpio82input();
+	touchpowercycle();
+
+	print("touch: probe after power cycle\n");
 	acks = 0;
 	if(i2creg(TouchAddr, 1, 0, b, 1) == 0){
 		acks = TouchAddr;
@@ -395,14 +504,9 @@ touchdiag(void)
 	}else if(i2creg(AltAddr, 0, 0, b, 1) == 0){
 		acks = AltAddr;
 		print("touch: %#x ack (BT532, different protocol)\n", AltAddr);
-	}else{
-		print("touch: no ack at %#x or %#x\n", TouchAddr, AltAddr);
-		touchpower();
-		if(i2creg(TouchAddr, 1, 0, b, 1) == 0){
-			acks = TouchAddr;
-			print("touch: %#x ack after vddsim2\n", TouchAddr);
-		}
-	}
+	}else
+		print("touch: no ack at %#x or %#x after the power cycle\n",
+			TouchAddr, AltAddr);
 	if(acks != TouchAddr){
 		print("touch: diagnostic stopped\n");
 		return;
@@ -416,15 +520,30 @@ touchdiag(void)
 	}
 	if(i2creg(TouchAddr, 1, 0x70, b, 1) == 0)
 		print("touch: ic id %#x (reg 0x70 MIP_R1_INFO_IC_ID; the vendor driver never reads it)\n", b[0]);
-	if(i2creg(TouchAddr, 1, 0x20, b, 8) == 0)
+	if(i2creg(TouchAddr, 1, 0x20, b, 8) == 0){
 		print("touch: versions %02x%02x %02x%02x %02x%02x %02x%02x\n",
 			b[1], b[0], b[3], b[2], b[5], b[4], b[7], b[6]);
+		fwcheck(b);
+	}
 	if(i2creg(TouchAddr, 1, 0x10, b, 7) == 0)
 		print("touch: x %d y %d nodes %d/%d keys %d\n",
 			b[0] | (b[1] << 8), b[2] | (b[3] << 8), b[4], b[5], b[6]);
+	print("touch: info done\n");
+
+	print("touch: ctrl block\n");
 	if(i2creg(TouchAddr, 6, 0x00, b, 1) == 0)
 		print("touch: ready status %#x\n", b[0]);
-	print("touch: info done\n");
+	mode = -1;
+	if(i2creg(TouchAddr, 6, 0x10, b, 1) == 0)
+		mode = b[0];
+	if(i2creg(TouchAddr, 6, 0x11, b, 1) == 0)
+		trigger = b[0];
+	else
+		trigger = -1;
+	print("touch: ctrl mode %d trigger %d\n", mode, trigger);
+	touchtrigger = trigger == 2 ? 2 : 1;
+	print("touch: ctrl done\n");
+
 	print("touch: event config block\n");
 	ferr = i2creg(TouchAddr, 2, 0x04, b, 2);
 	if(ferr == 0)
@@ -443,12 +562,8 @@ touchdiag(void)
 		esize = 6;
 	else if(eread == 8)
 		esize = 8;
-	if(i2creg(TouchAddr, 6, 0x11, b, 1) == 0)
-		trigger = b[0];
-	else
-		trigger = -1;
-	print("touch: event format %d (err %d) size %d (err %d) chosen %d trigger %d\n",
-		format, ferr, eread, serr, esize, trigger);
+	print("touch: event format %d (err %d) size %d (err %d) chosen %d\n",
+		format, ferr, eread, serr, esize);
 	print("touch: event config done\n");
 	tspvendor();
 	touchpoll(1, esize);

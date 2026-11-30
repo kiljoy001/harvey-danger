@@ -26,5 +26,6 @@ int	i2c_seq_write(I2cBus *, unsigned char b, int stop);
 int	i2c_seq_read(I2cBus *, unsigned char *b, int stop);
 int	i2c_seq_reg_read(I2cBus *, int addr, unsigned char r0, unsigned char r1,
 	unsigned char *b, int n);
+int	i2c_seq_read_cont(I2cBus *, int addr, unsigned char *b, int n);
 
 #endif
