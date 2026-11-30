@@ -1168,6 +1168,24 @@ fbddump(u32 *d, u32 *vs)
 	print("gpufs: fbd shaders vs %#x+%ud sec %#ux frag %#ux+%ud\n",
 	      0xA003000, (u32)sizeof shader_fillvert_bin, vs[0x0E],
 	      d[0x240/4], (u32)sizeof shader_fillfrag_bin);
+	/*
+	 * The tiler's vertex draw and the first vertex: position at +0x8000
+	 * (attribute 0, stride 32), the draw pointers at +0x9400, and the
+	 * attribute descriptors at +0x9140/+0x9160.
+	 */
+	{
+		u32 *av = d - 0x400;		/* pool + 0x8000 */
+		u32 *vd = d + 0x400;		/* pool + 0x9400 */
+		u32 *ab = d + 0x140;		/* pool + 0x9140 */
+		u32 *at = d + 0x160;		/* pool + 0x9160 */
+
+		print("gpufs: fbd vertdraw 4=%#ux 16=%#ux 18=%#ux 20=%#ux 22=%#ux\n",
+		      vd[4], vd[16], vd[18], vd[20], vd[22]);
+		print("gpufs: fbd attrib %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
+		      av[0], av[1], av[2], av[3], av[4], av[5], av[6], av[7]);
+		print("gpufs: fbd attrdesc abuf %#ux %#ux %#ux attr %#ux %#ux %#ux %#ux\n",
+		      ab[0], ab[2], ab[3], at[0], at[1], at[2], at[3]);
+	}
 }
 
 /*
@@ -1212,6 +1230,46 @@ tilerdump(Gpu *g)
 	pl = (u32 *)heap;
 	print("gpufs: tiler pl %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
 	      pl[0], pl[1], pl[2], pl[3], pl[4], pl[5], pl[6], pl[7]);
+	/*
+	 * The header offsets above are pan_tiler.c's layout; on Bifrost the
+	 * hardware owns the polygon list, so also find where the tiler
+	 * actually wrote.  Scan [heap base, bottom) and show the first
+	 * non-zero words, plus base/pl/pl+0x40/bottom.
+	 */
+	{
+		u32 nz, firstoff[4], firstval[4];
+		u64 span;
+
+		span = bottom - base;
+		if(span > Heapsize)
+			span = Heapsize;
+		nz = 0;
+		for(off = 0; off + 4 <= (u32)span; off += 4){
+			u32 v = *(u32 *)((u8 *)g->heapbuf + off);
+
+			if(v == 0)
+				continue;
+			if(nz < 4){
+				firstoff[nz] = off;
+				firstval[nz] = v;
+			}
+			nz++;
+		}
+		print("gpufs: tiler heap nz=%u of %u", nz, (u32)(span/4));
+		for(i = 0; i < 4 && i < nz; i++)
+			print(" %#ux:%#ux", firstoff[i], firstval[i]);
+		print("\n");
+		off = (u32)(plva - base);
+		print("gpufs: tiler heap at 0 %#ux %#ux 0x8000 %#ux %#ux .40 %#ux %#ux .d200 %#ux %#ux\n",
+		      *(u32 *)((u8 *)g->heapbuf + 0),
+		      *(u32 *)((u8 *)g->heapbuf + 4),
+		      off + 4 <= Heapsize ? *(u32 *)((u8 *)g->heapbuf + off) : 0,
+		      off + 8 <= Heapsize ? *(u32 *)((u8 *)g->heapbuf + off + 4) : 0,
+		      off + 0x40 + 4 <= Heapsize ? *(u32 *)((u8 *)g->heapbuf + off + 0x40) : 0,
+		      off + 0x40 + 8 <= Heapsize ? *(u32 *)((u8 *)g->heapbuf + off + 0x44) : 0,
+		      (u32)span >= 0xd200 ? *(u32 *)((u8 *)g->heapbuf + 0xd1f8) : 0,
+		      (u32)span >= 0xd200 ? *(u32 *)((u8 *)g->heapbuf + 0xd1fc) : 0);
+	}
 	hsize = 0x40;
 	for(i = 0; i < 13; i++){
 		if(!(mask & (1u << i)))
@@ -1537,8 +1595,18 @@ gpudraw(Gpu *g, int mode)
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
 
-	if(mode == 9)
+	if(mode == 9){
+		/* The IDVS varying pass writes buffer 0 at 0xa019000. */
+		if(r == 0){
+			u32 *vv;
+
+			drvdmacache(DrvInval, poolpa, 0x1a000);
+			vv = (u32 *)(pool + 0x19000);
+			print("gpufs: fbd vary %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
+			      vv[0], vv[1], vv[2], vv[3], vv[4], vv[5], vv[6], vv[7]);
+		}
 		return;		/* the scanout is the target: quadtest reads it */
+	}
 	drvdmacache(DrvInval, poolpa + 0x4000, 0x4000);
 	rt = (u32 *)(pool + 0x4000);
 	print("gpufs: draw pixel %#ux %#ux (row 1 %#ux, row 63 %#ux)\n",

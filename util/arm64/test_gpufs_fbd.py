@@ -13,6 +13,10 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 13=0x6000 14=0xa003090 15=0x0
     gpufs: fbd fragdraw 4=0xa019000 20=0xa0092a0 22=0xa002080
     gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 frag 0xa003200+160
+    gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 20=0xa0092a0 22=0xa002040
+    gpufs: fbd attrib 0xbf533333 0xbf533333 0x0 0x3f800000 0x0 0x0 0x3f800000 0x0
+    gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 attr 0x2fc00000 0x0 0x2fc00000 0x10
+    gpufs: fbd vary 0x0 0x0 0x3f800000 0x0 ...
 
 The full-frame bound is what repainted the scanout with the render target's
 clear colour and timed out on the board: the fragment job clears and writes
@@ -30,6 +34,7 @@ the quad at tile granularity.
     test_gpufs_fbd.py --self-test
 """
 import re
+import struct
 import sys
 import tempfile
 from pathlib import Path
@@ -54,6 +59,14 @@ def words(line, name):
     return {int(k): int(v, 16) for k, v in WORDS.findall(line)}
 
 
+VERTDRAW = re.compile(
+    r"fbd vertdraw 4=(0x[0-9a-f]+) 16=(0x[0-9a-f]+) 18=(0x[0-9a-f]+) "
+    r"20=(0x[0-9a-f]+) 22=(0x[0-9a-f]+)")
+ATTR = re.compile(r"fbd attrib ((?:0x[0-9a-f]+ ?){8})")
+ATTRDESC = re.compile(
+    r"fbd attrdesc abuf (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) "
+    r"attr (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)")
+VARY = re.compile(r"fbd vary ((?:0x[0-9a-f]+ ?){4,8})")
 SHADERS = re.compile(
     r"fbd shaders vs (0x[0-9a-f]+)\+(\d+) sec (0x[0-9a-f]+) "
     r"frag (0x[0-9a-f]+)\+(\d+)")
@@ -76,6 +89,22 @@ def parse(log):
         m = BOUND.search(line)
         if m:
             quads[-1]["bound"] = tuple(int(g) for g in m.groups())
+            continue
+        m = VERTDRAW.search(line)
+        if m:
+            quads[-1]["vd"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = ATTR.search(line)
+        if m:
+            quads[-1]["attr"] = [int(w, 16) for w in m.group(1).split()]
+            continue
+        m = ATTRDESC.search(line)
+        if m:
+            quads[-1]["ad"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = VARY.search(line)
+        if m:
+            quads[-1]["vary"] = [int(w, 16) for w in m.group(1).split()]
             continue
         m = SHADERS.search(line)
         if m:
@@ -247,6 +276,42 @@ def check(q, i):
     notes.append(f"quad {i}: shaders vs {vs:#x}+{vsize} sec {sec:#x} "
                  f"frag {frag:#x}+{fsize}")
 
+    # The tiler's vertex draw must fetch from the quad's tables, and the
+    # first vertex must be the quad corner in NDC (quadverts wrote it).
+    vd = q.get("vd")
+    if vd is None:
+        bad("missing fbd vertdraw line")
+        return fails, notes
+    if vd != [0, 0xA009140, 0xA009160, 0xA0092A0, 0xA002040]:
+        bad(f"vertex draw {[hex(v) for v in vd]} is not the quad's tables")
+    at = q.get("attr")
+    if at is None or len(at) != 8:
+        bad("missing fbd attrib line")
+    else:
+        fx, fy = struct.unpack("<ff", struct.pack("<II", at[0], at[1]))
+        wx = 2.0 * x / FRAME_W - 1.0
+        wy = 2.0 * y / FRAME_H - 1.0
+        if abs(fx - wx) > 1e-5 or abs(fy - wy) > 1e-5:
+            bad(f"vertex 0 is ({fx:.5f},{fy:.5f}), not the corner "
+                f"({wx:.5f},{wy:.5f})")
+        if at[2] != 0 or at[3] != 0x3F800000:
+            bad(f"vertex 0 z/w {at[2]:#x}/{at[3]:#x} is not 0/1")
+    ad = q.get("ad")
+    if ad is not None:
+        if ad[0] != 0xA008001 or ad[1] != 0x20 or ad[2] != 0xC0:
+            bad(f"attribute buffer {[hex(v) for v in ad[:3]]} is not "
+                "0xa008001/32/192")
+        if ad[3] != 0x2FC00000 or ad[5] != 0x2FC00000 or ad[6] != 0x10:
+            bad(f"attribute descriptors {[hex(v) for v in ad[3:]]} are not "
+                "RGBA32F at 0 and 16")
+    vr = q.get("vary")
+    if vr is not None:
+        if all(w == 0 for w in vr):
+            notes.append(f"quad {i}: varying buffer is all zero "
+                         "(the IDVS varying pass wrote nothing)")
+        else:
+            notes.append(f"quad {i}: varying buffer {[hex(w) for w in vr[:4]]}")
+
     notes.append(f"quad {i}: va {va:#x} pa {q['pa']:#x} stride {stride} "
                  f"rect {x},{y} {w}x{h} bound {tw}x{th} tiles")
     return fails, notes
@@ -285,6 +350,15 @@ def good_log():
         mx, my = x1 // TILE, y1 // TILE
         px0, px1 = x | (y << 16), x1 | (y1 << 16)
         t0, t1 = tx | (ty << 16), mx | (my << 16)
+        col = {"red": (0, 0, 1, 0), "green": (0, 1, 0, 0),
+               "blue": (1, 0, 0, 0), "white": (1, 1, 1, 0)}[name]
+        fx = 2.0 * x / FRAME_W - 1.0
+        fy = 2.0 * y / FRAME_H - 1.0
+        fbits = lambda f: struct.unpack("<I", struct.pack("<f", f))[0]
+        one = 0x3F800000
+        attr = [fbits(fx), fbits(fy), 0, one] + \
+               [one if c else 0 for c in col]
+        vary = [(one if c else 0) for c in col] * 2
         lines += [
             f"gpufs: draw quad target 0x20000000 pa 0x49400000 stride 7680 "
             f"rect {x},{y} {w}x{w}",
@@ -303,6 +377,12 @@ def good_log():
             "gpufs: fbd fragdraw 4=0xa019000 20=0xa0092a0 22=0xa002080",
             "gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
             "frag 0xa003200+160",
+            "gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 "
+            "20=0xa0092a0 22=0xa002040",
+            "gpufs: fbd attrib " + " ".join(f"0x{b:x}" for b in attr),
+            "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
+            "attr 0x2fc00000 0x0 0x2fc00000 0x10",
+            "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in vary),
             f"gpufs: quadtest {name} ok at {x + 32},200",
         ]
     return "\n".join(lines) + "\n"
@@ -331,6 +411,9 @@ def full_frame(log):
         elif "fbd shaders" in line:
             line = ("gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
                     "frag 0xa003100+160")
+        elif "fbd vertdraw" in line:
+            line = ("gpufs: fbd vertdraw 4=0x0 16=0x0 18=0x0 "
+                    "20=0x0 22=0x0")
         lines.append(line)
     return "\n".join(lines) + "\n"
 

@@ -36,6 +36,12 @@ CTX = re.compile(
 HEAP = re.compile(
     r"tiler heap base=(0x[0-9a-f]+) bottom=(0x[0-9a-f]+) top=(0x[0-9a-f]+)")
 PL = re.compile(r"tiler pl ((?:0x[0-9a-f]+ ?){4,16})")
+HEAPNZ = re.compile(
+    r"tiler heap nz=(\d+) of (\d+)((?: 0x[0-9a-f]+:0x[0-9a-f]+)*)")
+HEAPAT = re.compile(r"tiler heap at 0 (0x[0-9a-f]+) (0x[0-9a-f]+) "
+                    r"0x8000 (0x[0-9a-f]+) (0x[0-9a-f]+) "
+                    r"\.40 (0x[0-9a-f]+) (0x[0-9a-f]+) "
+                    r"\.d200 (0x[0-9a-f]+) (0x[0-9a-f]+)")
 LEVEL = re.compile(
     r"tiler ts (\d+) tile (\d+),(\d+) hdr (0x[0-9a-f]+) (0x[0-9a-f]+) "
     r"body (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)")
@@ -65,6 +71,17 @@ def parse(log):
         m = PL.search(line)
         if m:
             out["plwords"] = [int(w, 16) for w in m.group(1).split()]
+            continue
+        m = HEAPNZ.search(line)
+        if m:
+            pairs = re.findall(r"0x([0-9a-f]+):0x([0-9a-f]+)", m.group(3))
+            out["heapnz"] = {
+                "nz": int(m.group(1)), "of": int(m.group(2)),
+                "first": [(int(a, 16), int(b, 16)) for a, b in pairs]}
+            continue
+        m = HEAPAT.search(line)
+        if m:
+            out["heapatt"] = [int(g, 16) for g in m.groups()]
             continue
         m = LEVEL.search(line)
         if m:
@@ -111,6 +128,20 @@ def decode(d, label=""):
               f"bottom {d['bottom']:#x} ({used:#x} used)")
         if used == 0:
             print(f"{label}tiler: NO heap allocation: the tiler wrote nothing")
+
+    h = d.get("heapnz")
+    if h:
+        print(f"{label}tiler: heap scan {h['nz']} non-zero words of {h['of']}")
+        if h["nz"] == 0:
+            print(f"{label}tiler: the tiler wrote NOTHING in [base,bottom)")
+        else:
+            print(f"{label}tiler: first " +
+                  " ".join(f"{o:#x}:{v:#x}" for o, v in h["first"]))
+        if h["nz"] > h["of"]:
+            fails.append(f"heap scan count {h['nz']} > {h['of']}")
+        for o, v in h["first"]:
+            if o >= h["of"] * 4:
+                fails.append(f"heap scan offset {o:#x} outside the range")
 
     if pl == 0:
         print(f"{label}tiler: NO polygon list: the fragment job waits for one")
@@ -166,6 +197,10 @@ def fixture(good=True):
              "heap=0x8009480",
              "gpufs: tiler heap base=0x8000000 bottom=0x8008100 "
              "top=0x8400000",
+             "gpufs: tiler heap nz=3 of 8256 0x8000:0x8008020 "
+             "0x8004:0x1 0x40:0x0",
+             "gpufs: tiler heap at 0 0x0 0x0 0x8000 0x8008020 0x1 "
+             "0x40 0x0 0x0 0xd1f8 0x0 0x0",
              "gpufs: tiler pl 0x0 0x0 0x0 0x0 0x0 0x0 0x0 0x0"]
     # level 1 (32px): tile (5,5); level 2 (64px): tile (2,2)
     h1 = "0x8008010 0x1" if good else "0x0 0x0"
