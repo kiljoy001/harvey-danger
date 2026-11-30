@@ -78,10 +78,18 @@ SOURCES = [
     "l.S", "context.S",
     "main.c", "start.c", "mmu.c", "arch.c", "div.c", "lock.c", "console.c",
     "mach.c", "platform.c", "qmalloc.c", "phys.c", "config.c", "procarch.c",
-    "timer.c", "syscall.c", "elf32.c", "touch.c", "touchfs.c",
-    "touchhw.c", "touchhw_pure.c", "hwguard.c",
-    "usbprobe.c", "usbprobe_pure.c",
+    "timer.c", "syscall.c", "elf32.c", "touch.c", "touchfs.c", "hwguard.c",
 ]
+
+# The touch diagnostic and the USB probe are not part of the default kernel:
+# they are built only for the switch that runs them, so a plain image has no
+# dead diag/probe text at all (not merely an unreferenced one).
+PROBE_SOURCES = {
+    "touchhw.c": ("ARM32TOUCHDIAG", "ARM32TESTGPIO"),
+    "touchhw_pure.c": ("ARM32TOUCHDIAG", "ARM32TESTGPIO"),
+    "usbprobe.c": ("ARM32USBPROBE",),
+    "usbprobe_pure.c": ("ARM32USBPROBE",),
+}
 LIBC = ROOT / "sys/src/libc"
 
 
@@ -302,6 +310,9 @@ def main() -> None:
     # the kernel links at the bootloader's load address.
     ldscript = ARCH / "kernel.ld"
     sources = list(SOURCES)
+    for name, switches in PROBE_SOURCES.items():
+        if any(os.environ.get(s) == "1" for s in switches):
+            sources.append(name)
     if args.board == "goyave":
         CFLAGS.append("-DBOARD_GOYAVE")
         sources.append("goyave.c")
