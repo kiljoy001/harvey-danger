@@ -331,7 +331,7 @@ arm32kernfault(u32 pc, int exec)
 		far = arm32dfar();
 		ftype = (arm32dfsr() & (1U<<11)) ? FT_WRITE : FT_READ;
 	}
-	if(arm32touchfault(far))
+	if(hwfault(far))
 		return;
 	dofault(far, pc, ftype, 0);
 }

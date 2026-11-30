@@ -14,6 +14,7 @@
 #include "arm.h"
 #include "ureg.h"
 #include "touch.h"
+#include "hwguard.h"
 
 enum {
 #ifdef BOARD_GOYAVE
@@ -132,7 +133,7 @@ userprobe(void *arg)
 	touchdiag();
 #endif
 #ifdef ARM32TESTGUARD
-	touchguardtest();
+	hwguardtest();
 	{
 		Proc *up = externup();
 		print("guard: sleep\n");
