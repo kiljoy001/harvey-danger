@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <string.h>
 #include "touchhw.h"
 
 static int fails;
@@ -10,6 +11,132 @@ eq(char *what, unsigned got, unsigned want)
 		printf("FAIL %-18s got %#x want %#x\n", what, got, want);
 		fails++;
 	}
+}
+
+
+/*
+ * A fake Sprd I2C controller, close enough to the vendor's register contract
+ * (i2c-sprd.c:42-78,118-203,205-247) to catch a wrong command sequence:
+ *
+ *   - CTL bit 0 is INT, CMD bit 7 is BUSY and CMD bit 6 is ACK; they are
+ *     different registers, which is the bug this test exists for.
+ *   - after a command the controller becomes busy, reports INT when the
+ *     transfer completes, and keeps BUSY set for a few more access cycles
+ *     (the vendor waits for BUSY before acknowledging the interrupt).
+ *   - a CMD write while BUSY is set is dropped, as the controller cannot
+ *     accept a new command mid-transfer.
+ *   - the received byte lands in CMD[15:8].
+ */
+enum {
+	FCtl = 0x00,
+	FCmd = 0x04,
+
+	FCtlInt = 1 << 0,
+
+	FCmdIntAck = 1 << 0,
+	FCmdTxAck = 1 << 1,
+	FCmdWrite = 1 << 2,
+	FCmdRead = 1 << 3,
+	FCmdStop = 1 << 4,
+	FCmdStart = 1 << 5,
+	FCmdAck = 1 << 6,
+	FCmdBusy = 1 << 7,
+};
+
+enum {
+	PNone,
+	PAddr,
+	PData,
+	PRead,
+};
+
+typedef struct Fake Fake;
+struct Fake {
+	unsigned ctl, cmd;
+	int pending, busyhold;
+	int phase, ncmd, lost;
+	int addr, nack, expect;
+	unsigned reg16;
+	unsigned char rx;
+	unsigned char regs[256];
+};
+
+static void
+fstep(Fake *f)
+{
+	if(f->pending > 0){
+		if(--f->pending == 0){
+			f->ctl |= FCtlInt;
+			f->cmd &= ~(FCmdStart | FCmdWrite | FCmdRead | FCmdStop |
+				FCmdTxAck);
+			if(f->nack)
+				f->cmd |= FCmdAck;
+			else
+				f->cmd &= ~FCmdAck;
+			if(f->phase == PRead)
+				f->cmd = (f->cmd & 0xff) | ((unsigned)f->rx << 8);
+			/* BUSY clears three access cycles after INT: the acknowledge write
+		 * lands while it is still set and is dropped. */
+			f->busyhold = 3;
+		}
+		return;
+	}
+	if(f->busyhold > 0 && --f->busyhold == 0)
+		f->cmd &= ~FCmdBusy;
+}
+
+static unsigned
+frd(I2cBus *b, unsigned off)
+{
+	Fake *f = b->aux;
+
+	fstep(f);
+	if(off == FCtl)
+		return f->ctl;
+	return f->cmd;
+}
+
+static void
+fwr(I2cBus *b, unsigned off, unsigned v)
+{
+	Fake *f = b->aux;
+
+	if(off != FCmd)
+		return;
+	fstep(f);
+	if(f->cmd & FCmdBusy){
+		f->lost++;
+		return;
+	}
+	if(v & FCmdIntAck){
+		f->ctl &= ~FCtlInt;
+		return;
+	}
+	f->cmd = (f->cmd & 0xff00) | (v & 0xff) | FCmdBusy;
+	if(!(v & FCmdRead))
+		f->cmd = (f->cmd & 0xff) | (v & 0xff00);
+	/* A command needs a few access cycles, so a poll issued right after
+	 * the previous command can still see that command's INT. */
+	f->pending = 4;
+	f->ncmd++;
+	if(v & FCmdStart){
+		f->phase = PAddr;
+		f->addr = (v >> 8) >> 1;
+		f->nack = f->expect != 0 && f->addr != f->expect;
+	} else if(v & FCmdWrite){
+		f->reg16 = (f->reg16 << 8) | ((v >> 8) & 0xff);
+		f->phase = PData;
+		f->cmd = (f->cmd & ~0xff00) | (v & 0xff00);
+	} else if(v & FCmdRead){
+		f->phase = PRead;
+		f->rx = f->regs[f->reg16 & 0xff];
+	}
+}
+
+static void
+fdelay(I2cBus *b)
+{
+	(void)b;
 }
 
 int
@@ -31,6 +158,52 @@ main(void)
 	/* READ|STOP|TX_ACK, READ alone */
 	eq("i2c read stop", i2c_read_cmd(1), 0x001a);
 	eq("i2c read", i2c_read_cmd(0), 0x0008);
+
+	/*
+	 * Full register read: START addr write, R0, R1, repeated START addr
+	 * read, one byte, NACK, STOP.  The value must be the byte the slave
+	 * returns, not (addr<<1)|1.
+	 */
+	{
+		Fake f;
+		I2cBus b;
+		unsigned char v;
+		int rc;
+
+		memset(&f, 0, sizeof f);
+		f.regs[0x21] = 0x5a;
+		f.expect = 0x48;
+		b.rd = frd;
+		b.wr = fwr;
+		b.delay = fdelay;
+		b.aux = &f;
+		rc = i2c_seq_reg_read(&b, 0x48, 0x00, 0x21, &v, 1);
+		eq("i2c seq rc", (unsigned)rc, 0);
+		eq("i2c seq value", v, 0x5a);
+		eq("i2c seq lost writes", (unsigned)f.lost, 0);
+		eq("i2c seq commands", (unsigned)f.ncmd, 5);
+	}
+	/* A device that does not acknowledge must be reported, not read. */
+	{
+		Fake f;
+		I2cBus b;
+		unsigned char v = 0;
+		int rc;
+
+		memset(&f, 0, sizeof f);
+		f.regs[0x00] = 0x11;
+		f.expect = 0x48;
+		b.rd = frd;
+		b.wr = fwr;
+		b.delay = fdelay;
+		b.aux = &f;
+		rc = i2c_seq_reg_read(&b, 0x20, 0x00, 0x01, &v, 1);
+		if(rc == 0){
+			printf("FAIL %-18s got rc 0 want nonzero\n", "i2c nack");
+			fails++;
+		}
+		eq("i2c nack value", v, 0);
+	}
 
 	if(fails)
 		printf("%d adi/i2c encoding case(s) FAILED\n", fails);

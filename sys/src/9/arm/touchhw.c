@@ -133,101 +133,53 @@ wr(u32 a, u32 v)
 	hwwr(a, v, "touch");
 }
 
-/* Poll CTL/CMD status as i2c-sprd.c:145-166. */
-static int
-i2cwait(u32 off, u32 bit, int set)
+/*
+ * The Sprd I2C command sequence lives in touchhw_pure.c so the host tests
+ * can drive it against a fake controller; this only supplies the register
+ * access and the poll delay.
+ */
+static unsigned
+i2cbusrd(I2cBus *b, unsigned off)
 {
-	int i;
-
-	for(i = 0; i < 5000; i++){
-		if(((rd(I2c1 + off) & bit) != 0) == set)
-			return 0;
-		microdelay(1);
-	}
-	return -1;
+	USED(b);
+	return rd(I2c1 + off);
 }
 
 static void
-i2cclrint(void)
+i2cbuswr(I2cBus *b, unsigned off, unsigned v)
 {
-	wr(I2c1 + I2cCmd, (rd(I2c1 + I2cCmd) & 0xff00) | 1);
+	USED(b);
+	wr(I2c1 + off, v);
 }
 
-static int
-i2cdone(void)
+static void
+i2cbusdelay(I2cBus *b)
 {
-	if(i2cwait(I2cCtl, I2cInt, 1) < 0)
-		return -1;
-	i2cclrint();
-	if(i2cwait(I2cCmd, I2cBusy, 0) < 0)
-		return -1;
-	if(i2cwait(I2cCmd, I2cAck, 0) < 0)
-		return -1;
-	return 0;
+	USED(b);
+	microdelay(1);
 }
 
-static int
-i2cbyte(int byte, int stop)
-{
-	wr(I2c1 + I2cCmd, i2c_write_cmd(byte, stop));
-	return i2cdone();
-}
+static I2cBus i2cbus = {
+	.rd = i2cbusrd,
+	.wr = i2cbuswr,
+	.delay = i2cbusdelay,
+};
 
-static int
-i2creadbyte(int stop, u8 *b)
-{
-	wr(I2c1 + I2cCmd, i2c_read_cmd(stop));
-	if(i2cdone() < 0)
-		return -1;
-	*b = (u8)(rd(I2c1 + I2cCmd) >> 8);
-	return 0;
-}
-
-static int
-i2cstart(int addr, int read)
-{
-	wr(I2c1 + I2cCtl, rd(I2c1 + I2cCtl) | I2cEn | I2cIe);
-	wr(I2c1 + I2cCmd, i2c_start_cmd(addr, read));
-	return i2cdone();
-}
-
-static int
-i2cwrite(int addr, u8 *b, int n, int stop)
-{
-	int i;
-
-	if(i2cstart(addr, 0) < 0)
-		return -1;
-	for(i = 0; i < n; i++)
-		if(i2cbyte(b[i], stop && i == n - 1) < 0)
-			return -1;
-	return 0;
-}
-
-static int
-i2cread(int addr, u8 *b, int n)
-{
-	int i;
-
-	if(i2cstart(addr, 1) < 0)
-		return -1;
-	for(i = 0; i < n; i++)
-		if(i2creadbyte(i == n - 1, &b[i]) < 0)
-			return -1;
-	return 0;
-}
-
-/* Write R0,R1 without stop, then repeated-start read: i2c-sprd.c:243-309. */
+/*
+ * Write R0,R1 without stop, then repeated-start read: i2c-sprd.c:243-309.
+ * The first byte of a read is the RX data in CMD[15:8], which only becomes
+ * valid after the interrupt has been acknowledged with BUSY clear.
+ */
 static int
 i2creg(int addr, u8 r0, u8 r1, u8 *b, int n)
 {
-	u8 reg[2];
+	int rc;
 
-	reg[0] = r0;
-	reg[1] = r1;
-	if(i2cwrite(addr, reg, 2, 0) < 0)
-		return -1;
-	return i2cread(addr, b, n);
+	rc = i2c_seq_reg_read(&i2cbus, addr, r0, r1, b, n);
+	if(rc < 0)
+		print("touch: i2c error %d at %#x reg %#x/%#x\n",
+			rc, addr, r0, r1);
+	return rc;
 }
 
 static int
