@@ -91,7 +91,16 @@ mmuswitch(Proc *p)
 		arm32mmurelease(p);
 		p->newtlb = 0;
 	}
-	arm32mmuswitch(p->MMU.mmul1pa);
+	/*
+	 * A user process created by rfork or exec starts with no table.
+	 * Installing the kernel table here would make every user fetch
+	 * fault against a table the fault handler is not filling; with no
+	 * peer to force another dispatch, it would never recover.
+	 */
+	if(p->MMU.mmul1pa == 0 && p->kp == 0)
+		arm32mmuinstall(p);
+	else
+		arm32mmuswitch(p->MMU.mmul1pa);
 }
 
 void
