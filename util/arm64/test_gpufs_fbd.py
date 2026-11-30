@@ -10,6 +10,7 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 10=0x1e00 ...
     gpufs: fbd fragjob 0=0xa000a 1=0xe000e 2=0xa009001 3=0x0
     gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 13=0x5 18=0xa0094c0
+    gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 13=0x6000 14=0xa003090 15=0x0
 
 The full-frame bound is what repainted the scanout with the render target's
 clear colour and timed out on the board: the fragment job clears and writes
@@ -70,7 +71,8 @@ def parse(log):
             quads[-1]["bound"] = tuple(int(g) for g in m.groups())
             continue
         for name, key in (("params", "params"), ("rt", "rt"),
-                          ("fragjob", "job"), ("ivj", "ivj")):
+                          ("fragjob", "job"), ("ivj", "ivj"),
+                          ("vsrsd", "vs")):
             w = words(line, name)
             if w is not None:
                 quads[-1][key] = w
@@ -165,6 +167,29 @@ def check(q, i):
             "changed")
     notes.append(f"quad {i}: ivj {nvert} vertices, {nindex} indices")
 
+    # The vertex RSD carries the primary and the IDVS secondary (varying)
+    # shader addresses.  gpucc writes both as 0xdeadb0xx placeholders and
+    # gpufs must rebase both: an unpatched secondary makes the fragment
+    # job's varying pass jump to 0xdeadb090 and never complete.
+    vs = q.get("vs", {})
+    if not vs:
+        bad("missing fbd vsrsd line")
+        return fails, notes
+    if vs.get(0) != 0xA003000:
+        bad(f"vertex shader {vs.get(0, 0):#x} is not 0xa003000")
+    if vs.get(3) != 0x00030002:
+        bad(f"vertex RSD counts {vs.get(3, 0):#x} are not 2 attrs / 3 varyings")
+    if vs.get(0x0D) != 0x00006000:
+        bad(f"secondary preload {vs.get(0x0D, 0):#x} is not 0x6000")
+    sec = vs.get(0x0E, 0)
+    if (sec & 0xFFFFF000) == 0xDEADB000 or sec == 0:
+        bad(f"secondary shader {sec:#x} is the dead placeholder")
+    elif sec != 0xA003090:
+        bad(f"secondary shader {sec:#x} is not the primary + 0x90")
+    if vs.get(0x0F) != 0:
+        bad(f"secondary shader high word {vs.get(0x0F, 0):#x} is not 0")
+    notes.append(f"quad {i}: vs 0x{vs.get(0, 0):x} secondary 0x{sec:x}")
+
     notes.append(f"quad {i}: va {va:#x} pa {q['pa']:#x} stride {stride} "
                  f"rect {x},{y} {w}x{h} bound {tw}x{th} tiles")
     return fails, notes
@@ -216,6 +241,8 @@ def good_log():
             f"gpufs: fbd fragjob 0=0x{t0:x} 1=0x{t1:x} 2=0x{fbdva | 1:x} 3=0x0",
             "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 "
             "13=0x5 18=0xa0094c0",
+            "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
+            "13=0x6000 14=0xa003090 15=0x0",
             f"gpufs: quadtest {name} ok at {x + 32},200",
         ]
     return "\n".join(lines) + "\n"
@@ -236,6 +263,9 @@ def full_frame(log):
         elif "fbd ivj" in line:
             line = ("gpufs: fbd ivj 4=0x10015 8=0x2 9=0x28000000 "
                     "10=0x18030008 13=0x5 18=0xa0094c0")
+        elif "fbd vsrsd" in line:
+            line = ("gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
+                    "13=0x6000 14=0xdeadb090 15=0x0")
         lines.append(line)
     return "\n".join(lines) + "\n"
 

@@ -1120,7 +1120,7 @@ quadverts(void *p)
  * a serial log.
  */
 static void
-fbddump(u32 *d)
+fbddump(u32 *d, u32 *vs)
 {
 	u32 *rt = d + 0x80/4;
 	u32 *jp = d + 0x580/4 + 8;
@@ -1135,6 +1135,8 @@ fbddump(u32 *d)
 	      jp[0], jp[1], jp[2], jp[3]);
 	print("gpufs: fbd ivj 4=%#ux 8=%#ux 9=%#ux 10=%#ux 13=%#ux 18=%#ux\n",
 	      ivj[4], ivj[8], ivj[9], ivj[10], ivj[0x0D], ivj[0x12]);
+	print("gpufs: fbd vsrsd 0=%#ux 3=%#ux 12=%#ux 13=%#ux 14=%#ux 15=%#ux\n",
+	      vs[0], vs[3], vs[0x0C], vs[0x0D], vs[0x0E], vs[0x0F]);
 }
 
 static void
@@ -1232,6 +1234,19 @@ gpudraw(Gpu *g, int mode)
 		        sizeof shader_vert_rsd);
 	}
 	*(u32 *)(pool + 0x2000) = 0xa003000;
+	/*
+	 * A vertex shader with a generic varying has an IDVS secondary
+	 * (varying) shader at an offset in the same binary, and the RSD
+	 * carries its absolute address.  gpucc leaves both as 0xdeadb0xx
+	 * placeholders; only the primary was rebased, so the fragment
+	 * job's varying pass jumped to 0xdeadb090 and never completed.
+	 */
+	{
+		u32 *rsd = (u32 *)(pool + 0x2000);
+
+		if((rsd[0x0E] & 0xFFFFF000) == 0xDEADB000)
+			rsd[0x0E] = 0xA003000 + (rsd[0x0E] & 0xFFF);
+	}
 
 	if(mode == 9){
 		/* Two attributes in one buffer, six vertices of varyings. */
@@ -1344,7 +1359,7 @@ gpudraw(Gpu *g, int mode)
 				      quadx, quady, quadx + quadw - 1,
 				      quady + quadh - 1, (int)tx, (int)ty,
 				      (int)mx, (int)my);
-				fbddump(d);
+				fbddump(d, (u32 *)(pool + 0x2000));
 			}
 		}
 		print("gpufs: draw target scanout %#llux stride %ud %s\n",
