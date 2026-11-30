@@ -11,7 +11,7 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd fragjob 0=0xa000a 1=0xe000e 2=0xa009001 3=0x0
     gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 13=0x5 18=0xa0094c0
     gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 13=0x6000 14=0xa003090 15=0x0
-    gpufs: fbd fragdraw 4=0xc000000 20=0xa0092a0 22=0xa002080
+    gpufs: fbd fragdraw 0=0xc3 4=0xc000000 20=0xa0092a0 22=0xa002080
     gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 frag 0xa003200+160
     gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 20=0xa0092a0 22=0xa002040
     gpufs: fbd attrib 0xbf533333 0xbf533333 0x0 0x3f800000 0x0 0x0 0x3f800000 0x0
@@ -64,6 +64,9 @@ def words(line, name):
 VERTDRAW = re.compile(
     r"fbd vertdraw 4=(0x[0-9a-f]+) 16=(0x[0-9a-f]+) 18=(0x[0-9a-f]+) "
     r"20=(0x[0-9a-f]+) 22=(0x[0-9a-f]+)")
+FRAGDRAW = re.compile(
+    r"fbd fragdraw 0=(0x[0-9a-f]+) 4=(0x[0-9a-f]+) 20=(0x[0-9a-f]+) "
+    r"22=(0x[0-9a-f]+)")
 ATTR = re.compile(r"fbd attrib ((?:0x[0-9a-f]+ ?){8})")
 ATTRDESC = re.compile(
     r"fbd attrdesc abuf (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) "
@@ -96,6 +99,13 @@ def parse(log):
         m = BOUND.search(line)
         if m:
             quads[-1]["bound"] = tuple(int(g) for g in m.groups())
+            continue
+        m = FRAGDRAW.search(line)
+        if m:
+            vals = [int(g, 16) for g in m.groups()]
+            quads[-1]["fd0"] = vals
+            quads[-1]["fd"] = {0: vals[0], 4: vals[1],
+                               20: vals[2], 22: vals[3]}
             continue
         m = VERTDRAW.search(line)
         if m:
@@ -261,6 +271,11 @@ def check(q, i):
         return fails, notes
     if fd.get(4) != 0xC000000:
         bad(f"frag position {fd.get(4, 0):#x} is not 0xc000000 (VarVa)")
+    fd0 = q.get("fd0")
+    if fd0 is not None:
+        if (fd0[0] & ((1 << 6) | (1 << 7))) != ((1 << 6) | (1 << 7)):
+            bad(f"frag draw word 0 {fd0[0]:#x} does not cull both faces "
+                "(the clear must be the only colour)")
     if fd.get(20) != 0xA0092A0:
         bad(f"frag varying buffers {fd.get(20, 0):#x} is not 0xa0092a0")
     if fd.get(22) != 0xA002080:
@@ -431,7 +446,7 @@ def good_log():
             "13=0x5 18=0xa0094c0",
             "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
             "13=0x6000 14=0xa003090 15=0x0",
-            "gpufs: fbd fragdraw 4=0xc000000 20=0xa0092a0 22=0xa002080",
+            "gpufs: fbd fragdraw 0=0xc3 4=0xc000000 20=0xa0092a0 22=0xa002080",
             "gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
             "frag 0xa003200+160",
             "gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 "
@@ -467,7 +482,7 @@ def full_frame(log):
             line = ("gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
                     "13=0x6000 14=0xdeadb090 15=0x0")
         elif "fbd fragdraw" in line:
-            line = "gpufs: fbd fragdraw 4=0xc000000 20=0x0 22=0x0"
+            line = "gpufs: fbd fragdraw 0=0x3 4=0xc000000 20=0x0 22=0x0"
         elif "fbd shaders" in line:
             line = ("gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
                     "frag 0xa003100+160")

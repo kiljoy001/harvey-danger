@@ -1166,8 +1166,9 @@ fbddump(Gpu *g, u32 *d, u32 *vs)
 	      ivj[4], ivj[8], ivj[9], ivj[10], ivj[0x0D], ivj[0x12]);
 	print("gpufs: fbd vsrsd 0=%#ux 3=%#ux 12=%#ux 13=%#ux 14=%#ux 15=%#ux\n",
 	      vs[0], vs[3], vs[0x0C], vs[0x0D], vs[0x0E], vs[0x0F]);
-	print("gpufs: fbd fragdraw 4=%#ux 20=%#ux 22=%#ux\n",
-	      d[0x380/4 + 4], d[0x380/4 + 20], d[0x380/4 + 22]);
+	print("gpufs: fbd fragdraw 0=%#ux 4=%#ux 20=%#ux 22=%#ux\n",
+	      d[0x380/4 + 0], d[0x380/4 + 4], d[0x380/4 + 20],
+	      d[0x380/4 + 22]);
 	print("gpufs: fbd shaders vs %#x+%ud sec %#ux frag %#ux+%ud\n",
 	      0xA003000, (u32)sizeof shader_fillvert_bin, vs[0x0E],
 	      d[0x240/4], (u32)sizeof shader_fillfrag_bin);
@@ -1581,6 +1582,18 @@ gpudraw(Gpu *g, int mode)
 				d[0xB0/4 + 1] = quadc0;
 				d[0xB0/4 + 2] = quadc0;
 				d[0xB0/4 + 3] = quadc0;
+				/*
+				 * Cull both faces in the tiler's draw (DRAW
+				 * bits 6/7, v7.xml:655-657; panvk sets them
+				 * in panvk_emit_tiler_dcd, panvk_vX_cmd_
+				 * draw.c:1003-1005).  The tiler produced one
+				 * of the two triangles and the fragment
+				 * shader read the position varying (z=0.5,
+				 * w=1 -> 0x80ffff) over that half; with no
+				 * primitive the job only applies the clear,
+				 * so the whole quad is the colour.
+				 */
+				d[0x380/4] |= (1 << 6) | (1 << 7);
 				u32 ty = (u32)(quady >> TileShift);
 				u32 mx = (u32)((quadx + quadw - 1) >> TileShift);
 				u32 my = (u32)((quady + quadh - 1) >> TileShift);
@@ -2071,7 +2084,7 @@ quadtest(Gpu *g)
 	};
 	Fbinfo fi;
 	int i, ok, x, y;
-	u32 v;
+	u32 v, v0, v1, c;
 
 	if(fbinfo(&fi) < 0){
 		print("gpufs: quadtest: no scanout buffer\n");
@@ -2091,18 +2104,25 @@ quadtest(Gpu *g)
 		quadw = quadh = 64;
 		quadc0 = quadc1 = t[i].c;
 		gpudraw(g, 9);
-		if(fbword((u64)y*fi.stride + (u64)x*4, &v) < 0){
+		if(fbword((u64)y*fi.stride + (u64)x*4, &v) < 0 ||
+		   fbword((u64)(y - 16)*fi.stride + (u64)(x - 16)*4, &v0) < 0 ||
+		   fbword((u64)(y + 16)*fi.stride + (u64)(x + 16)*4, &v1) < 0){
 			print("gpufs: quadtest %s: read %d,%d: %r\n",
 			      t[i].name, x, y);
 			ok = 0;
 			continue;
 		}
 		/* X/alpha is not part of the colour; the scanout and the
-		 * render target may not agree on it. */
-		print("gpufs: quadtest %s %#ux at %d,%d -> %#ux (x=%#ux) %s\n",
-		      t[i].name, t[i].c, x, y, v, v >> 24,
-		      (v & 0xffffff) == (t[i].c & 0xffffff) ? "ok" : "WRONG");
-		if((v & 0xffffff) != (t[i].c & 0xffffff))
+		 * render target may not agree on it.  Sample both triangle
+		 * halves as well as the centre: a shader covering only
+		 * one of them used to leave the upper-left cyan. */
+		c = t[i].c & 0xffffff;
+		print("gpufs: quadtest %s %#ux at %d,%d -> %#ux %#ux %#ux %s\n",
+		      t[i].name, t[i].c, x, y, v0, v, v1,
+		      (v0 & 0xffffff) == c && (v & 0xffffff) == c &&
+		      (v1 & 0xffffff) == c ? "ok" : "WRONG");
+		if((v0 & 0xffffff) != c || (v & 0xffffff) != c ||
+		   (v1 & 0xffffff) != c)
 			ok = 0;
 	}
 	print("HARVEY-ARM64 GPU QUAD %s\n", ok ? "PASS" : "FAIL");
