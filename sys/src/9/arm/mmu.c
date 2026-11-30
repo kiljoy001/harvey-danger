@@ -105,6 +105,15 @@ arm32mmuinit(void)
 	 */
 	arm32l1[0xfff] = section(PHYSDRAM, AttrNormal);
 
+	/*
+	 * The bootloader may hand us D-cache enabled (the Linux protocol
+	 * only promises the MMU off).  The L1 writes above are then still
+	 * in the cache, and the table walker after arm32mmuenable() reads
+	 * physical memory: clean the table to PoC first or the first fetch
+	 * after the switch takes a translation fault.
+	 */
+	arm32cacheclean(arm32l1, sizeof arm32l1);
+
 	arm32setttbr0((u32)arm32l1);
 	arm32setdacr(0x55555555);	/* all domains: client */
 	arm32tlbflush();
