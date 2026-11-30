@@ -140,6 +140,19 @@ userprobe(void *arg)
 		return;
 	}
 	diag("elf: entry %p sp %p image %d bytes\n", entry, sp, (int)n);
+#if ARM32DIAG
+	diag("user: entry %p sp %p kzero %p ktzero %p ustktop %p utzero %p\n",
+		entry, sp, (u32)KZERO, (u32)KTZERO, (u32)USTKTOP, (u32)UTZERO);
+	diag("user: dbgreg %p mmu %p schedpc %p schedsp %p\n",
+		up->dbgreg, up->MMU.mmul1pa, up->sched.pc, up->sched.sp);
+#ifdef ARM32_DIAGSPIN
+	{
+		volatile u64 nspin;
+		for(nspin = 0; nspin < 3000000000ULL; nspin++)
+			;
+	}
+#endif
+#endif
 	up->kp = 0;
 	kstrdup(&up->user, eve);
 	procpriority(up, PriNormal, 0);

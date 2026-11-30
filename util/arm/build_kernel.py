@@ -280,6 +280,8 @@ def main() -> None:
     CFLAGS.extend(["-I", str(out)])
     if os.environ.get("ARM32DIAG") == "1":
         CFLAGS.append("-DARM32DIAG=1")
+    if os.environ.get("ARM32DIAGSPIN") == "1":
+        CFLAGS.append("-DARM32_DIAGSPIN=1")
 
     # Board selection: the goyave parts live behind -DBOARD_GOYAVE and
     # the kernel links at the bootloader's load address.
