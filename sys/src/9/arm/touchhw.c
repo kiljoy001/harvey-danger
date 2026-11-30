@@ -282,8 +282,6 @@ tspvendor(void)
 		g81, g83, type, type == 3 ? "G1F" : "mms400");
 }
 
-static int touchirqs;
-
 static void
 shortpkt(u8 *b, int n)
 {
@@ -298,24 +296,44 @@ shortpkt(u8 *b, int n)
 /*
  * Thirty-second touch watch without the GPIO block.
  *
- * The event info byte is R0=2 R1=0x10; a non-zero info carries an event
- * packet of (info & 0x7f) bytes.  The packet is read in one block starting
- * at 0x10 (info plus data), the form the vendor driver uses: the read to
- * the end of the packet deasserts INT, so no GPIO acknowledge is needed
- * (melfas_mms400.c: MIP_R1_EVENTS_INFO / MIP_R1_EVENTS).
+ * The event packet is read the way the vendor driver reads it: packet info
+ * at R0=2 R1=0x10, then the data at R1=0x11 (melfas_mms400_reg.h:45-46
+ * MIP_R1_EVENT_PACKET_INFO/PACKET_DATA; the driver reads info plus the
+ * first event at 0x10 and the rest at 0x11, melfas_mms400.c:493-516).
+ * The size is info & 0x7f bytes of data, six per event for format 0; the
+ * read to the end deasserts INT, so no GPIO acknowledge is needed.
  *
  * The window is real time from fastticks(): the AON counter on goyave, the
- * tick-maintained fasttime on virt.  A packet is polled every 50 ms and a
- * heartbeat is printed each second, so a dead controller or bus is visible
- * without filling the screen.
+ * tick-maintained fasttime on virt.  A packet is polled every 50 ms, the
+ * banner and a countdown are repeated every 2 s and a heartbeat is printed
+ * each second, so a dead controller or bus is visible without long lines.
+ * The loop is bounded in both time and polls.
  */
+static void
+handlepkt(u8 *b, int size, int esize, int *pkts)
+{
+	int i;
+	MipPacket p;
+
+	shortpkt(b, size + 1);
+	(*pkts)++;
+	if(mip_parse(b, size + 1, esize, &p) == 0){
+		if(p.alert)
+			print("touch: alert %d\n", p.alert);
+		for(i = 0; i < p.nevent; i++)
+			print("touch: ev %d %d %d %d\n", p.ev[i].id,
+				p.ev[i].x, p.ev[i].y, p.ev[i].down);
+	}else
+		print("touch: parser rejected\n");
+}
+
 void
 touchpoll(int haveTouch, int esize)
 {
+	static u8 fake[7] = { 0x06, 0xC1, 0x21, 0x23, 0x34, 0x0A, 0x14 };
 	u64 start, hz, now, next;
-	int left, lastleft, beat, polls, pkts, size, i;
-	u8 b[64];
-	MipPacket p;
+	int left, lastleft, beat, polls, pkts, size;
+	u8 info, data[64], pkt[65];
 
 	print("touch: TOUCH THE SCREEN NOW (30 s)\n");
 	start = fastticks(&hz);
@@ -323,34 +341,36 @@ touchpoll(int haveTouch, int esize)
 	lastleft = -1;
 	beat = -1;
 	for(;;){
+		if(polls > 2000){
+			print("touch: watch bounded out\n");
+			break;
+		}
 		now = fastticks(&hz);
 		if(now - start >= 30 * hz)
 			break;
 		left = 30 - (int)((now - start) / hz);
-		if(left != lastleft && left % 5 == 0){
+		if(left != lastleft && left % 2 == 0){
 			lastleft = left;
-			print("touch: %d s left\n", left);
+			print("touch: TOUCH THE SCREEN NOW - %d s left\n",
+				left);
 		}
 		if((int)((now - start) / hz) != beat){
 			beat = (int)((now - start) / hz);
 			print("touch: beat %d pkts %d\n", beat, pkts);
 		}
-		if(haveTouch && i2creg(TouchAddr, 2, 0x10, b, 1) == 0){
-			size = b[0] & 0x7f;
-			if(size > 0 && size + 1 <= (int)sizeof b &&
-			   i2creg(TouchAddr, 2, 0x10, b, size + 1) == 0){
-				pkts++;
-				shortpkt(b, size + 1);
-				if(mip_parse(b, size + 1, esize, &p) == 0){
-					if(p.alert)
-						print("touch: alert %d\n", p.alert);
-					for(i = 0; i < p.nevent; i++)
-						print("touch: ev id %d x %d y %d down %d\n",
-							p.ev[i].id, p.ev[i].x,
-							p.ev[i].y, p.ev[i].down);
-				}else
-					print("touch: parser rejected\n");
+		if(haveTouch){
+			if(i2creg(TouchAddr, 2, 0x10, &info, 1) == 0){
+				size = info & 0x7f;
+				if(size > 0 && size <= (int)sizeof data &&
+				   i2creg(TouchAddr, 2, 0x11, data, size) == 0){
+					pkt[0] = info;
+					memmove(pkt + 1, data, size);
+					handlepkt(pkt, size, esize, &pkts);
+				}
 			}
+		}else if(polls % 20 == 0){
+			/* Test hook: one synthetic 6-byte press a second. */
+			handlepkt(fake, 6, esize, &pkts);
 		}
 		polls++;
 		next = now + hz / 20;	/* 50 ms */
@@ -364,7 +384,7 @@ void
 touchdiag(void)
 {
 	u8 b[128];
-	int i, trigger, format, esize, eread, ferr, serr, acks;
+	int trigger, format, esize, eread, ferr, serr, acks;
 
 	print("touch: i2c1 %#x, probe %#x then %#x\n", I2c1, TouchAddr, AltAddr);
 	i2cinit();
