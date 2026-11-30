@@ -96,6 +96,36 @@ consoleuartinit(void)
 	addclock0link(consoleuartpoll, 20);
 }
 
+#ifdef ARM32TESTCONS
+/*
+ * Build-only: both a clock callback (timer interrupt, as the console input
+ * echo runs) and the boot process print at the same time.  ilock() is
+ * supposed to keep interrupts out of the console critical section; while it
+ * does not, the callback spins on the console lock the interrupted print
+ * holds and the machine freezes mid-line.
+ */
+static void
+consirqtick(void)
+{
+	print("irq-echo\n");
+}
+
+static void
+constest(void)
+{
+	u64 s, hz;
+
+	addclock0link(consirqtick, 5);
+	s = fastticks(&hz);
+	while(fastticks(&hz) - s < 3 * hz){
+		print("cons test line, a long line of text so the window is wide "
+			"enough to be hit by the clock: abcdefghijklmnopqrstuvwxyz\n");
+		microdelay(200);
+	}
+	print("cons: survived\n");
+}
+#endif
+
 /*
  * Load the embedded ELF32 program into this process and enter user mode.
  * It is linked at 0x10000, gets a stack page at USTKTOP, calls an invalid
@@ -129,6 +159,9 @@ userprobe(void *arg)
 	 * plan as amd64/aarch64.
 	 */
 	devtabinit();
+#ifdef ARM32TESTCONS
+	constest();
+#endif
 #ifdef ARM32TOUCHDIAG
 	touchdiag();
 #endif

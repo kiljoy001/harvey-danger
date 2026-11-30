@@ -87,6 +87,7 @@ u32 arm32timerprobeinterval(void);
 u32 arm32timerfreq(void);
 u64 arm32fastnow(void);
 void arm32clocktick(void);
+int _tas(int*);
 void arm32setportclock(int);
 int arm32portclock(void);
 void arm32kernelinit(void);

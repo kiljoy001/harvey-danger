@@ -308,18 +308,40 @@ kbdputsc(int c, int external)
  * the kernel libc's formatter, which has a smaller Lock), so provide the
  * interrupt-disabling variants here.
  */
+/*
+ * ilock must actually mask interrupts.  The console output path
+ * (putstrn -> kmesgputs/bootlogputs/consuartputs) is also reached from the
+ * timer interrupt by the console input echo (kbdputcclock -> consuartpoll
+ * -> consinput -> echo -> putstrn), and the kernel libc lock is a plain
+ * spin.  With interrupts left on, a tick inside a print spins on that same
+ * lock and freezes the machine mid-line (reproduced by ARM32TESTCONS).
+ * The saved CPSR is carried in Lock.pl for iunlock.
+ */
 void
 ilock(Lock *l)
 {
-	if(l != nil)
-		lock(l);
+	Mpl pl;
+
+	if(l == nil)
+		return;
+	pl = splhi();
+	while(_tas((int*)&l->key) != 0)
+		;
+	l->isilock = 1;
+	l->pl = pl;
 }
 
 void
 iunlock(Lock *l)
 {
-	if(l != nil)
-		unlock(l);
+	Mpl pl;
+
+	if(l == nil)
+		return;
+	pl = l->pl;
+	l->isilock = 0;
+	__atomic_store_n(&l->key, 0, __ATOMIC_RELEASE);
+	splx(pl);
 }
 
 void

@@ -300,6 +300,8 @@ def main() -> None:
         CFLAGS.append("-DARM32TESTPROF=1")
     if os.environ.get("ARM32USBPROBE") == "1":
         CFLAGS.append("-DARM32USBPROBE=1")
+    if os.environ.get("ARM32TESTCONS") == "1":
+        CFLAGS.append("-DARM32TESTCONS=1")
     if os.environ.get("ARM32TESTTOUCHPOLL") == "1":
         CFLAGS.append("-DARM32TESTTOUCHPOLL=1")
     guard = os.environ.get("ARM32TESTGUARD")
