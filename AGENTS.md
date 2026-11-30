@@ -456,6 +456,10 @@ true when written: check the code and `git log` before relying on them.
 
 ## Building and testing (arm32)
 
+- `python3 util/arm/build_userland.py` builds the ARM32 libc and the
+  embedded userland into `build/arm32-user/bin` (16 boot files).  Run it
+  once in a fresh worktree before the kernel build: without it the kernel
+  embeds no `/boot/init` and the guest exits at once.
 - `python3 util/arm/build_kernel.py` writes
   `build/arm32-kernel/harvey-arm32`; `sh util/arm/run_qemu.sh` boots it
   under QEMU `virt` (cortex-a7, 512 MiB).  Neither needs the arm64
