@@ -114,12 +114,22 @@ oslongjmp(void *regs, osjmpbuf env, int val)
 	longjmp(env, val);
 }
 
+/*
+ * This host has no threads: one Harvey process runs one VM, on the stack
+ * that disinit() drives with vmachine().  release() asks for a second VM
+ * thread when its queue is empty; running vmachine() here would re-enter the
+ * VM from inside the interpreter and never return.  The request is dropped
+ * and the caller carries on -- acquire() finds isched.idle set by release()
+ * and returns, so the syscall finishes on the same stack.  A second Dis
+ * thread would need a thread-backed kproc and a per-thread up.
+ */
 void
 kproc(char *name, void (*fn)(void *), void *arg, int flags)
 {
 	USED(name);
+	USED(fn);
+	USED(arg);
 	USED(flags);
-	fn(arg);
 }
 
 void
