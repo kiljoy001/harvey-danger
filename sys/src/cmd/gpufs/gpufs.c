@@ -1715,15 +1715,20 @@ gpudraw(Gpu *g, int mode)
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
 	if(mode == 9 && r == 0){
 		u32 *pb;
+		int i;
 
 		drvdmacache(DrvInval, g->pospa, 4096);
 		drvdmacache(DrvInval, g->varpa, 4096);
 		pb = g->posbuf;
-		print("gpufs: fbd posttiler pos %#ux %#ux %#ux %#ux\n",
-		      pb[0], pb[1], pb[2], pb[3]);
+		print("gpufs: fbd posttiler pos");
+		for(i = 0; i < 24; i++)
+			print(" %#ux", pb[i]);
+		print("\n");
 		pb = g->varbuf;
-		print("gpufs: fbd posttiler var %#ux %#ux %#ux %#ux\n",
-		      pb[0], pb[1], pb[2], pb[3]);
+		print("gpufs: fbd posttiler var");
+		for(i = 0; i < 12; i++)
+			print(" %#ux", pb[i]);
+		print("\n");
 		tilerdump(g);
 	}
 
@@ -1737,11 +1742,14 @@ gpudraw(Gpu *g, int mode)
 		/* The IDVS varying pass writes buffer 0 at 0xa019000. */
 		if(r == 0){
 			u32 *vv;
+			int i;
 
 			drvdmacache(DrvInval, g->varpa, 4096);
 			vv = (u32 *)g->varbuf;
-			print("gpufs: fbd vary %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
-			      vv[0], vv[1], vv[2], vv[3], vv[4], vv[5], vv[6], vv[7]);
+			print("gpufs: fbd vary");
+			for(i = 0; i < 12; i++)
+				print(" %#ux", vv[i]);
+			print("\n");
 		}
 		return;		/* the scanout is the target: quadtest reads it */
 	}

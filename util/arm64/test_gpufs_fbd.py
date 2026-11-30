@@ -72,14 +72,14 @@ ATTR = re.compile(r"fbd attrib ((?:0x[0-9a-f]+ ?){8})")
 ATTRDESC = re.compile(
     r"fbd attrdesc abuf (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) "
     r"attr (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)")
-VARY = re.compile(r"fbd vary ((?:0x[0-9a-f]+ ?){4,8})")
+VARY = re.compile(r"fbd vary ((?:0x[0-9a-f]+ ?){4,24})")
 MEM = re.compile(r"fbd mem pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
                  r"var=(0x[0-9a-f]+)")
 VARBASE = re.compile(r"fbd varbase drawbuf=(0x[0-9a-f]+) dbase=(0x[0-9a-f]+)")
 FRAGRSD = re.compile(
     r"fbd fragrsd 0=(0x[0-9a-f]+) 3=(0x[0-9a-f]+) 4=(0x[0-9a-f]+) "
     r"blend (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)")
-POSTT = re.compile(r"fbd posttiler (pos|var) ((?:0x[0-9a-f]+ ?){4})")
+POSTT = re.compile(r"fbd posttiler (pos|var) ((?:0x[0-9a-f]+ ?){4,24})")
 VARTAB = re.compile(
     r"fbd vartab gen=(0x[0-9a-f]+) pos=(0x[0-9a-f]+) v0=(0x[0-9a-f]+) "
     r"v1=(0x[0-9a-f]+) v2=(0x[0-9a-f]+) f0=(0x[0-9a-f]+)")
@@ -407,10 +407,16 @@ def check(q, i):
             bad(f"frag RSD counts {fr[1]:#x} are not 0 attributes / 1 varying")
     pt = q.get("pt", {})
     if "pos" in pt:
-        want = fbits(float(x))
-        if pt["pos"][0] != want or pt["pos"][1] != want:
-            bad(f"post-tiler position {[hex(v) for v in pt['pos'][:2]]} "
-                f"is not ({x}.0,{x}.0) = {want:#x}")
+        x1q, y1q = x + w - 1, y + h - 1
+        verts = [(x, y), (x1q, y), (x, y1q),
+                 (x1q, y), (x1q, y1q), (x, y1q)]
+        want = []
+        for vx, vy in verts:
+            want += [fbits(float(vx)), fbits(float(vy)),
+                     fbits(0.5), fbits(1.0)]
+        if pt["pos"][:24] != want:
+            bad(f"post-tiler position {[hex(v) for v in pt['pos'][:24]]} "
+                f"is not the six vertices {[hex(v) for v in want]}")
     vt = q.get("vt")
     if vt is None:
         bad("missing fbd vartab line")
@@ -449,8 +455,8 @@ def check(q, i):
     vw1 = (one if r else 0)
     vr = q.get("vary")
     if vr is not None:
-        want = [vw0, vw1, vw0, vw1]
-        if vr[:4] != want:
+        want = [vw0, vw1] * 6
+        if vr[:12] != want:
             bad(f"varying buffer {[hex(x) for x in vr[:4]]} is not the "
                 f"fp16 quad colour {[hex(x) for x in want]} "
                 "(position data would be 0x...4328)")
@@ -492,6 +498,7 @@ def good_log():
                     ("white", 1368)):
         y, w = 168, 64
         x1, y1 = x + w - 1, y + w - 1
+        x1q, y1q = x1, y1
         tx, ty = x // TILE, y // TILE
         mx, my = x1 // TILE, y1 // TILE
         px0, px1 = x | (y << 16), x1 | (y1 << 16)
@@ -512,7 +519,7 @@ def good_log():
         one16 = 0x3C00
         vw0 = (one16 if b else 0) | ((one16 if g else 0) << 16)
         vw1 = (one16 if r else 0)
-        vary = [vw0, vw1] * 4
+        vary = [vw0, vw1] * 6
         lines += [
             f"gpufs: draw quad target 0x20000000 pa 0x49400000 stride 7680 "
             f"rect {x},{y} {w}x{w}",
@@ -544,9 +551,13 @@ def good_log():
             "v1=0x17c39c00 v2=0x37c00000 f0=0x37c00000",
             "gpufs: fbd fragrsd 0=0xa003200 3=0x10000 4=0x40102200 "
             "blend 0x200 0xf0122122 0x19 0xed000",
-            f"gpufs: fbd posttiler pos 0x{fbits(float(x)):x} "
-            f"0x{fbits(float(x)):x} 0x3f000000 0x3f800000",
-            "gpufs: fbd posttiler var 0x0 0x0 0x0 0x0",
+            "gpufs: fbd posttiler pos " +
+            " ".join(f"0x{b:x}" for b in
+                     [z for vx, vy in ((x, y), (x1q, y), (x, y1q),
+                                       (x1q, y), (x1q, y1q), (x, y1q))
+                      for z in (fbits(float(vx)), fbits(float(vy)),
+                                fbits(0.5), fbits(1.0))]),
+            "gpufs: fbd posttiler var " + " ".join(f"0x{b:x}" for b in vary),
             "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in vary),
             f"gpufs: quadtest {name} ok at {x + 32},200",
         ]
