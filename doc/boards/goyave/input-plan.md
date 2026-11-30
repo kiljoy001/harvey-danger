@@ -186,7 +186,7 @@ access only; no `R0=0x0a/0x0c` write paths, no flash commands.
 
 ## From the firmware
 
-From Scott's M4HP disassembly (RE notes outside this tree).  The image in
+From the firmware RE (REA).  The image in
 the tree is
 `ports/goyave/upstream/vendor-touch/firmware/melfas/melfas_mms400.fw.ihex`;
 its first bytes decode to `MBN\x01M4HP`, and the `KANAS_*.mfsb` files
