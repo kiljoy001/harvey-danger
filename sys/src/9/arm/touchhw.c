@@ -35,12 +35,14 @@ enum {
 	AdiRdData	= 0x28,
 	GpioBase	= 0x40280000,
 	GpioGroup	= 0x80,
+	GpioData	= 0x00,
 	GpioDmsk	= 0x04,
 	GpioDir		= 0x08,
 	GpioIs		= 0x0c,
 	GpioIbe		= 0x10,
 	GpioIev		= 0x14,
 	GpioIe		= 0x18,
+	GpioRis		= 0x1c,
 	GpioMis		= 0x20,
 	GpioIc		= 0x24,
 	GpioInen	= 0x28,
@@ -325,10 +327,12 @@ touchdiag(void)
 	print("touch: GPIO82 level-low; 10 s level/counter:\n");
 	irqs = 0;
 	for(i = 0; i < 10; i++){
-		level = (rd(GpioReg + GpioMis) & GpioBit) != 0;
-		if(level)
+		level = (rd(GpioReg + GpioData) & GpioBit) != 0;
+		if(rd(GpioReg + GpioMis) & GpioBit)
 			irqs++;
-		print("touch: gpio82 level %d irqs %d\n", level, irqs);
+		print("touch: gpio82 data %d mis %d ris %d irqs %d\n",
+			level, (rd(GpioReg + GpioMis) & GpioBit) != 0,
+			(rd(GpioReg + GpioRis) & GpioBit) != 0, irqs);
 		microdelay(1000000);
 	}
 	print("touch: raw events follow\n");
