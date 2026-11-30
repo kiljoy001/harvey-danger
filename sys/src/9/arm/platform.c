@@ -443,8 +443,12 @@ sysrforkchild(Proc *child, Proc *parent)
 		if(r->pc != pu->pc || r->psr != pu->psr || r->sp != pu->sp)
 			panic("kstack: copy pc %#x/%#x psr %#x/%#x sp %#x/%#x",
 				r->pc, pu->pc, r->psr, pu->psr, r->sp, pu->sp);
-		print("kstack: top %#p ureg %#p pc %#x psr %#x sp %#x\n",
-			top, r, r->pc, r->psr, r->sp);
+		{
+			static int nprint;
+			if(nprint++ < 4)
+				print("kstack: top %#p ureg %#p pc %#x psr %#x sp %#x\n",
+					top, r, r->pc, r->psr, r->sp);
+		}
 	}
 #endif
 	child->dbgreg = r;

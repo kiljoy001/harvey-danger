@@ -38,6 +38,11 @@ SIMPLE_CMDS = [
     "sleep", "date", "wc", "xd",
 ]
 
+if os.environ.get("ARM32TESTFORKSTRESS") == "1":
+    COMMON_FLAGS_EXTRA = ["-DARM32TESTFORKSTRESS=1"]
+else:
+    COMMON_FLAGS_EXTRA = []
+
 COMMON_FLAGS = [
     "--target=armv7a-none-eabi",
     "-march=armv7-a",
@@ -60,6 +65,7 @@ COMMON_FLAGS = [
     "-Wno-unknown-pragmas",
     "-Wno-unused-function",
     "-Wno-unused-variable",
+    *COMMON_FLAGS_EXTRA,
     "-I", str(ROOT / "arm/include"),
     "-I", str(ROOT / "sys/include"),
 ]
@@ -172,6 +178,34 @@ selftest(void)
 	print("init: rfork+pipe+vfp %s (%s, parent=%d)\n",
 		strcmp(buf, "fork-vfp=1414") == 0 ? "ok" : "FAIL",
 		buf, (int)(r * 1000.0 + 0.5));
+
+#ifdef ARM32TESTFORKSTRESS
+	{
+		int i;
+
+		for(i = 0; i < 200; i++){
+			if(pipe(pfd) < 0)
+				break;
+			pid = rfork(RFPROC | RFFDG);
+			if(pid == 0){
+				close(pfd[0]);
+				fprint(pfd[1], "fork-vfp=%d", 1414);
+				close(pfd[1]);
+				exits(nil);
+			}
+			close(pfd[1]);
+			memset(buf, 0, sizeof buf);
+			n = read(pfd[0], buf, sizeof(buf) - 1);
+			close(pfd[0]);
+			waitpid();
+			if(n != 13 || strcmp(buf, "fork-vfp=1414") != 0){
+				print("stress FAIL %d n %d buf '%s'\n", i, n, buf);
+				break;
+			}
+		}
+		print("stress done %d\n", i);
+	}
+#endif
 
 	pid = rfork(RFPROC | RFFDG);
 	if(pid == 0){
