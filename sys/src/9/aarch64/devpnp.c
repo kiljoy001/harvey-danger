@@ -150,6 +150,10 @@ struct Pnpdom {
 	u32	nmapped;	/* chunks mapped through it */
 };
 static Pnpdom pnpdom[Maxfdtdev];
+#ifdef ARM64_TEST_DOMRACE
+static Rendez domracer;
+static int domracein;
+#endif
 static QLock pnpdomlk;	/* mapping faults in page tables: may sleep */
 static char iommufail[160];	/* why the last fail-closed claim refused */
 
@@ -190,9 +194,23 @@ pnpdomtake(u32 dev, int unisolated)
 	Rkiommu *io;
 	Rkdomain *d;
 	int r, adopted;
+#ifdef ARM64_TEST_DOMRACE
+	int n;
+#endif
 
 	if(dev >= npnpdev || pnpdev[dev].iommu == 0)
 		return 0;
+#ifdef ARM64_TEST_DOMRACE
+	/*
+	 * Test build only: hold each claimant until a second one is here, so
+	 * two racing claims always pass the emptiness check before either
+	 * attaches.  The race is then exercised every run instead of being
+	 * hoped for; tsleep yields, so one CPU is enough.
+	 */
+	domracein++;
+	for(n = 0; domracein < 2 && n < 20000; n++)
+		tsleep(&domracer, return0, nil, 1);
+#endif
 	qlock(&pnpdomlk);
 	if(pnpdom[dev].refs > 0){
 		pnpdom[dev].refs++;
