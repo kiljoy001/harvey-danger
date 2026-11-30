@@ -29,6 +29,8 @@ enum {
 	I2cEn		= 1 << 4,
 
 	AonApbEb0	= 0x402e0000,
+	ApApbEb		= 0x71300000,
+	ApI2c1Eb	= 1 << 9,
 	AdiBase		= 0x40030000,
 	AdiChnlEn	= 0x3c,
 	AdiRdCmd	= 0x24,
@@ -168,9 +170,12 @@ i2cinit(void)
 {
 	u32 v;
 
-	/* clk_i2c (bit 31) and clk_adi (bit 16) in AON_APB_EB0. */
-	wr(AonApbEb0, rd(AonApbEb0) | (1u << 31) | (1u << 16));
+	/* clk_adi is AON_APB_EB0 bit 16; I2C1 is AP_APB_EB bit 9. */
+	print("touch: i2c clock on\n");
+	wr(AonApbEb0, rd(AonApbEb0) | (1u << 16));
+	wr(ApApbEb, rd(ApApbEb) | ApI2c1Eb);
 	microdelay(10);
+	print("touch: i2c clock ok\n");
 
 	wr(I2c1 + I2cRst, 1);
 	microdelay(10);
