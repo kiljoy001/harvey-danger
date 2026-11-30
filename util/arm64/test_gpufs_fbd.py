@@ -11,13 +11,14 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd fragjob 0=0xa000a 1=0xe000e 2=0xa009001 3=0x0
     gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 13=0x5 18=0xa0094c0
     gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 13=0x6000 14=0xa003090 15=0x0
-    gpufs: fbd fragdraw 0=0xc3 4=0xc000000 20=0xa0092a0 22=0xa002080
+    gpufs: fbd fragdraw 0=0x1000003 4=0xc000000 20=0xa0092a0 22=0xa002080
     gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 frag 0xa003200+160
     gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 20=0xa0092a0 22=0xa002040
     gpufs: fbd attrib 0xbf533333 0xbf533333 0x0 0x3f800000 0x0 0x0 0x3f800000 0x0
     gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 attr 0x2fc00000 0x0 0x2fc00000 0x10
-    gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000
+    gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000 pos=0x8700000
     gpufs: fbd tilerctx 0=0x0 1=0x0 2=0xff 3=0x437077f 6=0xa009480 7=0x0
+    gpufs: fbd vartab gen=0xc000001 pos=0xd000001 v0=0x2fc00001 v1=0x17c39c00 v2=0x37c00000 f0=0x37c00000
     gpufs: fbd vary 0x0 0x0 0x3f800000 0x0 ...
 
 The full-frame bound is what repainted the scanout with the render target's
@@ -74,6 +75,9 @@ ATTRDESC = re.compile(
 VARY = re.compile(r"fbd vary ((?:0x[0-9a-f]+ ?){4,8})")
 MEM = re.compile(r"fbd mem pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
                  r"var=(0x[0-9a-f]+)")
+VARTAB = re.compile(
+    r"fbd vartab gen=(0x[0-9a-f]+) pos=(0x[0-9a-f]+) v0=(0x[0-9a-f]+) "
+    r"v1=(0x[0-9a-f]+) v2=(0x[0-9a-f]+) f0=(0x[0-9a-f]+)")
 TCTX = re.compile(
     r"fbd tilerctx 0=(0x[0-9a-f]+) 1=(0x[0-9a-f]+) 2=(0x[0-9a-f]+) "
     r"3=(0x[0-9a-f]+) 6=(0x[0-9a-f]+) 7=(0x[0-9a-f]+)")
@@ -118,6 +122,10 @@ def parse(log):
         m = ATTRDESC.search(line)
         if m:
             quads[-1]["ad"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = VARTAB.search(line)
+        if m:
+            quads[-1]["vt"] = [int(g, 16) for g in m.groups()]
             continue
         m = TCTX.search(line)
         if m:
@@ -273,9 +281,11 @@ def check(q, i):
         bad(f"frag position {fd.get(4, 0):#x} is not 0xc000000 (VarVa)")
     fd0 = q.get("fd0")
     if fd0 is not None:
-        if (fd0[0] & ((1 << 6) | (1 << 7))) != ((1 << 6) | (1 << 7)):
-            bad(f"frag draw word 0 {fd0[0]:#x} does not cull both faces "
-                "(the clear must be the only colour)")
+        if fd0[0] & ((1 << 6) | (1 << 7)):
+            bad(f"frag draw word 0 {fd0[0]:#x} still culls")
+        if ((fd0[0] >> 24) & 0xFF) != 1:
+            bad(f"frag draw word 0 {fd0[0]:#x} does not say 2 primitives "
+                "(Instance Primitive Size stored 1)")
     if fd.get(20) != 0xA0092A0:
         bad(f"frag varying buffers {fd.get(20, 0):#x} is not 0xa0092a0")
     if fd.get(22) != 0xA002080:
@@ -358,6 +368,17 @@ def check(q, i):
 
     # Tiler context offsets (v7.xml:1306-1316): Polygon List word 0/1,
     # Hierarchy Mask word 2, FB size word 3, Heap descriptor word 6/7.
+    vt = q.get("vt")
+    if vt is None:
+        bad("missing fbd vartab line")
+    else:
+        want = [0x0C000001, 0x0D000001, 0x2FC00001, 0x17C39C00,
+                0x37C00000, 0x37C00000]
+        if vt != want:
+            bad(f"varying tables {[hex(v) for v in vt]} are not "
+                f"{[hex(v) for v in want]} "
+                "(general/position buffers, position/hole/colour descriptors)")
+
     tc = q.get("tctx")
     if tc is None:
         bad("missing fbd tilerctx line")
@@ -374,13 +395,23 @@ def check(q, i):
             bad(f"tiler ctx heap {tc[4]:#x}/{tc[5]:#x} is not 0xa009480")
         notes.append(f"quad {i}: tiler ctx mask {mask:#x}")
 
+    qcol = [0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF][i % 4]
+    b = (qcol >> 16) & 0xFF
+    g = (qcol >> 8) & 0xFF
+    r = qcol & 0xFF
+    one = 0x3C00
+    vw0 = (one if b else 0) | ((one if g else 0) << 16)
+    vw1 = (one if r else 0)
     vr = q.get("vary")
     if vr is not None:
-        if all(w == 0 for w in vr):
-            notes.append(f"quad {i}: varying buffer is all zero "
-                         "(the IDVS varying pass wrote nothing)")
+        want = [vw0, vw1, vw0, vw1]
+        if vr[:4] != want:
+            bad(f"varying buffer {[hex(x) for x in vr[:4]]} is not the "
+                f"fp16 quad colour {[hex(x) for x in want]} "
+                "(position data would be 0x...4328)")
         else:
-            notes.append(f"quad {i}: varying buffer {[hex(w) for w in vr[:4]]}")
+            notes.append(f"quad {i}: varying is the quad colour "
+                         f"{[hex(x) for x in want]}")
 
     notes.append(f"quad {i}: va {va:#x} pa {q['pa']:#x} stride {stride} "
                  f"rect {x},{y} {w}x{h} bound {tw}x{th} tiles")
@@ -430,7 +461,13 @@ def good_log():
         one = 0x3F800000
         attr = [fbits(fx), fbits(fy), 0, one] + \
                [one if c else 0 for c in col]
-        vary = [(one if c else 0) for c in col] * 2
+        b = clearw >> 16 & 0xFF
+        g = (clearw >> 8) & 0xFF
+        r = clearw & 0xFF
+        one16 = 0x3C00
+        vw0 = (one16 if b else 0) | ((one16 if g else 0) << 16)
+        vw1 = (one16 if r else 0)
+        vary = [vw0, vw1] * 4
         lines += [
             f"gpufs: draw quad target 0x20000000 pa 0x49400000 stride 7680 "
             f"rect {x},{y} {w}x{w}",
@@ -446,7 +483,7 @@ def good_log():
             "13=0x5 18=0xa0094c0",
             "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
             "13=0x6000 14=0xa003090 15=0x0",
-            "gpufs: fbd fragdraw 0=0xc3 4=0xc000000 20=0xa0092a0 22=0xa002080",
+            "gpufs: fbd fragdraw 0=0x1000003 4=0xc000000 20=0xa0092a0 22=0xa002080",
             "gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
             "frag 0xa003200+160",
             "gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 "
@@ -454,9 +491,11 @@ def good_log():
             "gpufs: fbd attrib " + " ".join(f"0x{b:x}" for b in attr),
             "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
             "attr 0x2fc00000 0x0 0x2fc00000 0x10",
-            "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000",
+            "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000 pos=0x8700000",
             "gpufs: fbd tilerctx 0=0x0 1=0x0 2=0xff 3=0x437077f "
             "6=0xa009480 7=0x0",
+            "gpufs: fbd vartab gen=0xc000001 pos=0xd000001 v0=0x2fc00001 "
+            "v1=0x17c39c00 v2=0x37c00000 f0=0x37c00000",
             "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in vary),
             f"gpufs: quadtest {name} ok at {x + 32},200",
         ]

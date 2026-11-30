@@ -134,7 +134,8 @@ enum {
 	LocalVa		= 0x02000000ULL,	/* scratch render target for tests */
 	HeapVa		= 0x08000000ULL,	/* tiler heap for the draw diagnostic */
 	SrcVa		= 0x0b000000ULL,	/* blit source surface */
-	VarVa		= 0x0c000000ULL,	/* position + varying buffer */
+	VarVa		= 0x0c000000ULL,	/* general (colour) varying buffer */
+	PosVa		= 0x0d000000ULL,	/* position varying buffer */
 	Heapsize	= 16*1024*1024,
 	TileShift	= 4,			/* 16x16 pixel tiles */
 	FbMaxPages	= 4096,
@@ -172,8 +173,10 @@ struct Gpu {
 	u64	heappa;
 	void	*srcbuf;		/* blit source surface */
 	u64	srcpa;
-	void	*varbuf;		/* position/varying buffer */
+	void	*varbuf;		/* general (colour) varying buffer */
 	u64	varpa;
+	void	*posbuf;		/* position varying buffer */
+	u64	pospa;
 	void	*data;
 	int	jobok;
 	u64	jobval;
@@ -1189,8 +1192,16 @@ fbddump(Gpu *g, u32 *d, u32 *vs)
 		      av[0], av[1], av[2], av[3], av[4], av[5], av[6], av[7]);
 		print("gpufs: fbd attrdesc abuf %#ux %#ux %#ux attr %#ux %#ux %#ux %#ux\n",
 		      ab[0], ab[2], ab[3], at[0], at[1], at[2], at[3]);
-		print("gpufs: fbd mem pool=%#llux heap=%#llux var=%#llux\n",
-		      g->drawpa, g->heappa, g->varpa);
+		print("gpufs: fbd mem pool=%#llux heap=%#llux var=%#llux pos=%#llux\n",
+		      g->drawpa, g->heappa, g->varpa, g->pospa);
+		{
+			u32 *pool = g->drawbuf;
+
+			print("gpufs: fbd vartab gen=%#ux pos=%#ux v0=%#ux v1=%#ux v2=%#ux f0=%#ux\n",
+			      *(u32 *)(pool + 0x92a0), *(u32 *)(pool + 0x92b0),
+			      *(u32 *)(pool + 0x2040), *(u32 *)(pool + 0x2048),
+			      *(u32 *)(pool + 0x2050), *(u32 *)(pool + 0x2080));
+		}
 		print("gpufs: fbd tilerctx 0=%#ux 1=%#ux 2=%#ux 3=%#ux 6=%#ux 7=%#ux\n",
 		      d[0x4C0/4 + 0], d[0x4C0/4 + 1], d[0x4C8/4],
 		      d[0x4CC/4], d[0x4C0/4 + 6], d[0x4C0/4 + 7]);
@@ -1469,19 +1480,32 @@ gpudraw(Gpu *g, int mode)
 				return;
 			}
 		}
+		if(g->posbuf == nil){
+			g->posbuf = drvdma(&g->d, 4096, 4096, &g->pospa);
+			if(g->posbuf == nil){
+				print("gpufs: draw: no position buffer\n");
+				return;
+			}
+		}
 		memset(g->varbuf, 0, 4096);
-		if(mapgpu(g, VarVa, g->varpa, 4096) < 0){
-			print("gpufs: draw: cannot map the varying buffer\n");
+		memset(g->posbuf, 0, 4096);
+		if(mapgpu(g, VarVa, g->varpa, 4096) < 0 ||
+		   mapgpu(g, PosVa, g->pospa, 4096) < 0){
+			print("gpufs: draw: cannot map the varying buffers\n");
 			return;
 		}
 		/* Two attributes in one buffer, six vertices of varyings. */
 		memmove(pool + 0x9140, shader_qabuf, sizeof shader_qabuf);
 		memmove(pool + 0x9160, shader_qattr, sizeof shader_qattr);
 		memmove(pool + 0x92a0, shader_qvbuf, sizeof shader_qvbuf);
+		memmove(pool + 0x92b0, shader_pvbuf, sizeof shader_pvbuf);
+		memmove(pool + 0x2048, shader_qhole, sizeof shader_qhole);
+		memmove(pool + 0x2050, shader_qvary, sizeof shader_qvary);
 		memmove(pool + 0x2080, shader_qvary, sizeof shader_qvary);
 		memmove(pool + 0x9300, shader_qjob_ivj, sizeof shader_qjob_ivj);
-		*(u32 *)(pool + 0x92a0) = (u32)VarVa | 1;	/* descriptor pointer */
-		*(u32 *)(pool + 0x9380 + 0x10) = (u32)VarVa;	/* tiler DCD position */
+		*(u32 *)(pool + 0x92a0) = (u32)VarVa | 1;	/* general buffer */
+		*(u32 *)(pool + 0x92b0) = (u32)PosVa | 1;	/* position buffer */
+		*(u32 *)(pool + 0x9380 + 0x10) = (u32)PosVa;	/* tiler DCD position */
 		quadverts(pool + 0x8000);
 	}
 	print("gpufs: draw mode %d\n", mode);
@@ -1578,10 +1602,10 @@ gpudraw(Gpu *g, int mode)
 				 * the quad then shows quadc0, and the bound
 				 * plus scissor keep it to the rect.
 				 */
-				d[0xB0/4 + 0] = quadc0;
-				d[0xB0/4 + 1] = quadc0;
-				d[0xB0/4 + 2] = quadc0;
-				d[0xB0/4 + 3] = quadc0;
+				d[0xB0/4 + 0] = 0;
+				d[0xB0/4 + 1] = 0;
+				d[0xB0/4 + 2] = 0;
+				d[0xB0/4 + 3] = 0;
 				/*
 				 * Cull both faces in the tiler's draw (DRAW
 				 * bits 6/7, v7.xml:655-657; panvk sets them
@@ -1593,7 +1617,6 @@ gpudraw(Gpu *g, int mode)
 				 * primitive the job only applies the clear,
 				 * so the whole quad is the colour.
 				 */
-				d[0x380/4] |= (1 << 6) | (1 << 7);
 				u32 ty = (u32)(quady >> TileShift);
 				u32 mx = (u32)((quadx + quadw - 1) >> TileShift);
 				u32 my = (u32)((quady + quadh - 1) >> TileShift);
