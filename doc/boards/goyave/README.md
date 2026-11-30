@@ -81,7 +81,8 @@ sha256 `88f62081458a42ccf809d145ced8f1c703d3fd9ec744f60bc92cd854262eb3cf`.
 
 ## Next
 
-See `input-plan.md`: buttons first, then touch/on-screen keyboard, USB OTG
-keyboard only if host mode is ever proven.  The smallest useful first flash
-is a keypad driver that injects a console command menu, so rc can be driven
-with the volume/home keys.
+See `input-plan.md`: touch is the input.  The first input flash is a
+read-only probe/diagnostic for the MMS-449 on i2c1 (power `vddsim2`, probe
+0x48/0x20, print ID/info and raw touches), then the on-screen keyboard.
+Keypad is only a cheap by-product if the GPIO work provides it; USB OTG
+keyboard is last and only if host mode is proven.
