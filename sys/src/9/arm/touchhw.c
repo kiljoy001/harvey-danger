@@ -13,6 +13,7 @@
 #include "../port/error.h"
 #include "touch.h"
 #include "touchhw.h"
+#include "context.h"
 
 enum {
 	I2c1		= 0x70600000,
@@ -58,16 +59,58 @@ enum {
 	AltAddr		= 0x20,
 };
 
+static Label touchlabel;
+static int touchguard;
+static u32 gval;
+static u32 touchspl;
+
+/*
+ * Guarded device access.  A data abort in arm32kernfault() longjmps back
+ * here, so a wrong/gated register prints its address and probing continues
+ * instead of panicking the boot process.
+ */
+int
+arm32touchfault(u32 far)
+{
+	USED(far);
+	if(!touchguard)
+		return 0;
+	touchguard = 0;
+	gotolabel(&touchlabel);
+	return 1;
+}
+
 static u32
 rd(u32 a)
 {
-	return *(volatile u32*)a;
+	touchspl = splhi();
+	touchguard = 1;
+	if(slim_setlabel(&touchlabel) == 0){
+		gval = *(volatile u32*)a;
+		touchguard = 0;
+		splx(touchspl);
+		return gval;
+	}
+	touchguard = 0;
+	splx(touchspl);
+	print("touch: fault at %#x (read)\n", a);
+	return 0;
 }
 
 static void
 wr(u32 a, u32 v)
 {
-	*(volatile u32*)a = v;
+	touchspl = splhi();
+	touchguard = 1;
+	if(slim_setlabel(&touchlabel) == 0){
+		*(volatile u32*)a = v;
+		touchguard = 0;
+		splx(touchspl);
+		return;
+	}
+	touchguard = 0;
+	splx(touchspl);
+	print("touch: fault at %#x (write)\n", a);
 }
 
 static int
@@ -214,6 +257,7 @@ touchpower(void)
 {
 	int pd, vol, trim;
 
+	print("touch: adi power block\n");
 	wr(AonApbEb0, rd(AonApbEb0) | (1u << 16));
 	wr(AdiBase + AdiChnlEn, rd(AdiBase + AdiChnlEn) | 0xc);
 	microdelay(10);
@@ -229,6 +273,7 @@ touchpower(void)
 		adi_write(Vddsim2V, (vol & ~0xff00) | (trim << 8));
 	print("touch: vddsim2 enable, trim %d (3.3 V)\n", trim);
 	microdelay(50000);
+	print("touch: adi power done\n");
 }
 
 static void
@@ -289,6 +334,7 @@ touchdiag(void)
 		return;
 	}
 
+	print("touch: info block\n");
 	memset(b, 0, sizeof b);
 	if(i2creg(TouchAddr, 1, 0, b, 16) == 0){
 		b[16] = 0;
@@ -304,6 +350,8 @@ touchdiag(void)
 			b[0] | (b[1] << 8), b[2] | (b[3] << 8), b[4], b[5], b[6]);
 	if(i2creg(TouchAddr, 6, 0x00, b, 1) == 0)
 		print("touch: ready status %#x\n", b[0]);
+	print("touch: info done\n");
+	print("touch: event config block\n");
 	ferr = i2creg(TouchAddr, 2, 0x04, b, 2);
 	if(ferr == 0)
 		format = b[0] | (b[1] << 8);
@@ -327,6 +375,7 @@ touchdiag(void)
 		trigger = -1;
 	print("touch: event format %d (err %d) size %d (err %d) chosen %d trigger %d\n",
 		format, ferr, eread, serr, esize, trigger);
+	print("touch: event config done\n");
 
 	gpio82init();
 	print("touch: GPIO82 level-low; 10 s level/counter:\n");
@@ -340,6 +389,7 @@ touchdiag(void)
 			(rd(GpioReg + GpioRis) & GpioBit) != 0, irqs);
 		microdelay(1000000);
 	}
+	print("touch: gpio config done\n");
 	print("touch: raw events follow\n");
 	for(;;){
 		if((rd(GpioReg + GpioMis) & GpioBit) == 0){

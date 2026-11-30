@@ -300,7 +300,9 @@ these and nothing else.
 | ADI slave/ANA | `0x40038000`; `ANA_REGS_GLB_BASE = ADISLAVE + 0x800` (`0x40038800`) | `__hardware-sc8830.h:478,545,562` |
 | ADI clocks | `AON_APB_EB0` at `0x402e0000`; `clk_adi` bit 16, `clk_i2c` bit 31 | `__sc8830_clock_tree.h:468,516`; `__hardware-sc8830.h:278` |
 | touch power | `vddsim2`: PD `0x40038814` bit 3 (0x8); voltage `0x4003882c` bits 15:8 (0xff00); DTS default 1.8 V, driver 3.3 V; trim for 3.3 V = (3300-1200)/10 = 210 | `sc2723-regulators.dtsi:253`; `chip_x30g/__regs_ana_sc2723_glb.h:219,244` |
-| GPIO82 | group 5 (`82/16`), bit 2 (`82%16`); base `0x40280280`; level-low = `IS=1, IBE=0, IEV=0`; `IE=1`, `INEN=1`, `DIR=0`, clear `DMSK` and `IC` | `gpio-eic.c:411-414`; `__hardware-sc8830.h:254` |
+| GPIO82 | group 5 (`82/16`), bit 2 (`82%16`); base `0x40280280`; `DATA 0x00`, `MIS 0x20`, `RIS 0x1c`; level-low = `IS=1, IBE=0, IEV=0`; `IE=1`, `INEN=1`, `DIR=0`, clear `IC`; DMSK is set (1) on request and 0 on free | `gpio-eic.c:40-50,170,177,411-414`; `__hardware-sc8830.h:254` |
+| GPIO clock | `AON_APB_EB0` at `0x402e0000`, `BIT_GPIO_EB BIT(3)`; `BIT_EIC_EB BIT(14)` only if EIC is used | `chip_x35/__regs_aon_apb.h:90,101`; `gpio-eic.c:652` |
+| I2C1 clock | `AP_APB_EB` at `0x71300000`, `BIT_I2C1_EB BIT(9)`; AON `BIT(31)` is the AON I2C, not I2C1 | `__regs_ap_apb.h:29,50`; `__hardware-sc8830.h:432` |
 | bootloader power | whether `vddsim2` is left on | **unknown; probe first** |
 
 Conflict recorded: the generic `__sc8830_regulator_map.h:99-101` lists
@@ -310,9 +312,13 @@ Conflict recorded: the generic `__sc8830_regulator_map.h:99-101` lists
 bits 15:8.  The diagnostic uses the DTS/header values; if no ACK and no
 power after that, the map is the next thing to compare on hardware.
 
-The diagnostic enables only `clk_i2c` and `clk_adi` in `AON_APB_EB0`, probes
-0x48/0x20, and only after both fail does it touch `vddsim2` (PD bit 3 and
-the 3.3 V trim).  No other regulator is touched.
+The diagnostic enables `BIT_GPIO_EB` in `AON_APB_EB0`, `BIT_I2C1_EB` in
+`AP_APB_EB`, and the ADI clock; it probes 0x48/0x20, and only after both
+fail does it touch `vddsim2` (PD bit 3 and the 3.3 V trim).  No other
+regulator is touched.  Before probing a new block it prints a start line,
+and a data abort there is caught by `arm32touchfault()`/`gotolabel` and
+printed as `touch: fault at <addr>` so a gated block cannot panic the
+boot.
 
 ### 2. Pure parser, test-first (no kernel dependency)
 
@@ -398,14 +404,18 @@ The first input image is a **read-only diagnostic**, not the keyboard:
 4. Read `R0=0x06`, `R1=0x11` (trigger type); print it.  Default 1 is the
    INT pin.  If it is 2, poll `R0=0x06`, `R1=0x01` (event-ready) instead
    of waiting on the GPIO.
-5. Configure GPIO 82 as level-low (`IS=1`, `IBE=0`, `IEV=0`, `IE=1`,
-   `INEN=1`, `DIR=0`, clear `DMSK`/`IC`).  The first diagnostic polls
-   `MIS` bit 2 instead of routing the d-gpio parent through the GIC; the
-   GIC route is the next step.  It prints the GPIO level and an IRQ
-   counter once a second for 10 s so a dead INT is visible.  On each event
-   it prints the packet-info byte, reads `1 + size` bytes from `R0=0x02`,
-   `R1=0x10` in one transfer, prints the full raw packet, and parses with
-   the chosen 6/8-byte event size.
+5. Enable `AON_APB_EB0` bit 3 (GPIO) before any GPIO register, with a
+   short delay.  Configure GPIO 82 as level-low (`IS=1`, `IBE=0`,
+   `IEV=0`, `IE=1`, `INEN=1`, `DIR=0`, set `DMSK`, clear `IC`).  The
+   first diagnostic polls `MIS` bit 2 instead of routing the d-gpio
+   parent through the GIC; the GIC route is the next step.  It prints
+   `DATA` for the pin level and `MIS`/`RIS` for the IRQ, plus an IRQ
+   counter, once a second for 10 s so a dead INT is visible.  On each
+   event it prints the packet-info byte, reads `1 + size` bytes from
+   `R0=0x02`, `R1=0x10` in one transfer, prints the full raw packet, and
+   parses with the chosen 6/8-byte event size.  Each new register block
+   has a start/done line, and a data abort is caught and printed as
+   `touch: fault at <addr>`.
 6. No firmware writes, no flash commands, no `#m`/keyboard in this image.
 7. If touch events never arrive, the printed status/format/size/trigger
    and the raw GPIO `MIS` value make the next step measurable.  Normal
@@ -422,9 +432,11 @@ touch: versions ....
 touch: x 1024 y 600 nodes ../.. keys .
 touch: ready status 0x05
 touch: event format 0 (err 0) size 6 (err 0) chosen 6 trigger 1
+touch: gpio clock on
+touch: gpio clock ok
 touch: GPIO82 level-low; 10 s level/counter:
-touch: gpio82 level 0 irqs 0
-touch: ... (once a second)
+touch: gpio82 data 1 mis 0 ris 0 irqs 0
+touch: ... (once a second; data/MIS/RIS/IRQ count)
 touch: raw events follow
 touch: info 06 size 6 irqs 1
 touch: raw 06 c1 ...

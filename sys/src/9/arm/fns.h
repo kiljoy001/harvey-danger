@@ -141,6 +141,7 @@ void arm32fprestore(PFPU *);
 void arm32syscall(Ureg *);
 void arm32pagefault(Ureg *, int);
 void arm32kernfault(u32, int);
+int arm32touchfault(u32);
 void dumpmmuwalk(void);
 u32 cr3get(void);
 void stacksnippet(void);
