@@ -309,6 +309,12 @@ faultreport(Ureg *u, u32 far, int ftype)
 	__asm__ volatile("mrs %0, cpsr" : "=r"(cpsr));
 	why = arm32entrywhy != nil ? arm32entrywhy : "?";
 	ll = up != nil ? up->lastilock : nil;
+#ifdef ARM32TESTTOUCHIRQ
+	/* Keep the touch IRQ proof on the first line of the fault dump: the
+	 * watch lines above scroll off the 16-line panel. */
+	print("fault: touch irq %d pkts %d\n", touchirqcount(),
+		touchpktcount());
+#endif
 	print("fault: type %s far %#x pc %#x\n",
 		ftype == FT_EXEC ? "exec" :
 			ftype == FT_WRITE ? "write" : "read",

@@ -153,6 +153,8 @@ void arm32testfastjump(u64);
 int touchirqid(void);
 void touchirq(void);
 void touchirqtest(void);
+int touchirqcount(void);
+int touchpktcount(void);
 #endif
 int hwfault(u32);
 void usbprobe(void);

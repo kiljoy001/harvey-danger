@@ -336,6 +336,7 @@ gpio82input(void)
  * The GIC banked enable register takes the SPI (timer.c:arm32gicinit).
  */
 volatile int touchirqs;
+volatile int touchpkts;
 
 #define GICD32(r)	(*(volatile u32*)((u32)GICD + (r)))
 
@@ -351,6 +352,18 @@ int
 touchirqid(void)
 {
 	return Touchirq;
+}
+
+int
+touchirqcount(void)
+{
+	return touchirqs;
+}
+
+int
+touchpktcount(void)
+{
+	return touchpkts;
 }
 
 void
@@ -476,6 +489,7 @@ handlepkt(u8 *b, int size, int esize, int *pkts)
 
 	shortpkt(b, size + 1);
 	(*pkts)++;
+	touchpkts++;
 	if(mip_parse(b, size + 1, esize, &p) == 0){
 		if(p.alert)
 			print("touch: alert %d\n", p.alert);
