@@ -233,7 +233,7 @@ gpio82init(void)
 	wr(AonApbEb0, rd(AonApbEb0) | (1u << 3));
 	microdelay(10);
 	print("touch: gpio clock ok\n");
-	wr(a + GpioDmsk, rd(a + GpioDmsk) & ~GpioBit);
+	wr(a + GpioDmsk, rd(a + GpioDmsk) | GpioBit);
 	wr(a + GpioDir, rd(a + GpioDir) & ~GpioBit);
 	wr(a + GpioInen, rd(a + GpioInen) | GpioBit);
 	wr(a + GpioIs, rd(a + GpioIs) | GpioBit);
