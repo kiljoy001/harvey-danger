@@ -11,6 +11,7 @@
 #include "dat.h"
 #include "fns.h"
 #include "ureg.h"
+#include "fdt.h"
 #include "arm.h"
 #include "context.h"
 
@@ -409,11 +410,18 @@ arm32main(u32 dtb)
 #else
 	diag("\nHARVEY-ARM32 VIRT\n");
 #endif
-	diag("arm32: cpu id %p dtb %p (unused)\n", arm32id(), dtb);
+	diag("arm32: cpu id %p dtb %p\n", arm32id(), dtb);
 	diag("arm32: kernel %p..%p\n", (u32)KTZERO, (u32)&arm32l1);
 
 	arm32mmuinit();
 	diag("arm32: mmu on\n");
+
+	/* The loader's DTB becomes the #P unit table (mmu on: RAM is mapped). */
+	if(fdtparse((void*)dtb, 1 << 20, &fdtinfo) == 0)
+		diag("arm32: fdt '%s' %ud units\n", fdtinfo.model,
+			fdtinfo.ndev);
+	else
+		diag("arm32: no readable fdt at %p\n", dtb);
 
 	/* Copy the vectors to 0xffff0000, clean D-cache + flush I-cache, and switch SCTLR.V. */
 	vecs = (u32*)HVECTORS;

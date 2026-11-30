@@ -79,6 +79,7 @@ SOURCES = [
     "main.c", "start.c", "mmu.c", "arch.c", "div.c", "lock.c", "console.c",
     "mach.c", "platform.c", "qmalloc.c", "phys.c", "config.c", "procarch.c",
     "timer.c", "syscall.c", "elf32.c", "touch.c", "touchfs.c", "hwguard.c",
+    "fdt.c",
 ]
 
 # The touch diagnostic and the USB probe are not part of the default kernel:
