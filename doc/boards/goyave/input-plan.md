@@ -226,7 +226,11 @@ start `MBN\x01M1HS`.
 - Event format/size: a table at flash 0x8d60 is `{6, 8}`; the index is the
   event-format u16 (0 -> size 6, 1 -> size 8).  Firmware reports them at
   `R0=0x02`, `R1=0x04` (format) and `R1=0x06` (size).  The vendor driver
-  hardcodes 6 because this image's format is 0.
+  hardcodes 6 because this image's format is 0.  The 8-byte layout is
+  inferred from the MIP4 driver: b0 status, b1 x/y high, b2 x low, b3 y low,
+  b4 pressure, b5 size, b6 major, b7 minor; the 6-byte layout keeps b4
+  major and b5 pressure.  Verify format 1 on the device; the parser accepts
+  both.
 - Event builder: each 6-byte event is appended to the data buffer; the
   info byte is `total length & 0x7f` (bit 7 is the alert flag).
   - press/move: `b0 = 0xC0 | (cfgflag << 4) | slot(1..N)`; press 0x80,
@@ -251,8 +255,9 @@ start `MBN\x01M1HS`.
 
 ### Inferred / design consequences
 
-- Probe must require event format 0 and event size 6; otherwise print the
-  values and **refuse to run** rather than hardcoding 6.
+- Probe prints event format/size and their I2C errors; it chooses 6 for
+  format 0, 8 for format 1, and falls back to 6 if the reads fail (the
+  vendor driver's behaviour).  It never stops on an unexpected value.
 - Read `1 + size` bytes in one transfer from `R0=0x02`, `R1=0x10`
   (max 1 + 0x7f); do not split the first event from the rest.
 - Default to trigger type 1 (INT pin).  If it reads 2, poll
@@ -350,6 +355,9 @@ press.
 | key release 1 | `06 01 00 00 00 00 05` | key 1, up, no id |
 | two slots press | `0C C1 21 23 34 0A 14 C2 43 45 56 0B 15` | id 0 at 0x123/0x234, id 1 at 0x345/0x456, both down |
 | two slots release | `0C 41 21 23 34 00 00 42 43 45 56 00 00` | id 0 and id 1 up |
+| 8-byte press | `08 C1 21 23 34 14 0A 0B 0C` | id 0, x 0x123, y 0x234, down, pressure 20, major 11 |
+| 8-byte release | `08 41 21 23 34 00 00 00 00` | id 0, up |
+| 8-byte key press | `08 81 00 00 00 00 00 00 00` | key 1, down |
 | alert ESD | `86 01 00 00 00 00 00` | alert type 1, no touch |
 | alert wake | `86 02 00 00 00 00 00` | alert type 2, no touch |
 | truncated | `03 C1 21` | no events, error/ignore |
@@ -384,17 +392,20 @@ The first input image is a **read-only diagnostic**, not the keyboard:
    firmware versions (0x20..0x27), resolution X/Y, node counts, ready
    status.
 3. Read `R0=0x02`, `R1=0x04` (event format) and `R1=0x06` (event size).
-   Require format 0 and size 6; otherwise print both and **stop** (do not
-   hardcode 6 or parse an unknown format).
+   Print both and the I2C error (`-1` on a failed read), choose 6 for
+   format 0, 8 for format 1, and fall back to 6 when the reads fail.  Do
+   not stop on an unexpected value.
 4. Read `R0=0x06`, `R1=0x11` (trigger type); print it.  Default 1 is the
    INT pin.  If it is 2, poll `R0=0x06`, `R1=0x01` (event-ready) instead
    of waiting on the GPIO.
 5. Configure GPIO 82 as level-low (`IS=1`, `IBE=0`, `IEV=0`, `IE=1`,
    `INEN=1`, `DIR=0`, clear `DMSK`/`IC`).  The first diagnostic polls
    `MIS` bit 2 instead of routing the d-gpio parent through the GIC; the
-   GIC route is the next step.  On each event read `1 + size` bytes from
-   `R0=0x02`, `R1=0x10` in one transfer (the read to the end deasserts
-   INT), print the raw bytes and `id x y down` (plus key/alert).
+   GIC route is the next step.  It prints the GPIO level and an IRQ
+   counter once a second for 10 s so a dead INT is visible.  On each event
+   it prints the packet-info byte, reads `1 + size` bytes from `R0=0x02`,
+   `R1=0x10` in one transfer, prints the full raw packet, and parses with
+   the chosen 6/8-byte event size.
 6. No firmware writes, no flash commands, no `#m`/keyboard in this image.
 7. If touch events never arrive, the printed status/format/size/trigger
    and the raw GPIO `MIS` value make the next step measurable.  Normal
@@ -410,8 +421,12 @@ touch: ic id 0x..
 touch: versions ....
 touch: x 1024 y 600 nodes ../.. keys .
 touch: ready status 0x05
-touch: event format 0 size 6 trigger 1
-touch: GPIO82 level-low, raw events follow
+touch: event format 0 (err 0) size 6 (err 0) chosen 6 trigger 1
+touch: GPIO82 level-low; 10 s level/counter:
+touch: gpio82 level 0 irqs 0
+touch: ... (once a second)
+touch: raw events follow
+touch: info 06 size 6 irqs 1
 touch: raw 06 c1 ...
 touch: event id 0 key -1 x ... y ... down 1
 ```

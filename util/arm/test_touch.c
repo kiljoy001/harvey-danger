@@ -15,6 +15,7 @@ struct Case {
 	int	alert;
 	int	nevent;
 	Expected ev[3];
+	int esize;
 };
 
 static Case cases[] = {
@@ -77,6 +78,24 @@ static Case cases[] = {
 		{{0}},
 	},
 	{
+		"8-byte press",
+		{0x08, 0xC1, 0x21, 0x23, 0x34, 0x14, 0x0A, 0x0B, 0x0C},
+		9, 0, 1,
+		{{0, 0x123, 0x234, 1, -1, 0x0B, 0x14}}, 8,
+	},
+	{
+		"8-byte release",
+		{0x08, 0x41, 0x21, 0x23, 0x34, 0x00, 0x00, 0x00, 0x00},
+		9, 0, 1,
+		{{0, 0x123, 0x234, 0, -1, 0, 0}}, 8,
+	},
+	{
+		"8-byte key press",
+		{0x08, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+		9, 0, 1,
+		{{-1, 0, 0, 1, 1, 0, 0}}, 8,
+	},
+	{
 		"high x/y bits",
 		{0x06, 0xC1, 0xF3, 0x45, 0x56, 0x0A, 0x14},
 		7, 0, 1,
@@ -113,7 +132,7 @@ main(void)
 		MipPacket p;
 		int r;
 
-		r = mip_parse(c->buf, c->n, &p);
+		r = mip_parse(c->buf, c->n, c->esize ? c->esize : 6, &p);
 		if(c->alert < 0){
 			if(r == -1)
 				continue;

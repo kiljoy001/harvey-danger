@@ -254,7 +254,7 @@ void
 touchdiag(void)
 {
 	u8 b[128], info, size;
-	int i, trigger, format, esize, acks;
+	int i, trigger, format, esize, eread, ferr, serr, acks, level, irqs;
 
 	print("touch: i2c1 %#x, probe %#x then %#x\n", I2c1, TouchAddr, AltAddr);
 	i2cinit();
@@ -293,38 +293,54 @@ touchdiag(void)
 			b[0] | (b[1] << 8), b[2] | (b[3] << 8), b[4], b[5], b[6]);
 	if(i2creg(TouchAddr, 6, 0x00, b, 1) == 0)
 		print("touch: ready status %#x\n", b[0]);
-	if(i2creg(TouchAddr, 2, 0x04, b, 2) == 0)
+	ferr = i2creg(TouchAddr, 2, 0x04, b, 2);
+	if(ferr == 0)
 		format = b[0] | (b[1] << 8);
 	else
 		format = -1;
-	if(i2creg(TouchAddr, 2, 0x06, b, 1) == 0)
-		esize = b[0];
+	serr = i2creg(TouchAddr, 2, 0x06, b, 1);
+	if(serr == 0)
+		eread = b[0];
 	else
-		esize = -1;
+		eread = -1;
+	esize = 6;
+	if(format == 1)
+		esize = 8;
+	else if(format == 0)
+		esize = 6;
+	else if(eread == 8)
+		esize = 8;
 	if(i2creg(TouchAddr, 6, 0x11, b, 1) == 0)
 		trigger = b[0];
 	else
 		trigger = -1;
-	print("touch: event format %d size %d trigger %d\n",
-		format, esize, trigger);
-	if(format != 0 || esize != 6){
-		print("touch: unsupported event format/size; diagnostic stopped\n");
-		return;
-	}
+	print("touch: event format %d (err %d) size %d (err %d) chosen %d trigger %d\n",
+		format, ferr, eread, serr, esize, trigger);
 
 	gpio82init();
-	print("touch: GPIO82 level-low, raw events follow\n");
+	print("touch: GPIO82 level-low; 10 s level/counter:\n");
+	irqs = 0;
+	for(i = 0; i < 10; i++){
+		level = (rd(GpioReg + GpioMis) & GpioBit) != 0;
+		if(level)
+			irqs++;
+		print("touch: gpio82 level %d irqs %d\n", level, irqs);
+		microdelay(1000000);
+	}
+	print("touch: raw events follow\n");
 	for(;;){
 		if((rd(GpioReg + GpioMis) & GpioBit) == 0){
 			microdelay(10000);
 			continue;
 		}
+		irqs++;
 		if(i2creg(TouchAddr, 2, 0x10, b, 1) < 0){
 			wr(GpioReg + GpioIc, GpioBit);
 			continue;
 		}
 		info = b[0];
 		size = info & 0x7f;
+		print("touch: info %02x size %d irqs %d\n", info, size, irqs);
 		if(size + 1 > (int)sizeof b){
 			print("touch: packet too large %d\n", size);
 			wr(GpioReg + GpioIc, GpioBit);
@@ -337,7 +353,7 @@ touchdiag(void)
 		printhex(b, size + 1);
 		{
 			MipPacket p;
-			if(mip_parse(b, size + 1, &p) == 0){
+			if(mip_parse(b, size + 1, esize, &p) == 0){
 				if(p.alert)
 					print("touch: alert %d\n", p.alert);
 				for(i = 0; i < p.nevent; i++)
