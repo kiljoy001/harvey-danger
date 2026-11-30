@@ -289,6 +289,55 @@ type the plain one.  The stock DT node `mms_ts@48` names `d_gpio 81` and
 `max_y 0x258`.  The diagnostic now prints both pin levels and the
 resulting type, read-only.
 
+### The vendor bring-up, power-on to first event (2026-11-30)
+
+This is the sequence the stock driver actually runs, in order, with the
+vendor file:line and the firmware RE.  It is the sequence `touchhw.c` must
+copy.  Paths below are relative to
+`ports/goyave/upstream/vendor-touch/drivers/input/touchscreen/melfas_mms400/`
+unless they name the stock kernel image or the DTB.
+
+| # | Vendor step | Source | Value / timing | RE |
+|---|---|---|---|---|
+| 0 | Board/DT binds i2c1 `mms_ts@48`; INT on `d_gpio 82`, `tsp_vendor_1/2` on 81/83, `max_x 0x400`, `max_y 0x258` | `stockk/dt/stock.dts:1894-1902`; DT node has no `interrupts`/`interrupt-parent`, only `gpios = <&d_gpio_gpio 82 0>` | 0x48; low-level INT | G1F findings 3 |
+| 1 | **INT GPIO as input**: `gpio_request(82,"irq-gpio")`, `gpio_direction_input(82)`; then `gpio_to_irq` | `melfas_mms400_mod.c:394-399,417` | DIR=0, INEN=1; before the rail | M4HP: INT assert/deassert `0x372c/0x375c` |
+| 2 | **Rail on**: `regulator_get("vddsim2")`, `set_voltage(3300000)`, `regulator_enable()`; `msleep(50)` | `melfas_mms400_mod.c:26,33,41` and `mms_power_on()` `:107-129` (delay `:128`) | vddsim2 PD `0x40038814` bit 3, V `0x4003882c` bits 15:8; 50 ms | DTS `sc2723-regulators.dtsi:251-260` (DTS default 1.8 V) |
+| 3 | **Chip power cycle**: `mms_reboot()` = `mms_power_off()` (disable, `msleep(10)`), `mms_power_on()` (enable, 50 ms), `msleep(10)` | `melfas_mms400.c:38-54`; off `_mod.c:73-105` (disable `:49`, delay `:94`) | off 10 ms -> on 50 ms -> 10 ms | — |
+| 4 | `mms_flash_fw()` calls **step 3 first**, then reads INFO 0x20 versions and compares; equal versions -> skip the write | `melfas_mms438_fw_update.c:308-317` (reboot, version read), `:337-347` (compare), `:360-364` (up-to-date EXIT) | force=false (`melfas_mms400.c:586`): no write on equal versions; our unit reads `0122/0122/0117/0117`, the file is the same, so **no firmware is written** | touch-firmware-findings.txt 1-2 |
+| 5 | `mms_init_config`: product 16 B, versions 8 B, resolution/nodes/keys 7 B; `event_size = 6` | `melfas_mms400.c:761-810` (reads `:768-800`, size `:804-810`) | INFO 0x00/0x20/0x10; child `rbuf[4..6]` = nodes x/y/keys | M4HP register map |
+| 6 | `request_threaded_irq(..., IRQF_TRIGGER_LOW \| IRQF_ONESHOT)`, `disable_irq()`, set I2C1 400 kHz | `melfas_mms400.c:940,947,949` | 400 kHz; level-low | — |
+| 7 | `mms_enable()`: `mms_power_on()` again (rail already on: no reset), `enable_irq()`; optional ESD disable | `melfas_mms400.c:184-213` (`:195,197,204-206`) | ESD write CTRL 0x18 = 1 only if `disable_esd` (`:388-401`) | CTRL 0x18 in the map |
+| 8 | **First event**: INT low -> ISR reads `1 + event_size` bytes at `R0=2,R1=0x10`; `size = info & 0x7f`, `category = info >> 7`; if `size > event_size`, a **continuation read** (plain read, no register write) of the rest; parse each 6-byte event | `melfas_mms400.c:493-524` (`:499` first read, `:507` size, `:511` category, `:514-516` continuation, `:524` handler) | 6 bytes/event, format 0; reading to the end deasserts INT | M4HP: event builder `0x738c`, info byte `0x5bb4`, deassert `0x5bf0`, INT `0x372c/0x375c` |
+| 9 | On any I2C error: `mms_disable()` + `mms_clear_input()` + `mms_enable()` (another rail cycle) | `melfas_mms400.c:549-560`; `_mod.c` `:218-241` | — | — |
+| 10 | Mode is the firmware default, never written: CTRL 0x10 = 0 (normal), CTRL 0x11 = 1 (INTR), CTRL 0x00 = 0x05 (none) | `melfas_mms400_reg.h:49-52,107-113`; no write path in the driver | trigger type 1: INT pin; 2 would need the event-ready byte | M4HP: CTRL 0x10/0x11/0x00 init 0/1/5 |
+
+Correction to the earlier note in this file: the probe calls
+`mms_flash_fw(..., force=false)` (`melfas_mms400.c:586`), so an up-to-date
+chip is **not** reflashed.  What the driver always does at probe is the
+power cycle in step 3, before it reads the versions.
+
+#### Diff: touchhw.c against the vendor sequence
+
+Line numbers are `sys/src/9/arm/touchhw.c` at commit `64397dd4a`.
+
+| # | Difference | touchhw.c now | Vendor |
+|---|---|---|---|
+| D1 | **Probe before power** | probes 0x48 then 0x20 first (`:389-405`); calls `touchpower()` only when both fail | powers the rail (step 2) and power-cycles the chip (step 3) before any init read |
+| D2 | **No power cycle** | `touchpower()` (`:233-255`) reads PD/V, clears PD bit 3, sets trim, `microdelay(50000)`; never sets PD=1, never waits the off 10 ms, never waits the post-on 10 ms | off 10 ms -> on 50 ms -> 10 ms (`melfas_mms400.c:38-54`) |
+| D3 | **No INT GPIO input setup** | GPIO block clock on and GPIO81/83 read (`:267-283`); GPIO82 DIR/INEN never written | `gpio_direction_input(82)` before power (`_mod.c:399`) |
+| D4 | **No firmware-version compare** | reads the four versions (`:419-421`) and prints them | compares chip vs file versions and decides flash/no-flash (`mms438_fw_update.c:337-364`) |
+| D5 | **No CTRL mode read** | reads status 0x00 (`:425`) and trigger 0x11 (`:446`) | mode 0x10 stays the firmware default 0; the vendor does not read it, but a bring-up table should record it |
+| D6 | **Packet read split** | one register read of 1 byte at 0x10 (`:362`), then a **new** register read of `size` bytes at 0x11 (`:365`) | one transfer of `1 + event_size` at 0x10, then a **continuation** read (no register write) for the rest (`:499,514-516`) |
+| D7 | **No INT level read** | nothing samples GPIO82 in the watch | the driver uses GPIO82 as a level-low IRQ; polling should at least read the input level |
+| D8 | I2C 400 kHz set at init | `i2cinit()` `:202-203` | set after `disable_irq` (`melfas_mms400.c:949`); same value, later |
+| D9 | Probe 0x20 fallback | `:395` (BT532 alternate) | not in the mms400 driver; keep only as a fallback |
+| D10 | PD read failure writes 0 | `:248` writes 0 if `adi_read` failed | `regulator_enable()` does not clear unrelated PD bits; a failed read must not write |
+
+D1-D3, D6 and D7 are the ones that can stop events: the chip is never
+power-cycled, its INT pin is not put in input mode, and the packet is not
+read the way the INT-deassert logic expects.  D4/D5/D8-D10 are sequence
+fidelity, not event blockers.
+
 ### The touchdiag6 freeze: console lock, not the touch code (2026-11-30)
 
 touchdiag6 froze at an empty `touch:` line during its 1 Hz GPIO watch.  The
