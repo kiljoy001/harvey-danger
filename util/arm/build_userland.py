@@ -38,10 +38,11 @@ SIMPLE_CMDS = [
     "sleep", "date", "wc", "xd",
 ]
 
+COMMON_FLAGS_EXTRA = []
 if os.environ.get("ARM32TESTFORKSTRESS") == "1":
-    COMMON_FLAGS_EXTRA = ["-DARM32TESTFORKSTRESS=1"]
-else:
-    COMMON_FLAGS_EXTRA = []
+    COMMON_FLAGS_EXTRA.append("-DARM32TESTFORKSTRESS=1")
+if os.environ.get("ARM32TESTTEXT") == "1":
+    COMMON_FLAGS_EXTRA.append("-DARM32TESTTEXT=1")
 
 COMMON_FLAGS = [
     "--target=armv7a-none-eabi",
@@ -95,6 +96,22 @@ say(char *s)
 {
 	write(1, s, strlen(s));
 }
+
+#ifdef ARM32TESTTEXT
+/* A changing checksum over the init text proves the user text page is
+ * stale/corrupted (the parent pc 0x20358 cannot be a mov that reads addr 2). */
+static u32
+textsum(void)
+{
+	u8 *p = (u8*)0x20000;
+	u32 s = 0;
+	int i;
+
+	for(i = 0; i < 0x700; i++)
+		s = s * 31 + p[i];
+	return s;
+}
+#endif
 
 static void
 selftest(void)
@@ -258,7 +275,18 @@ main(int argc, char **argv)
 	}
 
 	say("HARVEY-ARM32 INIT UP\n");
+#ifdef ARM32TESTTEXT
+	{
+		u32 s0 = textsum();
+
+		print("init: TEXT sig %#x\n", s0);
+		selftest();
+		print("init: TEXT sig2 %#x %s\n", textsum(),
+			textsum() == s0 ? "same" : "CHANGED");
+	}
+#else
 	selftest();
+#endif
 	say("HARVEY-ARM32 USERLAND PASS\n");
 	say("HARVEY-ARM32 RC START\n");
 
