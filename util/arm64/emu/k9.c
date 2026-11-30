@@ -299,17 +299,29 @@ decref(Ref *r)
 
 /*
  * fd groups: the Sys module only refcounts these; the descriptors
- * themselves are plain ints in the Dis FD object.
+ * themselves are plain ints in the Dis FD object.  The emu's Sys_print and
+ * Sys_fprint still ask fd[] for the console before writing, and a nil slot
+ * is what they read as a closed descriptor, so the three standard ones get
+ * a placeholder.  Nothing else in this host walks the table.
  */
 Fgrp *
 newfgrp(Fgrp *old)
 {
 	Fgrp *f;
+	static Chan std;
 
 	USED(old);
 	f = mallocz(sizeof *f, 1);
-	if(f != nil)
-		f->r.ref = 1;
+	if(f == nil)
+		return nil;
+	f->r.ref = 1;
+	f->nfd = 3;
+	f->fd = mallocz(3*sizeof(Chan*), 1);
+	if(f->fd == nil){
+		free(f);
+		return nil;
+	}
+	f->fd[0] = f->fd[1] = f->fd[2] = &std;
 	return f;
 }
 
@@ -318,6 +330,7 @@ closefgrp(Fgrp *f)
 {
 	if(f == nil || decref(&f->r) != 0)
 		return;
+	free(f->fd);
 	free(f);
 }
 

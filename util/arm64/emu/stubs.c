@@ -218,9 +218,16 @@ compile(Module *m, int type, Modlink *ml)
 	return -1;
 }
 
+/*
+ * The builtin modules are registered from here: purgatorio generates this
+ * function from its module list (libinterp/mkfile), and this host builds
+ * only the ones it ports.  Without the call, every `load Sys` returns nil
+ * and a module dies with "module not loaded".
+ */
 void
 modinit(void)
 {
+	sysmodinit();
 }
 
 WORD
