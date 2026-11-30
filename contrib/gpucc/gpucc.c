@@ -556,6 +556,12 @@ emit_jobs(uint64_t fbd, uint64_t tilerctx, uint64_t heap,
       prim.first_provoking_vertex = false;
       prim.job_task_split = 6;
       prim.index_count = quadmode ? 6 : 3;
+      /*
+       * The quad's vertex shader has an IDVS secondary (varying)
+       * shader; the tiler only runs it when the PRIMITIVE Secondary
+       * Shader bit is set (v7.xml:642, panvk_vX_cmd_draw.c:907/947).
+       */
+      prim.secondary_shader = quadmode;
    }
 
    pan_section_pack(&ivj, INDEXED_VERTEX_JOB, PRIMITIVE_SIZE, ps) {

@@ -9,7 +9,7 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0xa800a8 10=0xe700e7 ...
     gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 10=0x1e00 ...
     gpufs: fbd fragjob 0=0xa000a 1=0xe000e 2=0xa009001 3=0x0
-    gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 13=0x5 18=0xa0094c0
+    gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18070008 13=0x5 18=0xa0094c0
     gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 13=0x6000 14=0xa003090 15=0x0
     gpufs: fbd fragdraw 0=0x1000003 4=0xc000000 20=0xa0092a0 22=0xa002080
     gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 frag 0xa003200+160
@@ -264,9 +264,12 @@ def check(q, i):
         bad(f"ivj shades {nvert} vertices for {nindex} indices, not 6/6")
     if iv.get(0x12) != 0xA0094C0:
         bad(f"ivj tiler context {iv.get(0x12, 0):#x} != 0xa0094c0")
-    if iv.get(9) != 0x28000000 or iv.get(10) != 0x18030008:
+    if iv.get(9) != 0x28000000 or (iv.get(10, 0) & 0x7FF) != 0x0008:
         bad(f"ivj shifts/primitive {iv.get(9, 0):#x}/{iv.get(10, 0):#x} "
             "changed")
+    if not (iv.get(10, 0) & (1 << 18)):
+        bad(f"ivj primitive {iv.get(10, 0):#x} does not enable the "
+            "IDVS secondary shader (bit 18, v7.xml:642)")
     notes.append(f"quad {i}: ivj {nvert} vertices, {nindex} indices")
 
     # The vertex RSD carries the primary and the IDVS secondary (varying)
@@ -521,7 +524,7 @@ def good_log():
             f"10=0x1e00 12=0x{clearw:08x} 13=0x{clearw:08x} "
             f"14=0x{clearw:08x} 15=0x{clearw:08x}",
             f"gpufs: fbd fragjob 0=0x{t0:x} 1=0x{t1:x} 2=0x{fbdva | 1:x} 3=0x0",
-            "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18030008 "
+            "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18070008 "
             "13=0x5 18=0xa0094c0",
             "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
             "13=0x6000 14=0xa003090 15=0x0",
@@ -564,7 +567,7 @@ def full_frame(log):
             line = ("gpufs: fbd fragjob 0=0x0 1=0x430077 2=0xa009001 3=0x0")
         elif "fbd ivj" in line:
             line = ("gpufs: fbd ivj 4=0x10015 8=0x2 9=0x28000000 "
-                    "10=0x18030008 13=0x5 18=0xa0094c0")
+                    "10=0x18070008 13=0x5 18=0xa0094c0")
         elif "fbd vsrsd" in line:
             line = ("gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
                     "13=0x6000 14=0xdeadb090 15=0x0")
