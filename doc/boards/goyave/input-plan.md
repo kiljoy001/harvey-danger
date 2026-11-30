@@ -148,11 +148,12 @@ from `MIP_R1_INFO_IC_ID` (`melfas_mms400_reg.h:39`).
 - Each 6-byte event starts at buffer offset 1; the vendor loop is
   `for (i = 1; i < sz; i += event_size)` (`melfas_mms400_mod.c:179`):
   - `b0`: press `0x80`, screen `0x40`, id in `0..0xf`
-    (`melfas_mms400_reg.h:98-102`).
+    (`melfas_mms400_reg.h:98-102`).  Firmware RE also has bit 5 set in
+    both press and release; the parser ignores it.
   - `id = (b0 & 0xf) - 1` (`melfas_mms400_mod.c:182`).
   - `x = b2 | ((b1 & 0xf) << 8)` (`melfas_mms400_mod.c:183`).
   - `y = b3 | (((b1 >> 4) & 0xf) << 8)` (`melfas_mms400_mod.c:184`).
-  - `b4` touch major, `b5` pressure
+  - `b4` touch major, `b5` pressure, clipped to 255
     (`melfas_mms400_mod.c:185-186`).
   - screen bit clear: touchkey; key number `b0 & 0xf`, state `b0 & 0x80`
     (`melfas_mms400_mod.c:188-206`).
@@ -165,15 +166,50 @@ from `MIP_R1_INFO_IC_ID` (`melfas_mms400_reg.h:39`).
 **Ready status** (`R0 = 0x06`, `R1 = 0x00`): 0x05 none, 0xA0 ready,
 0x77 log (`melfas_mms400.c:293-302`, `melfas_mms400_reg.h:107-109`).  For
 0x77, write `R0 = 0x10`, `R1 = 0x14`, value 0 to skip the log
-(`melfas_mms400.c:312-315`).
+(`melfas_mms400.c:312-315`).  Firmware RE: the CHIP writes 0xA0 when a
+packet is queued and spins until the host reads it, so the host must drain
+the packet promptly.
 
 **Firmware:** the vendor driver force-updates the firmware at probe:
 `MMS_USE_AUTO_FW_UPDATE 1` and `MMS_EXT_FW_FORCE_UPDATE 1`
 (`melfas_mms400.h:120,124`), and the probe calls
-`mms_fw_update_from_kernel()` (`melfas_mms400.c:909-925`).  Our driver
-**must never write firmware** and must not use the `.mfsb`/ihex files.
-Read-only register access only; no `R0=0x0a/0x0c` write paths, no flash
-commands.
+`mms_fw_update_from_kernel()` (`melfas_mms400.c:909-925`).  The blob it
+asks for is `melfas/melfas_mms400.fw`, built from
+`firmware/melfas/melfas_mms400.fw.ihex`
+(`firmware/Makefile:138-139`, `CONFIG_TOUCHSCREEN_MELFAS_MMS449`), **not**
+the `KANAS_*.mfsb` files.  Our driver **must never write firmware** and
+must not use either the M4HP ihex or the M1HS `.mfsb`.  Read-only register
+access only; no `R0=0x0a/0x0c` write paths, no flash commands.
+
+## From the firmware
+
+Firmware facts from Scott's RE.  The image in the tree is
+`ports/goyave/upstream/vendor-touch/firmware/melfas/melfas_mms400.fw.ihex`;
+its first bytes decode to `MBN\x01M4HP`, and the `KANAS_*.mfsb` files
+start `MBN\x01M1HS`.
+
+- The requested blob is `melfas/melfas_mms400.fw`, built from
+  `firmware/melfas/melfas_mms400.fw.ihex` (`firmware/Makefile:138-139`,
+  `CONFIG_TOUCHSCREEN_MELFAS_MMS449`).  The `KANAS_*.mfsb` files are tag
+  `M1HS`, another chip; do not use them.
+- MMS449 image: tag `MBN\x01 M4HP`, `0xc000` bytes of binary, four
+  sections: boot v0x122, core v0x118, custom v0x113, param v0x113.  These
+  match the version registers at INFO 0x20..0x27.
+- Cortex-M0 class core (Thumb, SP 0x20003800, I2C slave peripheral at
+  0x50000000), protocol string `MIP` at payload 0x9338 followed by version
+  0x0400 (= MIP 4.0).  The ihex container has a 0x60-byte MBN header, so
+  the same string is at file offset 0x9398.
+- The param section (flash 0xac00) carries the tag `GOYA` and the
+  600/1024 panel values; the image is goyave-specific.
+- Ready-status byte: the chip writes 0xA0 (READY) when a packet is queued
+  and spins until the host reads it; 0x77 is log status.  Matches
+  `R0 = 0x06`, `R1 = 0x00`.
+- The 6-byte event layout was checked on the M1HS image, not M4HP: byte 1
+  low nibble = x high, high nibble = y high; byte 2 = x low; byte 3 = y
+  low; byte 4 = major; byte 5 = pressure clipped to 255; byte 0 has bit 5
+  set in both press and release, bit 6 = screen, bit 7 = press.  Treat as
+  **likely** for M4HP and verify on the device.
+- Never write the touch firmware.
 
 ## Plan
 
