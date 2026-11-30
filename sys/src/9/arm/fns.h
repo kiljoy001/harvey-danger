@@ -111,6 +111,7 @@ void mmuflushtlb(void);
 void mmuput(usize, Page *, u32);
 void arm32mmuswitch(u32);
 void arm32mmurelease(Proc *);
+void arm32mmuinstall(Proc *);
 u32 arm32ttbr0(void);
 void arm32walk(char *, u32);
 void mmuswitch(Proc *);

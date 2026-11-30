@@ -123,6 +123,13 @@ arm32syscall(Ureg *u)
 		arm32mmurelease(up);
 		up->newtlb = 0;
 	}
+	/*
+	 * exec's mmuflush() released the old table and left the kernel's
+	 * TTBR0 loaded.  Install the new process table now: if this is the
+	 * only runnable process the scheduler never dispatches it again.
+	 */
+	if(up->MMU.mmul1pa == 0)
+		arm32mmuinstall(up);
 	up->psstate = nil;
 	up->dbgreg = nil;
 	if(up->delaysched && up->state == Running)

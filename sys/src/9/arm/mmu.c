@@ -310,3 +310,20 @@ arm32mmurelease(Proc *p)
 			physfree(l1[i] & ~0x3ff, PGSZ);
 	physfree(l1pa, L1Bytes);
 }
+
+/*
+ * Install a process's level-1 table, allocating one if exec released it.
+ * exec's mmuflush() switches TTBR0 to the kernel table and clears
+ * MMU.mmul1pa.  With no other runnable process the scheduler never
+ * dispatches again, so the return to user must install the fresh table
+ * itself; otherwise every user fetch faults against the kernel map and
+ * mmuput() keeps filling a table the CPU is not walking.
+ */
+void
+arm32mmuinstall(Proc *p)
+{
+	if(p == nil)
+		return;
+	l1of(p);
+	arm32mmuswitch(p->MMU.mmul1pa);
+}
