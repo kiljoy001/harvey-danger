@@ -16,6 +16,7 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 20=0xa0092a0 22=0xa002040
     gpufs: fbd attrib 0xbf533333 0xbf533333 0x0 0x3f800000 0x0 0x0 0x3f800000 0x0
     gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 attr 0x2fc00000 0x0 0x2fc00000 0x10
+    gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000
     gpufs: fbd vary 0x0 0x0 0x3f800000 0x0 ...
 
 The full-frame bound is what repainted the scanout with the render target's
@@ -67,6 +68,8 @@ ATTRDESC = re.compile(
     r"fbd attrdesc abuf (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) "
     r"attr (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)")
 VARY = re.compile(r"fbd vary ((?:0x[0-9a-f]+ ?){4,8})")
+MEM = re.compile(r"fbd mem pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
+                 r"var=(0x[0-9a-f]+)")
 SHADERS = re.compile(
     r"fbd shaders vs (0x[0-9a-f]+)\+(\d+) sec (0x[0-9a-f]+) "
     r"frag (0x[0-9a-f]+)\+(\d+)")
@@ -101,6 +104,10 @@ def parse(log):
         m = ATTRDESC.search(line)
         if m:
             quads[-1]["ad"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = MEM.search(line)
+        if m:
+            quads[-1]["mem"] = [int(g, 16) for g in m.groups()]
             continue
         m = VARY.search(line)
         if m:
@@ -304,6 +311,25 @@ def check(q, i):
         if ad[3] != 0x2FC00000 or ad[5] != 0x2FC00000 or ad[6] != 0x10:
             bad(f"attribute descriptors {[hex(v) for v in ad[3:]]} are not "
                 "RGBA32F at 0 and 16")
+    # The pool, tiler heap and varying buffer are separate DMA chunks.  The
+    # varying buffer used to live at pool+0x19000, inside the descriptor
+    # pool, while panvk allocates PANVK_VARY_BUF_POSITION/GENERAL on their
+    # own (panvk_vX_cmd_draw.c:440-492).
+    mem = q.get("mem")
+    if mem is None:
+        bad("missing fbd mem line")
+    else:
+        pool, heap, var = mem
+        ranges = [("pool", pool, 0x40000), ("heap", heap, 0x400000),
+                  ("var", var, 0x1000)]
+        for a in range(len(ranges)):
+            for b in range(a + 1, len(ranges)):
+                na, sa, la = ranges[a]
+                nb_, sb, lb = ranges[b]
+                if sa < sb + lb and sb < sa + la:
+                    bad(f"{na} {sa:#x}+{la:#x} overlaps {nb_} {sb:#x}+{lb:#x}")
+        notes.append(f"quad {i}: mem pool {pool:#x} heap {heap:#x} var {var:#x}")
+
     vr = q.get("vary")
     if vr is not None:
         if all(w == 0 for w in vr):
@@ -382,6 +408,7 @@ def good_log():
             "gpufs: fbd attrib " + " ".join(f"0x{b:x}" for b in attr),
             "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
             "attr 0x2fc00000 0x0 0x2fc00000 0x10",
+            "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000",
             "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in vary),
             f"gpufs: quadtest {name} ok at {x + 32},200",
         ]
@@ -414,6 +441,8 @@ def full_frame(log):
         elif "fbd vertdraw" in line:
             line = ("gpufs: fbd vertdraw 4=0x0 16=0x0 18=0x0 "
                     "20=0x0 22=0x0")
+        elif "fbd mem" in line:
+            line = "gpufs: fbd mem pool=0x8100000 heap=0x8119000 var=0x8600000"
         lines.append(line)
     return "\n".join(lines) + "\n"
 

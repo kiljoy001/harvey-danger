@@ -134,6 +134,7 @@ enum {
 	LocalVa		= 0x02000000ULL,	/* scratch render target for tests */
 	HeapVa		= 0x08000000ULL,	/* tiler heap for the draw diagnostic */
 	SrcVa		= 0x0b000000ULL,	/* blit source surface */
+	VarVa		= 0x0c000000ULL,	/* position + varying buffer */
 	Heapsize	= 4*1024*1024,
 	TileShift	= 4,			/* 16x16 pixel tiles */
 	FbMaxPages	= 4096,
@@ -171,6 +172,8 @@ struct Gpu {
 	u64	heappa;
 	void	*srcbuf;		/* blit source surface */
 	u64	srcpa;
+	void	*varbuf;		/* position/varying buffer */
+	u64	varpa;
 	void	*data;
 	int	jobok;
 	u64	jobval;
@@ -1146,7 +1149,7 @@ quadverts(void *p)
  * a serial log.
  */
 static void
-fbddump(u32 *d, u32 *vs)
+fbddump(Gpu *g, u32 *d, u32 *vs)
 {
 	u32 *rt = d + 0x80/4;
 	u32 *jp = d + 0x580/4 + 8;
@@ -1174,10 +1177,10 @@ fbddump(u32 *d, u32 *vs)
 	 * attribute descriptors at +0x9140/+0x9160.
 	 */
 	{
-		u32 *av = d - 0x400;		/* pool + 0x8000 */
-		u32 *vd = d + 0x400;		/* pool + 0x9400 */
-		u32 *ab = d + 0x140;		/* pool + 0x9140 */
-		u32 *at = d + 0x160;		/* pool + 0x9160 */
+		u32 *av = d - 0x400;		/* pool + 0x8000, 0x1000 B back */
+		u32 *vd = d + 0x100;		/* pool + 0x9400, 0x400 B on */
+		u32 *ab = d + 0x50;		/* pool + 0x9140 */
+		u32 *at = d + 0x58;		/* pool + 0x9160 */
 
 		print("gpufs: fbd vertdraw 4=%#ux 16=%#ux 18=%#ux 20=%#ux 22=%#ux\n",
 		      vd[4], vd[16], vd[18], vd[20], vd[22]);
@@ -1185,6 +1188,8 @@ fbddump(u32 *d, u32 *vs)
 		      av[0], av[1], av[2], av[3], av[4], av[5], av[6], av[7]);
 		print("gpufs: fbd attrdesc abuf %#ux %#ux %#ux attr %#ux %#ux %#ux %#ux\n",
 		      ab[0], ab[2], ab[3], at[0], at[1], at[2], at[3]);
+		print("gpufs: fbd mem pool=%#llux heap=%#llux var=%#llux\n",
+		      g->drawpa, g->heappa, g->varpa);
 	}
 }
 
@@ -1419,12 +1424,33 @@ gpudraw(Gpu *g, int mode)
 	}
 
 	if(mode == 9){
+		/*
+		 * The position and varying buffer is its own chunk, as the
+		 * panfrost/panvk driver allocates PANVK_VARY_BUF_POSITION
+		 * and PANVK_VARY_BUF_GENERAL separately from the descriptor
+		 * pool (panvk_vX_cmd_draw.c:440-492); draw->position and
+		 * the tiler DCD's Position point at it (:1006).
+		 */
+		if(g->varbuf == nil){
+			g->varbuf = drvdma(&g->d, 4096, 4096, &g->varpa);
+			if(g->varbuf == nil){
+				print("gpufs: draw: no varying buffer\n");
+				return;
+			}
+		}
+		memset(g->varbuf, 0, 4096);
+		if(mapgpu(g, VarVa, g->varpa, 4096) < 0){
+			print("gpufs: draw: cannot map the varying buffer\n");
+			return;
+		}
 		/* Two attributes in one buffer, six vertices of varyings. */
 		memmove(pool + 0x9140, shader_qabuf, sizeof shader_qabuf);
 		memmove(pool + 0x9160, shader_qattr, sizeof shader_qattr);
 		memmove(pool + 0x92a0, shader_qvbuf, sizeof shader_qvbuf);
 		memmove(pool + 0x2080, shader_qvary, sizeof shader_qvary);
 		memmove(pool + 0x9300, shader_qjob_ivj, sizeof shader_qjob_ivj);
+		*(u32 *)(pool + 0x92a0) = (u32)VarVa | 1;	/* descriptor pointer */
+		*(u32 *)(pool + 0x9380 + 0x10) = (u32)VarVa;	/* tiler DCD position */
 		quadverts(pool + 0x8000);
 	}
 	print("gpufs: draw mode %d\n", mode);
@@ -1530,7 +1556,7 @@ gpudraw(Gpu *g, int mode)
 				      quadx, quady, quadx + quadw - 1,
 				      quady + quadh - 1, (int)tx, (int)ty,
 				      (int)mx, (int)my);
-				fbddump(d, (u32 *)(pool + 0x2000));
+				fbddump(g, d, (u32 *)(pool + 0x2000));
 			}
 		}
 		print("gpufs: draw target scanout %#llux stride %ud %s\n",
@@ -1600,8 +1626,8 @@ gpudraw(Gpu *g, int mode)
 		if(r == 0){
 			u32 *vv;
 
-			drvdmacache(DrvInval, poolpa, 0x1a000);
-			vv = (u32 *)(pool + 0x19000);
+			drvdmacache(DrvInval, g->varpa, 4096);
+			vv = (u32 *)g->varbuf;
 			print("gpufs: fbd vary %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
 			      vv[0], vv[1], vv[2], vv[3], vv[4], vv[5], vv[6], vv[7]);
 		}
