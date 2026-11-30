@@ -11,7 +11,7 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd fragjob 0=0xa000a 1=0xe000e 2=0xa009001 3=0x0
     gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18070008 13=0x5 18=0xa0094c0
     gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 13=0x6000 14=0xa003090 15=0x0
-    gpufs: fbd fragdraw 0=0x1000003 4=0xc000000 20=0xa0092a0 22=0xa002080
+    gpufs: fbd fragdraw 0=0x1000003 4=0xd000000 20=0xa0092a0 22=0xa002080
     gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 frag 0xa003200+160
     gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 20=0xa0092a0 22=0xa002040
     gpufs: fbd attrib 0xbf533333 0xbf533333 0x0 0x3f800000 0x0 0x0 0x3f800000 0x0
@@ -226,9 +226,10 @@ def check(q, i):
     clear = [rt.get(k, 0) for k in (12, 13, 14, 15)]
     if len(set(clear)) != 1:
         bad(f"rt clear colour words differ: {clear}")
-    qcol = [0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF][i % 4]
-    if (clear[0] & 0xFFFFFF) != qcol:
-        bad(f"rt clear {clear[0]:#010x} is not the quad colour {qcol:#010x}")
+    # Mode 9 clears to black and the shader writes the quad colour, so a
+    # shaded pixel differs from the clear.
+    if (clear[0] & 0xFFFFFF) != 0:
+        bad(f"rt clear {clear[0]:#010x} is not black")
     notes.append(f"quad {i}: tile clear colour {clear[0]:#010x}")
 
     # Fragment job payload: the tile bound is the quad's tiles.
@@ -302,8 +303,9 @@ def check(q, i):
     if not fd:
         bad("missing fbd fragdraw line")
         return fails, notes
-    if fd.get(4) != 0xC000000:
-        bad(f"frag position {fd.get(4, 0):#x} is not 0xc000000 (VarVa)")
+    if fd.get(4) != 0xD000000:
+        bad(f"tiler position {fd.get(4, 0):#x} is not 0xd000000 (PosVa, "
+            "panvk_vX_cmd_draw.c:1006)")
     fd0 = q.get("fd0")
     if fd0 is not None:
         if fd0[0] & ((1 << 6) | (1 << 7)):
@@ -356,7 +358,9 @@ def check(q, i):
     if at is None:
         bad("missing fbd attrib line")
     else:
-        x1v, y1v = x + w - 1, y + h - 1
+        # quadverts puts the corners at (quadx+quadw)/W, not the
+        # inclusive rect edge the scissor uses.
+        x1v, y1v = x + w, y + h
         verts = [(x, y), (x1v, y), (x, y1v),
                  (x1v, y), (x1v, y1v), (x, y1v)]
         for k, (vx, vy) in enumerate(verts):
@@ -415,7 +419,7 @@ def check(q, i):
             bad(f"frag RSD counts {fr[1]:#x} are not 0 attributes / 1 varying")
     pt = q.get("pt", {})
     if "pos" in pt:
-        x1q, y1q = x + w - 1, y + h - 1
+        x1q, y1q = x + w, y + w
         verts = [(x, y), (x1q, y), (x, y1q),
                  (x1q, y), (x1q, y1q), (x, y1q)]
         want = []
@@ -506,7 +510,7 @@ def good_log():
                     ("white", 1368)):
         y, w = 168, 64
         x1, y1 = x + w - 1, y + w - 1
-        x1q, y1q = x1, y1
+        x1q, y1q = x + w, y + w
         tx, ty = x // TILE, y // TILE
         mx, my = x1 // TILE, y1 // TILE
         px0, px1 = x | (y << 16), x1 | (y1 << 16)
@@ -536,14 +540,14 @@ def good_log():
             f"gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0x{px0:x} "
             f"10=0x{px1:x} 11=0x1001080 12=0x10000",
             f"gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 "
-            f"10=0x1e00 12=0x{clearw:08x} 13=0x{clearw:08x} "
-            f"14=0x{clearw:08x} 15=0x{clearw:08x}",
+            f"10=0x1e00 12=0x0 13=0x0 "
+            f"14=0x0 15=0x0",
             f"gpufs: fbd fragjob 0=0x{t0:x} 1=0x{t1:x} 2=0x{fbdva | 1:x} 3=0x0",
             "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18070008 "
             "13=0x5 18=0xa0094c0",
             "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
             "13=0x6000 14=0xa003090 15=0x0",
-            "gpufs: fbd fragdraw 0=0x1000003 4=0xc000000 20=0xa0092a0 22=0xa002080",
+            "gpufs: fbd fragdraw 0=0x1000003 4=0xd000000 20=0xa0092a0 22=0xa002080",
             "gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
             "frag 0xa003200+160",
             "gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 "
@@ -621,8 +625,12 @@ def main() -> int:
         ok = run(Path(sys.argv[1]).read_text(errors="replace"))
         return 0 if ok else 1
     if len(sys.argv) == 1:
-        fixture = Path(__file__).with_name("testdata") / "quad-fbd.log"
-        ok = run(fixture.read_text(errors="replace"))
+        base = Path(__file__).with_name("testdata")
+        ok = run((base / "quad-fbd.log").read_text(errors="replace"))
+        # The real board log from run 19 (the first all-six-vertex pass).
+        hw = base / "quad-fbd-hw19.log"
+        if hw.exists():
+            ok = run(hw.read_text(errors="replace")) and ok
         return 0 if ok else 1
 
     good = good_log()
