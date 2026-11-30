@@ -230,10 +230,16 @@ mmuput(usize va, Page *page, u32 attr)
 		flags = L2Device | ApUser;
 
 	l2[(va >> 12) & (L2Entries-1)] = (page->pa & ~(size-1)) | flags;
-	/* The table walker must see the entry: clean both tables to PoC. */
+	/* The table walker must see the entry: clean both tables to PoC.
+	 * For executable pages, clean D-cache to PoC and flush I-cache;
+	 * always flush TLB so CoW permission upgrades take effect immediately. */
+	if(!(attr & PTENOEXEC)){
+		arm32cacheclean(KADDR(page->pa), PGSZ);
+		arm32cacheflush();
+	}
 	arm32cacheclean(l2, L2Bytes);
 	arm32cacheclean(l1, L1Bytes);
-	coherence();
+	arm32tlbflush();
 #if ARM32DIAG
 	if((va & ~(PGSZ-1)) == 0x3f7ff000 || (va & ~(PGSZ-1)) == 0x20000)
 		diag("mmuput: up %p l1pa %p va %p pa %p l1e %p l2[%d] %p tlb %p\n",
@@ -289,15 +295,18 @@ arm32mmuswitch(u32 l1pa)
 void
 arm32mmurelease(Proc *p)
 {
-	u32 *l1;
+	u32 *l1, l1pa;
 	int i;
 
 	if(p == nil || p->MMU.mmul1pa == 0)
 		return;
-	l1 = KADDR(p->MMU.mmul1pa);
+	l1pa = p->MMU.mmul1pa;
+	p->MMU.mmul1pa = 0;
+	if(p == externup())
+		arm32mmuswitch(0);
+	l1 = KADDR(l1pa);
 	for(i = 0; i < (USTKTOP >> 20); i++)
 		if((l1[i] & 3) == 1)
 			physfree(l1[i] & ~0x3ff, PGSZ);
-	physfree(p->MMU.mmul1pa, L1Bytes);
-	p->MMU.mmul1pa = 0;
+	physfree(l1pa, L1Bytes);
 }

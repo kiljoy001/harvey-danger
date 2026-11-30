@@ -21,8 +21,7 @@ procsave(Proc *p)
 		diag("arm32: procsave pid %d text %s\n", p->pid, p->text);
 	arm32stage = "procsave";
 	arm32mark(StProcsave);
-	USED(p);
-	/* The kernel is soft-float today; VFP state arrives with user mode. */
+	arm32fpsave(&p->FPU);
 }
 
 void
@@ -30,7 +29,7 @@ procrestore(Proc *p)
 {
 	arm32stage = "procrestore";
 	arm32mark(StProcrestore);
-	USED(p);
+	arm32fprestore(&p->FPU);
 }
 
 static void
@@ -88,6 +87,10 @@ mmuprocinit(Proc *p)
 void
 mmuswitch(Proc *p)
 {
+	if(p->newtlb && !p->insyscall){
+		arm32mmurelease(p);
+		p->newtlb = 0;
+	}
 	arm32mmuswitch(p->MMU.mmul1pa);
 }
 
@@ -156,8 +159,9 @@ sysexecstack(usize stack, int argc)
 
 	p->execargc = argc;
 	sp = stack & ~(usize)7;
+	/* sysproc pushes argc + argc pointers + nil = (argc + 2) 4-byte words. */
 	if(argc & 1)
-		sp -= 8;
+		sp -= 4;
 	return sp;
 }
 
@@ -173,7 +177,6 @@ sysexecregs(usize entry, u32 ssize, void *tos)
 	Ureg *r;
 	usize sp;
 
-	USED(tos);
 	r = p->dbgreg;
 	if(r == nil)
 		panic("exec: no user frame");
@@ -183,5 +186,7 @@ sysexecregs(usize entry, u32 ssize, void *tos)
 	r->pc = entry;
 	r->psr = PsrMusr;
 	r->r0 = p->execargc;
-	return r;
+	r->r1 = sp + sizeof(usize);
+	r->r2 = (usize)tos;
+	return (void *)(usize)p->execargc;
 }

@@ -8,6 +8,7 @@
 
 	.syntax unified
 	.arch armv7-a
+	.fpu vfpv3-d16
 	.arm
 
 	.section .text.head, "ax"
@@ -33,6 +34,14 @@ _start:
 	ldr	sp, =_fiq_stack_top
 	cps	#0x13			/* back to SVC */
 	ldr	sp, =_boot_stack_top
+
+	/* Enable CP10/CP11 (VFPv3-D16) for kernel & userland softfp ABI. */
+	mrc	p15, 0, r0, c1, c0, 2
+	orr	r0, r0, #(0xf << 20)
+	mcr	p15, 0, r0, c1, c0, 2
+	isb
+	mov	r0, #(1 << 30)
+	vmsr	fpexc, r0
 
 	mov	r4, r2			/* keep the DTB across bss clearing */
 
@@ -187,6 +196,38 @@ arm32enteruser:
 	msr	spsr_cxsf, r5
 	add	sp, sp, #8
 	movs	pc, r4
+
+/*
+ * void arm32enterureg(Ureg *r)
+ *
+ * Enter user mode from a full Ureg frame placed at the top of the child's
+ * kernel stack by sysrforkchild().
+ */
+	.balign 4
+	.global arm32enterureg
+arm32enterureg:
+	mov	sp, r0
+	ldmia	sp, {r0-r14}^
+	add	sp, sp, #(15*4)
+	rfeia	sp!
+
+/*
+ * VFPv3-D16 context save/restore (PFPU: u64 d[32] at +0, u32 fpscr at +256).
+ */
+	.balign 4
+	.global arm32fpsave
+arm32fpsave:
+	vstmia	r0, {d0-d15}
+	vmrs	r1, fpscr
+	str	r1, [r0, #256]
+	bx	lr
+
+	.global arm32fprestore
+arm32fprestore:
+	vldmia	r0, {d0-d15}
+	ldr	r1, [r0, #256]
+	vmsr	fpscr, r1
+	bx	lr
 
 /*
  * Aborts.

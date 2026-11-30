@@ -64,13 +64,13 @@ union FPdbleword
  * setjmp saves r4-r11, sp and lr (plus a magic word).  The offsets match
  * the ARM setjmp in sys/src/libc/arm.
  */
-typedef u32 jmp_buf[32];
+typedef u32 jmp_buf[32] __attribute__((aligned(8)));
 
 #define JMPBUFDPC	0
 #define JMPBUFPC	10
 #define JMPBUFSP	11
-#define JMPBUFARG1	0
-#define JMPBUFARG2	1
+#define JMPBUFARG1	28
+#define JMPBUFARG2	29
 
 typedef u32 mpdigit;	/* for /sys/include/mp.h */
 

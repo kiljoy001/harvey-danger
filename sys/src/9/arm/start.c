@@ -67,6 +67,33 @@ extern u8 arm32bootelf_start[], arm32bootelf_end[];
 extern u8 arm32initelf_start[], arm32initelf_end[];
 void arm32registerbootfiles(void) __attribute__((weak));
 
+static Queue *consolekbdq;
+
+static void
+consoleuartpoll(void)
+{
+	char buf[32];
+	int c, n;
+
+	if(consolekbdq == nil)
+		return;
+	n = 0;
+	while(n < (int)sizeof(buf) && (c = uartgetc()) > 0)
+		buf[n++] = c;
+	if(n > 0)
+		consinput(buf, n);
+}
+
+static void
+consoleuartinit(void)
+{
+	consolekbdq = qopen(4 * 1024, 0, nil, nil);
+	if(consolekbdq == nil)
+		return;
+	addkbdq(consolekbdq, -1);
+	addclock0link(consoleuartpoll, 20);
+}
+
 /*
  * Load the embedded ELF32 program into this process and enter user mode.
  * It is linked at 0x10000, gets a stack page at USTKTOP, calls an invalid
@@ -106,6 +133,9 @@ userprobe(void *arg)
 		return;
 	}
 	diag("elf: entry %p sp %p image %d bytes\n", entry, sp, (int)n);
+	up->kp = 0;
+	kstrdup(&up->user, eve);
+	procpriority(up, PriNormal, 0);
 	arm32mmuswitch(up->MMU.mmul1pa);
 	arm32mark(StEnteruser);
 	trace('L');
@@ -230,6 +260,7 @@ arm32kernelinit(void)
 			arm32initelf_end - arm32initelf_start);
 	diag("arm32: devtabreset done\n");
 	pageinit();
+	consoleuartinit();
 	diag("arm32: pageinit done\n");
 
 	/*
@@ -263,6 +294,7 @@ arm32kernelinit(void)
 	p = newproc();
 	p->kp = 1;
 	p->noswap = 1;
+	procpriority(p, PriNormal, 0);
 	kprocchild(p, kspin, nil);
 	ready(p);
 #endif

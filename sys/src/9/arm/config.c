@@ -22,6 +22,13 @@ Dev *devtab[] = {
 	&rootdevtab,
 	&consdevtab,
 	&dupdevtab,
+	&envdevtab,
+	&pipedevtab,
+	&procdevtab,
+	&mntdevtab,
+	&srvdevtab,
+	&segmentdevtab,
+	&ramdevtab,
 	nil,
 };
 

@@ -118,7 +118,12 @@ dcachecleanall(void)
 void
 mmuflush(void)
 {
-	arm32tlbflush();
+	Proc *p = externup();
+
+	if(p != nil)
+		mmurelease(p);
+	else
+		mmuflushtlb();
 }
 
 int
@@ -337,18 +342,43 @@ userureg(Ureg *u)
 	return 1;
 }
 
-void
-sysrforkchild(Proc *p, Proc *up)
+static void
+forkreturn(void)
 {
-	USED(p);
-	USED(up);
-	panic("sysrforkchild: user processes are not supported yet");
+	Proc *p = externup();
+
+	if(p == nil || p->dbgreg == nil)
+		panic("arm32 fork: missing child register frame");
+	splhi();
+	mmuswitch(p);
+	arm32fprestore(&p->FPU);
+	arm32enterureg(p->dbgreg);
+}
+
+void
+sysrforkchild(Proc *child, Proc *parent)
+{
+	Ureg *r;
+	usize top;
+
+	if(parent->dbgreg == nil)
+		panic("arm32 fork: missing parent register frame");
+	top = STACKALIGN((usize)(child->kstack + KSTACK));
+	r = (Ureg *)(top - sizeof(Ureg));
+	memmove(r, parent->dbgreg, sizeof(*r));
+	r->r0 = 0;
+	child->dbgreg = r;
+	arm32fpsave(&parent->FPU);
+	child->FPU = parent->FPU;
+	labelstart(&child->sched, forkreturn, (void *)STACKALIGN((usize)r));
 }
 
 void
 sysprocsetup(Proc *p)
 {
-	USED(p);
+	memset(&p->FPU, 0, sizeof p->FPU);
+	if(p == externup())
+		arm32fprestore(&p->FPU);
 }
 
 void
