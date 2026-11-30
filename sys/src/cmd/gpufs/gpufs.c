@@ -1190,6 +1190,9 @@ fbddump(Gpu *g, u32 *d, u32 *vs)
 		      ab[0], ab[2], ab[3], at[0], at[1], at[2], at[3]);
 		print("gpufs: fbd mem pool=%#llux heap=%#llux var=%#llux\n",
 		      g->drawpa, g->heappa, g->varpa);
+		print("gpufs: fbd tilerctx 0=%#ux 1=%#ux 2=%#ux 3=%#ux 6=%#ux 7=%#ux\n",
+		      d[0x4C0/4 + 0], d[0x4C0/4 + 1], d[0x4C8/4],
+		      d[0x4CC/4], d[0x4C0/4 + 6], d[0x4C0/4 + 7]);
 	}
 }
 
@@ -1548,8 +1551,13 @@ gpudraw(Gpu *g, int mode)
 			d[8] = wh;			/* FBD width/height */
 			d[10] = wh;			/* bound max */
 			d[0x4CC/4] = wh;		/* tiler context fb size */
-			/* Keep the sample pattern, replace the mask. */
-			d[0x4C4/4] = (d[0x4C4/4] & ~0x1fffu) |
+			/*
+			 * Tiler context word 2 (v7.xml:1306-1310:
+			 * Hierarchy Mask start 2:0 + Sample Pattern
+			 * 2:13), not word 1, which is the high half of
+			 * the Polygon List pointer.
+			 */
+			d[0x4C8/4] = (d[0x4C8/4] & ~0x1fffu) |
 			             tilermask(g, 1920, 1080);
 			d[0x5A0/4 + 1] = 119 | (67 << 16);	/* tile max */
 			d[0x13C/4] = wh;		/* viewport scissor max */

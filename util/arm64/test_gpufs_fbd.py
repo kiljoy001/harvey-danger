@@ -17,6 +17,7 @@ fragment job will read, at the offsets Mesa's genxml gives them:
     gpufs: fbd attrib 0xbf533333 0xbf533333 0x0 0x3f800000 0x0 0x0 0x3f800000 0x0
     gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 attr 0x2fc00000 0x0 0x2fc00000 0x10
     gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000
+    gpufs: fbd tilerctx 0=0x0 1=0x0 2=0xff 3=0x437077f 6=0xa009480 7=0x0
     gpufs: fbd vary 0x0 0x0 0x3f800000 0x0 ...
 
 The full-frame bound is what repainted the scanout with the render target's
@@ -70,6 +71,9 @@ ATTRDESC = re.compile(
 VARY = re.compile(r"fbd vary ((?:0x[0-9a-f]+ ?){4,8})")
 MEM = re.compile(r"fbd mem pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
                  r"var=(0x[0-9a-f]+)")
+TCTX = re.compile(
+    r"fbd tilerctx 0=(0x[0-9a-f]+) 1=(0x[0-9a-f]+) 2=(0x[0-9a-f]+) "
+    r"3=(0x[0-9a-f]+) 6=(0x[0-9a-f]+) 7=(0x[0-9a-f]+)")
 SHADERS = re.compile(
     r"fbd shaders vs (0x[0-9a-f]+)\+(\d+) sec (0x[0-9a-f]+) "
     r"frag (0x[0-9a-f]+)\+(\d+)")
@@ -104,6 +108,10 @@ def parse(log):
         m = ATTRDESC.search(line)
         if m:
             quads[-1]["ad"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = TCTX.search(line)
+        if m:
+            quads[-1]["tctx"] = [int(g, 16) for g in m.groups()]
             continue
         m = MEM.search(line)
         if m:
@@ -330,6 +338,24 @@ def check(q, i):
                     bad(f"{na} {sa:#x}+{la:#x} overlaps {nb_} {sb:#x}+{lb:#x}")
         notes.append(f"quad {i}: mem pool {pool:#x} heap {heap:#x} var {var:#x}")
 
+    # Tiler context offsets (v7.xml:1306-1316): Polygon List word 0/1,
+    # Hierarchy Mask word 2, FB size word 3, Heap descriptor word 6/7.
+    tc = q.get("tctx")
+    if tc is None:
+        bad("missing fbd tilerctx line")
+    else:
+        if tc[0] != 0 or tc[1] != 0:
+            bad(f"tiler ctx polygon list {tc[0]:#x}/{tc[1]:#x} is not 0 "
+                "(the tiler writes it; word 1 is not the mask)")
+        mask = tc[2] & 0x1FFF
+        if mask == 0 or not (mask & 0x80):
+            bad(f"tiler ctx mask {mask:#x} does not enable the 2048px level")
+        if tc[3] != 0x0437077F:
+            bad(f"tiler ctx fb {tc[3]:#x} is not 1920x1080")
+        if tc[4] != 0xA009480 or tc[5] != 0:
+            bad(f"tiler ctx heap {tc[4]:#x}/{tc[5]:#x} is not 0xa009480")
+        notes.append(f"quad {i}: tiler ctx mask {mask:#x}")
+
     vr = q.get("vary")
     if vr is not None:
         if all(w == 0 for w in vr):
@@ -409,6 +435,8 @@ def good_log():
             "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
             "attr 0x2fc00000 0x0 0x2fc00000 0x10",
             "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000",
+            "gpufs: fbd tilerctx 0=0x0 1=0x0 2=0xff 3=0x437077f "
+            "6=0xa009480 7=0x0",
             "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in vary),
             f"gpufs: quadtest {name} ok at {x + 32},200",
         ]
@@ -443,6 +471,9 @@ def full_frame(log):
                     "20=0x0 22=0x0")
         elif "fbd mem" in line:
             line = "gpufs: fbd mem pool=0x8100000 heap=0x8119000 var=0x8600000"
+        elif "fbd tilerctx" in line:
+            line = ("gpufs: fbd tilerctx 0=0x0 1=0xff 2=0xff 3=0x437077f "
+                    "6=0xa009480 7=0x0")
         lines.append(line)
     return "\n".join(lines) + "\n"
 
