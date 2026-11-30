@@ -121,6 +121,13 @@ userprobe(void *arg)
 	if(up->dot == nil)
 		up->dot = cclone(up->slash);
 	/*
+	 * Device init routines run in the first process, after the root
+	 * namespace exists.  devramfs needs raminit() before its attach
+	 * chan has a valid qid, and the other devices follow the same
+	 * plan as amd64/aarch64.
+	 */
+	devtabinit();
+	/*
 	 * Run the bootstrap: it execs /boot/init from the root namespace,
 	 * so the whole exec path is exercised on every boot.
 	 */

@@ -179,7 +179,7 @@ main(int argc, char **argv)
 	bind("#e", "/env", MREPL | MCREATE);
 	bind("#p", "/proc", MREPL);
 	bind("#s", "/srv", MREPL | MCREATE);
-	bind("#r", "/root", MREPL | MCREATE);
+	bind("#@", "/root", MREPL | MCREATE);
 	bind("/boot", "/bin", MREPL);
 
 	fd = create("/env/cputype", OWRITE, 0666);
