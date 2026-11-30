@@ -365,6 +365,47 @@ touch packet crashed on `size % event_size` writing to address `size`.  The
 fake-packet hook in the 30 s watch now exercises that path (30 packets, 600
 polls, rc prompt).
 
+### ilock audit after c98fd09ce (2026-11-30)
+
+The exec fault at `0x800080e0` is still open.  The diagnostic build
+(`ARM32FAULTDIAG=1`) now prints, on a failed user fault, the fault type
+and far, the full Ureg (pc/lr/sp/psr and r0-r12), the saved user mode, the
+current CPSR mode, pid, Proc state, `psstate`, `scallnr`, the last pc
+writer (first user, exec, forkreturn, syscall entry/return), `ilockdepth`,
+`nlocks`, `lastilock` and that lock's `isilock`/`pl`/`key`.  It was checked
+by forcing the first user entry to `0x800080e0`: the report printed
+`fault: entry first user pc 0x800080e0`, `ureg mode 0x10 cpsr ... mode 0x13`.
+
+`c98fd09ce` cannot explain a user-return corruption:
+
+- Layout: the kernel `Lock` (`sys/src/9/arm/dat.h`) has `key` at 0,
+  `isilock` at 4, `pl` at 8, size 28+; the kernel libc `Lock`
+  (`sys/include/libc.h`) is only `key, sem` (8 bytes).  `ilock` writes
+  `isilock`/`pl`, so it is only safe on the kernel Lock.  No libc code
+  calls `ilock` (the libc links its own `lock`/`unlock`), and a build-time
+  `offsetof` assertion in `platform.c` pins the layout.
+- Mode: `ilock` runs in SVC only; `splhi` saves an SVC CPSR and `splx`
+  writes `cpsr_c`, so it can only restore SVC with the saved I/F/T bits.
+  It cannot put the CPU back in user mode.
+- Nesting: an inner `ilock` calls `splhi` with interrupts already masked by
+  the outer one, so its `pl` also has I/F masked; an inner `iunlock`
+  cannot enable interrupts under the outer lock.  The same lock nested
+  twice spins before it can clobber `pl`.  An out-of-order `iunlock` of
+  unrelated locks can restore an older `pl` early, but that is a caller
+  bug, not this commit, and the diagnostic's `ilockdepth`/`lastilock` make
+  it visible.
+- Bookkeeping now mirrors `port/taslock.c`: `machp()->ilockdepth++`,
+  `up->lastilock`, `_pc`, `p`, `m`; `iunlock` clears them and decrements.
+
+Repro in QEMU virt (logs under `/tmp/opencode/loop20`, `/tmp/opencode/jump10b`):
+20 boots with the 30 s `ARM32TESTTOUCHPOLL` watch: 20/20 reached
+`watch done, 30 packets, 600 polls` and `RC START`, no fault.  Ten boots
+with `ARM32TESTTODJUMP=1` (forced 131072 s tod offset and 2^17 s fastticks
+jump before init): 10/10 did **not** exec-fault; they printed `INIT UP`,
+then a huge `todfix`, then hung before the first selftest line (the forced
+deadline is not a faithful repro).  So the jump alone does not reproduce
+the fault on virt.
+
 ### Inferred / design consequences
 
 - Probe prints event format/size and their I2C errors; it chooses 6 for
