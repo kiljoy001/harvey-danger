@@ -1,40 +1,118 @@
 /*
- * MIP event -> input9core In9Event.  Pure: no kernel, no libc.  A finger
- * is a five-record MT frame plus SYN; a touchkey is KEY down/up plus SYN.
- * The panel map and the 250 ms hold are input9core's job, not this seam.
+ * MIP packet -> input9core In9Event slot protocol.  Pure: no kernel, no
+ * libc, no panel map.  The x/y are the raw panel coordinates from the
+ * MipEvent; input9core's profile owns the rotation/scale.
+ *
+ * Linux slot protocol, one SYN per packet:
+ *   new finger: SLOT, TRACKING_ID, X, Y; BTN_TOUCH 1 only when this is the
+ *               0 -> 1 finger-count transition;
+ *   move:        SLOT, X, Y;
+ *   release:     SLOT, TRACKING_ID -1, X, Y; BTN_TOUCH 0 only when this is
+ *               the 1 -> 0 transition, after the last TRACKING_ID -1;
+ *   key:         KEY code/value.
+ * A packet may mix keys and touches; exactly one SYN is appended at the end.
+ * The state is committed only if the whole packet fits the output buffer.
  */
 #include "touchin.h"
 
 enum {
-	TouchFrame = 6,	/* slot, tracking, x, y, BTN_TOUCH, SYN */
-	KeyFrame = 2,	/* key, SYN */
+	SlotMax = MipMaxslot,
 };
 
-int
-touchin9(MipEvent *e, In9Event *out, int max)
+static int
+put(In9Event *out, int max, int n, int type, int code, int value)
 {
-	int n;
+	if(n >= max)
+		return -1;
+	out[n].type = type;
+	out[n].code = code;
+	out[n].value = value;
+	return n + 1;
+}
 
-	if(e == 0 || out == 0)
+int
+touchin9(MipEvent *ev, int nevent, In9Event *out, int max,
+	TouchInState *st)
+{
+	TouchInState s;
+	int i, n, id;
+
+	if(ev == 0 || out == 0 || st == 0 || nevent < 0)
 		return -1;
+	s = *st;
 	n = 0;
-	if(e->key >= 0){
-		if(max < KeyFrame)
+	for(i = 0; i < nevent; i++){
+		if(ev[i].key >= 0){
+			if(ev[i].key > 0xffff)
+				return -1;
+			n = put(out, max, n, In9Key, ev[i].key,
+				ev[i].down ? 1 : 0);
+			if(n < 0)
+				return -1;
+			continue;
+		}
+		id = ev[i].id;
+		if(id < 0 || id >= SlotMax)
 			return -1;
-		out[n++] = (In9Event){ In9Key, (unsigned short)e->key,
-			e->down ? 1 : 0 };
-		out[n++] = (In9Event){ In9Syn, SynReport, 0 };
-		return n;
+		n = put(out, max, n, In9Abs, AbsMtSlot, id);
+		if(n < 0)
+			return -1;
+		if(ev[i].down){
+			if((s.active & (1u << id)) == 0){
+				int waszero = s.active == 0;
+
+				n = put(out, max, n, In9Abs, AbsMtTrackingId, id);
+				if(n < 0)
+					return -1;
+				s.active |= 1u << id;
+				n = put(out, max, n, In9Abs, AbsMtPositionX,
+					ev[i].x);
+				if(n < 0)
+					return -1;
+				n = put(out, max, n, In9Abs, AbsMtPositionY,
+					ev[i].y);
+				if(n < 0)
+					return -1;
+				if(waszero){
+					n = put(out, max, n, In9Key, BtnTouch, 1);
+					if(n < 0)
+						return -1;
+				}
+			}else{
+				n = put(out, max, n, In9Abs, AbsMtPositionX,
+					ev[i].x);
+				if(n < 0)
+					return -1;
+				n = put(out, max, n, In9Abs, AbsMtPositionY,
+					ev[i].y);
+				if(n < 0)
+					return -1;
+			}
+		}else{
+			int waslast = s.active == (1u << id);
+
+			n = put(out, max, n, In9Abs, AbsMtTrackingId, -1);
+			if(n < 0)
+				return -1;
+			s.active &= ~(1u << id);
+			n = put(out, max, n, In9Abs, AbsMtPositionX, ev[i].x);
+			if(n < 0)
+				return -1;
+			n = put(out, max, n, In9Abs, AbsMtPositionY, ev[i].y);
+			if(n < 0)
+				return -1;
+			if(waslast && s.active == 0){
+				n = put(out, max, n, In9Key, BtnTouch, 0);
+				if(n < 0)
+					return -1;
+			}
+		}
 	}
-	if(e->id < 0)
-		return -1;
-	if(max < TouchFrame)
-		return -1;
-	out[n++] = (In9Event){ In9Abs, AbsMtSlot, e->id };
-	out[n++] = (In9Event){ In9Abs, AbsMtTrackingId, e->down ? e->id : -1 };
-	out[n++] = (In9Event){ In9Abs, AbsMtPositionX, e->x };
-	out[n++] = (In9Event){ In9Abs, AbsMtPositionY, e->y };
-	out[n++] = (In9Event){ In9Key, BtnTouch, e->down ? 1 : 0 };
-	out[n++] = (In9Event){ In9Syn, SynReport, 0 };
+	if(nevent > 0){
+		n = put(out, max, n, In9Syn, SynReport, 0);
+		if(n < 0)
+			return -1;
+	}
+	*st = s;
 	return n;
 }

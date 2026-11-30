@@ -286,9 +286,10 @@ Never write the touch firmware.
 ## Touch as a user-level `#P` driver (architecture, 2026-11-30)
 
 Decision: the kernel owns the **interrupt and the I2C transaction**; a user
-process owns the **MIP parse, the panel map and the input9core feed**.  No
-gesture or policy code goes into the kernel, and the driver never writes
-touch firmware.
+process owns the **MIP parse and the input9core feed**.  The panel map is
+input9core's profile (one place); the driver passes the raw `MipEvent` x/y
+and nothing in the driver applies `x = W - ry`.  No gesture or policy code
+goes into the kernel, and the driver never writes touch firmware.
 
 The vendor bring-up this is built from is in the harvey-goyave commits
 `6444a8ba8` ("cite the vendor touch bring-up and diff touchhw against it")
@@ -308,7 +309,7 @@ so no firmware update is needed or allowed.
 | I2C1 controller, probe 0x48, versions, CTRL/EVENT config (`melfas_mms400.c:761-810`) | **yes** | reads the facts from `#P` |
 | Packet: `1+event_size` at R0=2/R1=0x10, continuation for the rest (`melfas_mms400.c:493-524`) | **yes** (raw bytes; end read deasserts INT) | parses |
 | MIP 6/8-byte events, slot/key, alert | no | **yes** (pure parser in `touch.c`) |
-| Panel map `x = W - ry; y = rx`, xmax 600, ymax 1024 (`DEVICE-PROFILE.md:17-19`) | no | **yes** (input9core profile) |
+| Panel map `x = W - ry; y = rx`, xmax 600, ymax 1024 (`DEVICE-PROFILE.md:17-19`) | no | **input9core profile only**; `touchin` passes raw x/y and does not map |
 | input9core: down/move/up/hold/key, 250 ms hold | no | **yes** |
 | Input service (`/srv/input`, `events` + `ctl`) | no | **yes** |
 | ESD/retry policy, bad-packet drop | queue reset only | **yes** |
@@ -364,7 +365,8 @@ WM binds `/srv/input` to `/dev/input`.
 ### Tests
 
 1. Host: `util/arm/test_touchin.c` feeds `mip_parse()` fixtures and checks
-   the `In9Event` sequence (slot/tracking/x/y/down/syn, key); no kernel.
+   the slot sequence (SLOT/TRACKING_ID/X/Y, BTN_TOUCH only on the 0<->1
+   transition, one SYN per packet, key+touch mix); no kernel, no map.
 2. QEMU virt: extend `util/arm/test_pnp.sh` with a fake touch unit and a
    packet file; the driver claims, reads one packet and prints the decoded
    `In9Event` records.

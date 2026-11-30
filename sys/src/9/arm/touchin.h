@@ -2,7 +2,11 @@
 #define HARVEY_TOUCHIN_H
 #include "touch.h"
 
-/* input9core.h records: type/code/value, Linux evdev numbering. */
+/*
+ * input9core.h records: type/code/value, Linux evdev numbering.  touchin
+ * emits the raw MipEvent x/y; the panel rotation (x = W - ry; y = rx) is
+ * input9core's profile, not this seam.
+ */
 typedef struct In9Event In9Event;
 struct In9Event {
 	unsigned short type;
@@ -23,5 +27,11 @@ enum {
 	BtnTouch = 0x14a,
 };
 
-int touchin9(MipEvent *e, In9Event *out, int max);
+typedef struct TouchInState TouchInState;
+struct TouchInState {
+	unsigned active;	/* bit n: slot n currently down */
+};
+
+int touchin9(MipEvent *ev, int nevent, In9Event *out, int max,
+	TouchInState *st);
 #endif
