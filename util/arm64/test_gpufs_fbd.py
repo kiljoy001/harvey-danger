@@ -68,7 +68,7 @@ VERTDRAW = re.compile(
 FRAGDRAW = re.compile(
     r"fbd fragdraw 0=(0x[0-9a-f]+) 4=(0x[0-9a-f]+) 20=(0x[0-9a-f]+) "
     r"22=(0x[0-9a-f]+)")
-ATTR = re.compile(r"fbd attrib ((?:0x[0-9a-f]+ ?){8})")
+ATTR = re.compile(r"fbd attrib ((?:0x[0-9a-f]+ ?){8,64})")
 ATTRDESC = re.compile(
     r"fbd attrdesc abuf (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) "
     r"attr (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)")
@@ -353,17 +353,25 @@ def check(q, i):
     if vd != [0, 0xA009140, 0xA009160, 0xA0092A0, 0xA002040]:
         bad(f"vertex draw {[hex(v) for v in vd]} is not the quad's tables")
     at = q.get("attr")
-    if at is None or len(at) != 8:
+    if at is None:
         bad("missing fbd attrib line")
     else:
-        fx, fy = struct.unpack("<ff", struct.pack("<II", at[0], at[1]))
-        wx = 2.0 * x / FRAME_W - 1.0
-        wy = 2.0 * y / FRAME_H - 1.0
-        if abs(fx - wx) > 1e-5 or abs(fy - wy) > 1e-5:
-            bad(f"vertex 0 is ({fx:.5f},{fy:.5f}), not the corner "
-                f"({wx:.5f},{wy:.5f})")
-        if at[2] != 0 or at[3] != 0x3F800000:
-            bad(f"vertex 0 z/w {at[2]:#x}/{at[3]:#x} is not 0/1")
+        x1v, y1v = x + w - 1, y + h - 1
+        verts = [(x, y), (x1v, y), (x, y1v),
+                 (x1v, y), (x1v, y1v), (x, y1v)]
+        for k, (vx, vy) in enumerate(verts):
+            if len(at) < (k + 1) * 8:
+                bad(f"attribute data has no vertex {k}")
+                break
+            p0 = at[k * 8:(k + 1) * 8]
+            fx, fy = struct.unpack("<ff", struct.pack("<II", p0[0], p0[1]))
+            wx = 2.0 * vx / FRAME_W - 1.0
+            wy = 2.0 * vy / FRAME_H - 1.0
+            if abs(fx - wx) > 1e-5 or abs(fy - wy) > 1e-5:
+                bad(f"vertex {k} is ({fx:.5f},{fy:.5f}), not "
+                    f"({wx:.5f},{wy:.5f})")
+            if p0[2] != 0 or p0[3] != 0x3F800000:
+                bad(f"vertex {k} z/w {p0[2]:#x}/{p0[3]:#x} is not 0/1")
     ad = q.get("ad")
     if ad is not None:
         if ad[0] != 0xA008001 or ad[1] != 0x20 or ad[2] != 0xC0:
@@ -540,7 +548,13 @@ def good_log():
             "frag 0xa003200+160",
             "gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 "
             "20=0xa0092a0 22=0xa002040",
-            "gpufs: fbd attrib " + " ".join(f"0x{b:x}" for b in attr),
+            "gpufs: fbd attrib " + " ".join(
+                f"0x{b:x}" for b in
+                [z for vx, vy in ((x, y), (x1q, y), (x, y1q),
+                                  (x1q, y), (x1q, y1q), (x, y1q))
+                 for z in (fbits(2.0 * vx / FRAME_W - 1.0),
+                           fbits(2.0 * vy / FRAME_H - 1.0), 0, one,
+                           *[one if c else 0 for c in col])]),
             "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
             "attr 0x2fc00000 0x0 0x2fc00000 0x10",
             "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000 pos=0x8700000",

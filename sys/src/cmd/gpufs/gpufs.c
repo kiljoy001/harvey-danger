@@ -1183,13 +1183,16 @@ fbddump(Gpu *g, u32 *d, u32 *vs)
 	{
 		u32 *av = d - 0x400;		/* pool + 0x8000, 0x1000 B back */
 		u32 *vd = d + 0x100;		/* pool + 0x9400, 0x400 B on */
+		int i;
 		u32 *ab = d + 0x50;		/* pool + 0x9140 */
 		u32 *at = d + 0x58;		/* pool + 0x9160 */
 
 		print("gpufs: fbd vertdraw 4=%#ux 16=%#ux 18=%#ux 20=%#ux 22=%#ux\n",
 		      vd[4], vd[16], vd[18], vd[20], vd[22]);
-		print("gpufs: fbd attrib %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
-		      av[0], av[1], av[2], av[3], av[4], av[5], av[6], av[7]);
+		print("gpufs: fbd attrib");
+		for(i = 0; i < 48; i++)
+			print(" %#ux", av[i]);
+		print("\n");
 		print("gpufs: fbd attrdesc abuf %#ux %#ux %#ux attr %#ux %#ux %#ux %#ux\n",
 		      ab[0], ab[2], ab[3], at[0], at[1], at[2], at[3]);
 		print("gpufs: fbd mem pool=%#llux heap=%#llux var=%#llux pos=%#llux\n",
