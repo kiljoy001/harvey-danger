@@ -1627,6 +1627,76 @@ gpuclr(Gpu *g, u32 color, u32 cw, u32 ch, int tiled, u32 cfgarg, int local,
 }
 
 /*
+ * The quad self-check: one full-screen clear (the job that used to time out)
+ * and four solid quads whose colours differ per channel, each read back from
+ * the scanout.  A red quad that reads back yellow names the channel bug
+ * without a second run.
+ */
+static int
+fbword(u64 off, u32 *v)
+{
+	int fd, n;
+	u32 b[4];
+
+	fd = open("/dev/display/data", OREAD);
+	if(fd < 0)
+		return -1;
+	n = pread(fd, b, sizeof b, off);
+	close(fd);
+	if(n != sizeof b)
+		return -1;
+	*v = b[0];
+	return 0;
+}
+
+static void
+quadtest(Gpu *g)
+{
+	static struct {
+		u32	c;
+		char	*name;
+	} t[] = {
+		{ 0xff0000ff, "red" },
+		{ 0xff00ff00, "green" },
+		{ 0xffff0000, "blue" },
+		{ 0xffffffff, "white" },
+	};
+	Fbinfo fi;
+	int i, ok, x, y;
+	u32 v;
+
+	if(fbinfo(&fi) < 0){
+		print("gpufs: quadtest: no scanout buffer\n");
+		return;
+	}
+	print("gpufs: quadtest clear full screen\n");
+	gpuclr(g, 0xff000000, 1920, 1080, 0, 0, 0, 0, 0);
+
+	ok = 1;
+	for(i = 0; i < (int)nelem(t); i++){
+		x = 200 + i*400;
+		y = 200;
+		quadx = x - 32;
+		quady = y - 32;
+		quadw = quadh = 64;
+		quadc0 = quadc1 = t[i].c;
+		gpudraw(g, 9);
+		if(fbword((u64)y*fi.stride + (u64)x*4, &v) < 0){
+			print("gpufs: quadtest %s: read %d,%d: %r\n",
+			      t[i].name, x, y);
+			ok = 0;
+			continue;
+		}
+		print("gpufs: quadtest %s %#ux at %d,%d -> %#ux %s\n",
+		      t[i].name, t[i].c, x, y, v,
+		      v == t[i].c ? "ok" : "WRONG");
+		if(v != t[i].c)
+			ok = 0;
+	}
+	print("HARVEY-ARM64 GPU QUAD %s\n", ok ? "PASS" : "FAIL");
+}
+
+/*
  * Submit a NULL job with an arbitrary leaf attribute word, so the permission
  * and cache encodings can be swept on hardware.
  */
@@ -2316,6 +2386,17 @@ fswrite(Req *r, void *aux)
 		      quadx, quady, quadw, quadh, quadc0, quadc1);
 		if(g->powered || pmuon(g) == 0){
 			gpudraw(g, 9);
+			r->ofcall.count = r->ifcall.count;
+			respond(r, nil);
+		}else
+			respond(r, g->why);
+		qunlock(&g->lk);
+		return;
+	}
+	if(strcmp(cmd, "quadtest") == 0){
+		print("gpufs: ctl quadtest\n");
+		if(g->powered || pmuon(g) == 0){
+			quadtest(g);
 			r->ofcall.count = r->ifcall.count;
 			respond(r, nil);
 		}else
