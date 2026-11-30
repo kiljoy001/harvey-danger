@@ -50,6 +50,13 @@ extern	void*	emu_mallocz(usize, int);
 extern	usize	emu_msize(void*);
 extern	void*	emu_calloc(usize, usize);
 
+/* lib9's strdup allocates from the emu pool, which is where free() goes.
+ * Harvey's libc strdup would hand libc memory to emu_free, and the module
+ * loader frees m->name that way: the pool then panics on a pointer it does
+ * not own. */
+#define	strdup		emu_strdup
+extern	char*	emu_strdup(const char*);
+
 /* Harvey's libc has coherence() as a function; emu/port/fns.h declares a
  * hook with the same name. */
 #define	coherence	emu_coherence

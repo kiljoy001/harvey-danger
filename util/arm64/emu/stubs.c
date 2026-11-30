@@ -234,6 +234,21 @@ freetypejit(Type *t)
 	USED(t);
 }
 
+/* lib9's strdup, from the pool: see lib9.h.  The module loader stores
+ * m->name with this and free()s it, so it must be emu memory. */
+char*
+emu_strdup(const char *s)
+{
+	char *p;
+	usize n;
+
+	n = strlen(s) + 1;
+	p = malloc(n);
+	if(p != nil)
+		memmove(p, s, n);
+	return p;
+}
+
 /* random.c seeds the Dis random module from this.  There is no /dev/urandom
  * underneath a Harvey user program, so it is seeded from the clock. */
 void
