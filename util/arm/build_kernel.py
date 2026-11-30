@@ -56,6 +56,11 @@ CFLAGS = [
     "-fno-stack-protector",
     "-fno-pic",
     "-fno-pie",
+    # Kernel code has no SIMD state of its own: a vector operation in an
+    # interrupt handler would clobber the interrupted process's VFP
+    # registers.  These match the flags libc and userland are built with.
+    "-fno-vectorize",
+    "-fno-slp-vectorize",
     "-fcommon",
     "-nostdlib",
     "-D__HARVEY__",
