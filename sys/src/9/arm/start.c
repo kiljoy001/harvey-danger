@@ -129,6 +129,9 @@ userprobe(void *arg)
 	 * plan as amd64/aarch64.
 	 */
 	devtabinit();
+#ifdef ARM32TOUCHDIAG
+	touchdiag();
+#endif
 #ifdef ARM32TESTPROF
 	/*
 	 * The profiling clock's exact call with no trap frame, then real
@@ -151,15 +154,11 @@ userprobe(void *arg)
 		}
 	}
 #endif
-#ifdef ARM32TOUCHDIAG
-	touchdiag();
-#endif
 #ifdef ARM32USBPROBE
 	usbprobe();
 #endif
 #ifdef ARM32TESTGPIO
-	/* Shortened delay: the real one is minutes under TCG. */
-	touchgpiowatch(10000);
+	touchgpiowatch();
 #endif
 #ifdef ARM32TESTGUARD
 	hwguardtest();

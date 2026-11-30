@@ -289,39 +289,57 @@ printhex(u8 *b, int n)
 static int touchirqs;
 
 /*
- * Sample GPIO 82 once a second for ten "seconds".
+ * Sample GPIO 82 once a second for ten real seconds.
  *
- * This runs in the process that will exec /boot/init, before user mode.
- * It must not yield: with interrupts enabled a timer tick reaches sched(),
- * and the process can be resumed into user mode/exec before init's stack
- * segment exists.  The touchdiag4 screen shows exactly that - pid 1, a
- * translation fault at USTKTOP-28, and a pc inside the userland init's
- * print(), while this loop was running.
+ * The wait is timer-based: fastticks() is the free-running AON counter on
+ * goyave (timer.c:71-85) and the tick-maintained fasttime on virt, so the
+ * window is real elapsed time either way.  Interrupts stay enabled: on virt
+ * fasttime only advances from the timer interrupt, so a masked watch would
+ * have no clock at all.  That is safe now that userureg() no longer reports a
+ * nil trap frame as user mode (the profclock fault that touchdiag5 hit in
+ * this window); the test hook prof: proves a real tick here no longer faults.
  *
- * microdelay() is a busy loop and the AON counter keeps running, so masking
- * interrupts loses no time: the first tick after splx() applies the whole
- * delta.  (microdelay() counts loop iterations, so ten samples are about
- * half a second of busy-wait, not ten real seconds.)
+ * The interrupt counter counts rising edges of MIS while polling at about
+ * 30 kHz; the INT line is not routed through the GIC, so there is no
+ * hardware count to read.
  */
 void
-touchgpiowatch(int us)
+touchgpiowatch(void)
 {
-	u32 spl;
-	int i, level, mis, ris;
+	u64 start, hz, deadline, now;
+	int i, level, mis, ris, lastmis, polls;
 
-	spl = splhi();
 	touchirqs = 0;
+	lastmis = 0;
+	start = fastticks(&hz);
 	for(i = 0; i < 10; i++){
 		level = (rd(GpioReg + GpioData) & GpioBit) != 0;
 		mis = (rd(GpioReg + GpioMis) & GpioBit) != 0;
 		ris = (rd(GpioReg + GpioRis) & GpioBit) != 0;
-		if(mis)
+		if(mis && !lastmis)
 			touchirqs++;
-		print("touch: gpio82 data %d mis %d ris %d irqs %d\n",
-			level, mis, ris, touchirqs);
-		microdelay(us);
+		lastmis = mis;
+		now = fastticks(&hz);
+		print("touch: gpio82 t %lud ms data %d mis %d ris %d irqs %d\n",
+			(ulong)((now - start) / (hz / 1000)), level, mis, ris,
+			touchirqs);
+		deadline = start + (u64)(i + 1) * hz;
+		polls = 0;
+		while(fastticks(&hz) < deadline){
+			if(++polls > 200000){
+				print("touch: gpio82 wait stuck, clock not advancing\n");
+				break;
+			}
+			microdelay(1000);
+			mis = (rd(GpioReg + GpioMis) & GpioBit) != 0;
+			if(mis && !lastmis)
+				touchirqs++;
+			lastmis = mis;
+		}
 	}
-	splx(spl);
+	now = fastticks(&hz);
+	print("touch: gpio82 watched %lud ms irqs %d\n",
+		(ulong)((now - start) / (hz / 1000)), touchirqs);
 }
 
 void
@@ -359,7 +377,7 @@ touchdiag(void)
 		print("touch: product '%s'\n", b);
 	}
 	if(i2creg(TouchAddr, 1, 0x70, b, 1) == 0)
-		print("touch: ic id %#x\n", b[0]);
+		print("touch: ic id %#x (reg 0x70 MIP_R1_INFO_IC_ID; the vendor driver never reads it)\n", b[0]);
 	if(i2creg(TouchAddr, 1, 0x20, b, 8) == 0)
 		print("touch: versions %02x%02x %02x%02x %02x%02x %02x%02x\n",
 			b[1], b[0], b[3], b[2], b[5], b[4], b[7], b[6]);
@@ -396,8 +414,8 @@ touchdiag(void)
 	print("touch: event config done\n");
 
 	gpio82init();
-	print("touch: GPIO82 level-low; 10 s level/counter:\n");
-	touchgpiowatch(1000000);
+	print("touch: GPIO82 level-low; 10 s watch, 1 Hz:\n");
+	touchgpiowatch();
 	print("touch: gpio config done\n");
 	print("touch: raw events follow\n");
 	for(;;){

@@ -33,6 +33,6 @@ int	mip_parse(const unsigned char *buf, int n, int event_size, MipPacket *p);
 /* touchfs.c: inject one decoded touch into #t and #m. */
 void	touchinject(int id, int x, int y, int down);
 void	touchdiag(void);
-void	touchgpiowatch(int us);
+void	touchgpiowatch(void);
 
 #endif
