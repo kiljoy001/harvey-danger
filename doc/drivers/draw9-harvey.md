@@ -46,20 +46,18 @@ it, and a backend that can only do some of it can say so per callback.
 
 **A user-level 9P server, not a kernel device.**
 
-- Both accelerators are user processes holding `#P` claims: `rgafs` owns the
-  RGA2 and `gpufs` the Mali.  A kernel `/dev/draw` would have to call into
-  them, or duplicate them, which is exactly the layering `#P` exists to
-  avoid.
-- The geometry is floating point (`sqrt` in the GLES line path, ellipse
-  fans, shader vertices).  Harvey's kernel is built `-mgeneral-regs-only`;
-  a draw device in the kernel cannot do the maths a target needs.
-- The file set is a service: Plan 9's draw(3) is `new`, `winname`, `label`,
-  `wctl`, `refresh`, `snarf`, and per-image `data`/`ctl`.  That is what
-  `ext2srv`, `pmicfs` and `u9fs` are -- a process serving 9P -- and what
-  `wm9dev` already publishes on the tablet (`draw/new`,
-  `draw/<id>/data`, `draw/<id>/ctl`, `draw/<id>/refresh`).
-- A draw server that dies must not take the console with it; a user process
-  can be restarted and the framebuffer survives.
+- Fault isolation.  A draw server that crashes must not take the kernel or
+  the console with it; a user process can be restarted and the framebuffer
+  survives.
+- Direct access to the claim holders.  Both accelerators are user processes
+  holding `#P` claims: `rgafs` owns the RGA2 and `gpufs` the Mali.  A kernel
+  `/dev/draw` would have to call up into them, or duplicate them, which is
+  the layering `#P` exists to avoid.
+- The same shape as the tablet.  Plan 9's draw(3) is a service -- `new`,
+  `winname`, `label`, `wctl`, `refresh`, `snarf` and per-image `data`/`ctl`
+  -- published on the tablet by `wm9dev` as `draw/new`,
+  `draw/<id>/data`, `draw/<id>/ctl` and `draw/<id>/refresh`.  On Harvey it
+  is the same kind of process as `ext2srv`, `pmicfs` and `u9fs`.
 
 The one thing a kernel device would buy -- letting a client write draw
 messages without a copy -- is not worth it: the messages are small, and the
