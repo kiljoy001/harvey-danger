@@ -146,6 +146,7 @@ void usbprobe(void);
 #ifdef ARM32TESTPROF
 void proftest(void);
 #endif
+int pnpqueue(char *, u8 *, int);
 void dumpmmuwalk(void);
 u32 cr3get(void);
 void stacksnippet(void);

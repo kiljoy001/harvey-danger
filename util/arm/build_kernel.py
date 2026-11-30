@@ -303,6 +303,8 @@ def main() -> None:
         CFLAGS.append("-DARM32USBPROBE=1")
     if os.environ.get("ARM32TESTGPIO") == "1":
         CFLAGS.append("-DARM32TESTGPIO=1")
+    if os.environ.get("ARM32TESTPNPPKT") == "1":
+        CFLAGS.append("-DARM32TESTPNPPKT=1")
     guard = os.environ.get("ARM32TESTGUARD")
     if guard in ("1", "2"):
         CFLAGS.append(f"-DARM32TESTGUARD={guard}")

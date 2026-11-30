@@ -8,7 +8,7 @@ OUT=${PNP_TEST_OUT:-/tmp/opencode/pnp-rc}
 LOG=$OUT.log
 
 cd "$ROOT" || exit 2
-python3 util/arm/build_kernel.py --board virt --out "$OUT" >/dev/null || {
+ARM32TESTPNPPKT=1 python3 util/arm/build_kernel.py --board virt --out "$OUT" >/dev/null || {
 	echo "FAIL: build";
 	exit 1;
 }
@@ -19,7 +19,20 @@ python3 util/arm/build_kernel.py --board virt --out "$OUT" >/dev/null || {
 	sleep 1
 	printf "cat '#P/enumerate'\n"
 	sleep 3
-} | timeout 20 qemu-system-arm -M virt -cpu cortex-a7 -m 512 -nographic \
+	# Hold the claim open while the owner/ctl/packet/irq files are used.
+	printf "{ echo tester; sleep 30 } > '#P/virtio_mmio@a000000/claim' &\n"
+	sleep 2
+	printf "echo OWN: \`{cat '#P/virtio_mmio@a000000/owner'}\n"
+	sleep 1
+	printf "echo reset > '#P/virtio_mmio@a000000/ctl'\n"
+	sleep 1
+	printf "echo 'packet 06 c1 21 23 34 0a 14' > '#P/virtio_mmio@a000000/ctl'\n"
+	sleep 1
+	printf "echo PKT: \`{cat '#P/virtio_mmio@a000000/packet'}\n"
+	sleep 2
+	printf "echo IRQ: \`{cat '#P/virtio_mmio@a000000/irq'}\n"
+	sleep 3
+} | timeout 40 qemu-system-arm -M virt -cpu cortex-a7 -m 512 -nographic \
 	-monitor none -kernel "$OUT/harvey-arm32.bin" >"$LOG" 2>&1
 # timeout is expected: the guest sits at the rc prompt
 true
@@ -37,6 +50,9 @@ need "pl011@9000000 arm,pl011 0x9000000 0x1000 33 uart" "uart unit"
 need "virtio_mmio@a000000 virtio,mmio 0xa000000 0x200 48 virtio" "virtio unit"
 need "intc@8000000 arm,cortex-a15-gic 0x8000000 0x10000 0 gic" "gic unit"
 need "timer arm,armv7-timer .* timer" "timer unit"
+need "OWN: tester" "owner name"
+need "PKT: 06 c1 21 23 34 0a 14" "packet bytes"
+need "IRQ: 48" "unit irq"
 n=$(grep -ac "'#P/" "$LOG")
 if [ "$n" -lt 5 ]; then
 	echo "FAIL: ls '#P' listed $n entries"
