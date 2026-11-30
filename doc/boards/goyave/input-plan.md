@@ -289,6 +289,33 @@ type the plain one.  The stock DT node `mms_ts@48` names `d_gpio 81` and
 `max_y 0x258`.  The diagnostic now prints both pin levels and the
 resulting type, read-only.
 
+### The touchdiag6 freeze: console lock, not the touch code (2026-11-30)
+
+touchdiag6 froze at an empty `touch:` line during its 1 Hz GPIO watch.  The
+cause is the console print path, not the touch code: `print()` takes the
+console locks and `ilock()` on the ARM32 port did **not** mask interrupts
+(`sys/src/9/arm/platform.c`), although every console caller assumes it
+does.  The timer interrupt reaches `putstrn` through the input echo
+(`kbdputcclock -> consuartpoll -> consinput -> echo -> putstrn`,
+`sys/src/9/port/devcons.c`), so a tick that lands inside a print spins on
+the console lock the interrupted print holds: a single-CPU deadlock, seen
+as a line that stops mid-character.
+
+Reproduced in QEMU virt with the build-only `ARM32TESTCONS` hook (a clock
+callback prints every 5 ms while the boot process prints): before the fix
+the output stops mid-line and never reaches `cons: survived`; after the fix
+it prints `cons: survived`, the callback runs thousands of times, and the
+guest reaches the rc prompt.
+
+Fix: `ilock`/`iunlock` now save the CPSR and mask interrupts around the
+lock (the Lock's `pl` field carries the saved value); `_tas` is declared in
+`sys/src/9/arm/fns.h`.  Same commit: `__aeabi_uidivmod` in
+`sys/src/9/arm/div.c` used a C struct return (hidden pointer in r0) where
+the ARM EABI requires quotient in r0/remainder in r1; the first parsed
+touch packet crashed on `size % event_size` writing to address `size`.  The
+fake-packet hook in the 30 s watch now exercises that path (30 packets, 600
+polls, rc prompt).
+
 ### Inferred / design consequences
 
 - Probe prints event format/size and their I2C errors; it chooses 6 for
