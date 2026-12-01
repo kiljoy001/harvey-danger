@@ -836,11 +836,18 @@ def userland_signature() -> str:
     lklboot = ROOT / "build/arm64-lkl/lklboot.stripped"
     if lklboot.is_file() and nolkl != "1":
         files.append(lklboot)
-    # Inputs that are built by other scripts but embedded here.
-    for extra in ("build/arm64-emu/disvm", "util/arm64/emu/hello/hello.dis"):
+    # Inputs that are built by other scripts but embedded here.  Globs,
+    # not a list: a new test or command module must invalidate the image,
+    # or the build keeps an old copy of it (the header cache cannot see
+    # these files any other way).
+    for extra in ("build/arm64-emu/disvm", "build/arm64-v8/d8"):
         p = ROOT / extra
         if p.is_file():
             files.append(p)
+    for pattern in ("util/arm64/emu/hello/*.dis",
+                    "util/arm64/emu/cmd/*.dis",
+                    "util/arm64/emu/dis/lib/*.dis"):
+        files.extend(sorted(ROOT.glob(pattern)))
     return buildcache.signature(
         ["build_userland", "no-usbpower=" + variant, "gefs=" + gefs,
          "ucc=" + ucc, "no-lkl=" + nolkl], files)
@@ -2870,7 +2877,115 @@ main(int argc, char **argv)
     assert disvm is not None and hellodis is not None, \
         "run util/arm64/build_emu.py before build_userland.py"
     emit_array(lines, "arm64disvmelf", disvm)
+    # The JavaScript engine, when build_v8.py has produced one.  It is a
+    # normal ELF in the boot archive, not part of the kernel proper.
+    d8 = _optional(ROOT / "build/arm64-v8/d8")
+    if d8 is not None:
+        emit_array(lines, "arm64d8elf", d8)
+    else:
+        lines.append("static const u8 arm64d8elf[1];")
+        lines.append("")
     emit_array(lines, "arm64hellodis", hellodis)
+    spawndis = _optional(ROOT / "util/arm64/emu/hello/spawn.dis")
+    if spawndis is not None:
+        emit_array(lines, "arm64spawndis", spawndis)
+    else:
+        lines.append("static const u8 arm64spawndis[1];")
+        lines.append("")
+    testdis = _optional(ROOT / "util/arm64/emu/hello/test.dis")
+    if testdis is not None:
+        emit_array(lines, "arm64testdis", testdis)
+    test2dis = _optional(ROOT / "util/arm64/emu/hello/test2.dis")
+    if test2dis is not None:
+        emit_array(lines, "arm64test2dis", test2dis)
+    test3dis = _optional(ROOT / "util/arm64/emu/hello/test3.dis")
+    if test3dis is not None:
+        emit_array(lines, "arm64test3dis", test3dis)
+    test4dis = _optional(ROOT / "util/arm64/emu/hello/test4.dis")
+    if test4dis is not None:
+        emit_array(lines, "arm64test4dis", test4dis)
+    test5dis = _optional(ROOT / "util/arm64/emu/hello/test5.dis")
+    if test5dis is not None:
+        emit_array(lines, "arm64test5dis", test5dis)
+    test6dis = _optional(ROOT / "util/arm64/emu/hello/test6.dis")
+    if test6dis is not None:
+        emit_array(lines, "arm64test6dis", test6dis)
+    test7dis = _optional(ROOT / "util/arm64/emu/hello/test7.dis")
+    if test7dis is not None:
+        emit_array(lines, "arm64test7dis", test7dis)
+    test8dis = _optional(ROOT / "util/arm64/emu/hello/test8.dis")
+    if test8dis is not None:
+        emit_array(lines, "arm64test8dis", test8dis)
+    test9dis = _optional(ROOT / "util/arm64/emu/hello/test9.dis")
+    if test9dis is not None:
+        emit_array(lines, "arm64test9dis", test9dis)
+    test10dis = _optional(ROOT / "util/arm64/emu/hello/test10.dis")
+    if test10dis is not None:
+        emit_array(lines, "arm64test10dis", test10dis)
+    test11dis = _optional(ROOT / "util/arm64/emu/hello/test11.dis")
+    if test11dis is not None:
+        emit_array(lines, "arm64test11dis", test11dis)
+    test12dis = _optional(ROOT / "util/arm64/emu/hello/test12.dis")
+    if test12dis is not None:
+        emit_array(lines, "arm64test12dis", test12dis)
+    test13dis = _optional(ROOT / "util/arm64/emu/hello/test13.dis")
+    if test13dis is not None:
+        emit_array(lines, "arm64test13dis", test13dis)
+    test14dis = _optional(ROOT / "util/arm64/emu/hello/test14.dis")
+    if test14dis is not None:
+        emit_array(lines, "arm64test14dis", test14dis)
+    test15dis = _optional(ROOT / "util/arm64/emu/hello/test15.dis")
+    if test15dis is not None:
+        emit_array(lines, "arm64test15dis", test15dis)
+    test16dis = _optional(ROOT / "util/arm64/emu/hello/test16.dis")
+    if test16dis is not None:
+        emit_array(lines, "arm64test16dis", test16dis)
+    test17dis = _optional(ROOT / "util/arm64/emu/hello/test17.dis")
+    if test17dis is not None:
+        emit_array(lines, "arm64test17dis", test17dis)
+    # 32-bit Limbo commands the driver module loads with `load`.
+    for name in ("echo", "ls", "cat", "wc", "date"):
+        blob = _optional(ROOT / ("util/arm64/emu/cmd/%s.dis" % name))
+        if blob is not None:
+            emit_array(lines, "arm64cmd%sdis" % name, blob)
+    # The /boot staging: purgatorio's library modules (and an ls) rebuilt
+    # with their "/dis/..." PATH constants rewritten to "/boot/...", so
+    # they can run without a mounted /dis.  test18 uses these; test20
+    # uses the stock modules from a 9P /dis instead.
+    for name in ("bufio", "readdir", "string", "arg", "daytime", "ls"):
+        blob = _optional(ROOT / ("util/arm64/emu/cmd/boot-%s.dis" % name))
+        if blob is not None:
+            emit_array(lines, "arm64boot%sdis" % name, blob)
+    test18dis = _optional(ROOT / "util/arm64/emu/hello/test18.dis")
+    if test18dis is not None:
+        emit_array(lines, "arm64test18dis", test18dis)
+    test20dis = _optional(ROOT / "util/arm64/emu/hello/test20.dis")
+    if test20dis is not None:
+        emit_array(lines, "arm64test20dis", test20dis)
+    test21dis = _optional(ROOT / "util/arm64/emu/hello/test21.dis")
+    if test21dis is not None:
+        emit_array(lines, "arm64test21dis", test21dis)
+    test22dis = _optional(ROOT / "util/arm64/emu/hello/test22.dis")
+    if test22dis is not None:
+        emit_array(lines, "arm64test22dis", test22dis)
+    test23dis = _optional(ROOT / "util/arm64/emu/hello/test23.dis")
+    if test23dis is not None:
+        emit_array(lines, "arm64test23dis", test23dis)
+    test24dis = _optional(ROOT / "util/arm64/emu/hello/test24.dis")
+    if test24dis is not None:
+        emit_array(lines, "arm64test24dis", test24dis)
+    test25dis = _optional(ROOT / "util/arm64/emu/hello/test25.dis")
+    if test25dis is not None:
+        emit_array(lines, "arm64test25dis", test25dis)
+    test26dis = _optional(ROOT / "util/arm64/emu/hello/test26.dis")
+    if test26dis is not None:
+        emit_array(lines, "arm64test26dis", test26dis)
+    test27dis = _optional(ROOT / "util/arm64/emu/hello/test27.dis")
+    if test27dis is not None:
+        emit_array(lines, "arm64test27dis", test27dis)
+    test19dis = _optional(ROOT / "util/arm64/emu/hello/test19.dis")
+    if test19dis is not None:
+        emit_array(lines, "arm64test19dis", test19dis)
     emit_array(lines, "arm64emmclogelf", emmclog)
     emit_array(lines, "arm64emmcfsimage", emmcfs)
     emit_array(lines, "arm64gmacfsimage", gmacfs)
@@ -2946,6 +3061,12 @@ main(int argc, char **argv)
         "netexport": netexport,
         "disvm": _optional(ROOT / "build/arm64-emu/disvm"),
         "hello.dis": _optional(ROOT / "util/arm64/emu/hello/hello.dis"),
+        "spawn.dis": _optional(ROOT / "util/arm64/emu/hello/spawn.dis"),
+        "echo.dis": _optional(ROOT / "util/arm64/emu/cmd/echo.dis"),
+        "ls.dis": _optional(ROOT / "util/arm64/emu/cmd/ls.dis"),
+        "cat.dis": _optional(ROOT / "util/arm64/emu/cmd/cat.dis"),
+        "wc.dis": _optional(ROOT / "util/arm64/emu/cmd/wc.dis"),
+        "date.dis": _optional(ROOT / "util/arm64/emu/cmd/date.dis"),
 
         "emmcfs": emmcfs,
         "ext2srv": ext2srv,

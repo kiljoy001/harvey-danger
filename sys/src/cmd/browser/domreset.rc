@@ -1,0 +1,64 @@
+#!/bin/rc
+# Reset must close a pumped handle.
+#
+# Stage dom.js, domreset.js and the compiled dompeer in /tmp, then:
+#
+#   rc domreset.rc [/path/to/vp98]
+#
+# Run 1 opens /dom, pumps it, and receives an event; it does not close
+# the handle.  The control file is reset and the job runs again.  If the
+# first pump survived the reset it would read the second session's
+# messages, and run 2 would time out.
+
+vp98=/tmp/v7
+if(! ~ $#* 0)
+	vp98=$1
+
+kill dompeer v6 v7 >/dev/null >[2=1]
+sleep 1
+rm /srv/dompeer /srv/vp98d >/dev/null >[2=1]
+mkdir -p /tmp/wr
+cp /tmp/dom.js /tmp/wr/dom.js
+cp /tmp/domreset.js /tmp/wr/domreset.js
+/tmp/dompeer reset > /tmp/domresetpeer.log &
+sleep 1
+$vp98 -s vp98d -r /tmp/wr -B dompeer:dom >[2]/tmp/vp98d.log &
+vp=$apid
+sleep 1
+mnt=/tmp/nvp98d
+unmount $mnt >/dev/null >[2=1]
+if(! test -d $mnt)
+	mkdir $mnt
+mount -n /srv/vp98d $mnt
+id=`{cat $mnt/clone}
+echo ns > $mnt/$id/ctl
+echo app > $mnt/$id/ctl
+cat > $mnt/$id/src <<'JS'
+eval(fs.read("/dom.js"));
+eval(fs.read("/domreset.js"));
+JS
+echo run > $mnt/$id/ctl
+sleep 1
+echo '--- run 1 ---'
+cat $mnt/$id/out
+cat $mnt/$id/err
+
+echo reset > $mnt/$id/ctl
+cat > $mnt/$id/src <<'JS'
+eval(fs.read("/dom.js"));
+eval(fs.read("/domreset.js"));
+JS
+echo run > $mnt/$id/ctl
+sleep 1
+echo '--- run 2 ---'
+cat $mnt/$id/out
+cat $mnt/$id/err
+
+echo kill > /proc/$vp/note >[2]/dev/null
+sleep 1
+rm /srv/dompeer >/dev/null >[2=1]
+sleep 1
+echo '--- peer ---'
+cat /tmp/domresetpeer.log
+unmount $mnt >[2]/dev/null
+echo DONE

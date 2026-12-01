@@ -15,6 +15,7 @@ extern "C" {
 #define SYS_mmap              222
 #define SYS_futex             98
 #define SYS_munmap            215
+#define SYS_arch_prctl       158
 #define SYS_munmap            215
 #define SYS_rt_tgsigqueueinfo 297
 #define __NR_read             63
@@ -24,6 +25,7 @@ extern "C" {
 #define __NR_getrandom        278
 #define __NR_mmap             222
 #define __NR_munmap           215
+#define __NR_arch_prctl      158
 #define __NR_rt_tgsigqueueinfo 297
 
 long syscall(long, ...);

@@ -172,7 +172,10 @@ def main() -> None:
         flags.append("-DARM64_TEST_MULTIBANK")
     if os.environ.get("ARM64_TEST_DOMRACE") == "1":
         flags.append("-DARM64_TEST_DOMRACE")
-    for path in (OUT, ARCH, ROOT / "sys/src/9/port", ROOT / "sys/src/9/ip",
+    if os.environ.get("ARM64_TEST_USERENTRY_WINDOW") == "1":
+        flags.append("-DARM64_TEST_USERENTRY_WINDOW")
+    for path in (OUT, ARCH, ROOT / "9ring/include",
+                 ROOT / "sys/src/9/port", ROOT / "sys/src/9/ip",
                  ROOT / "aarch64/include", ROOT / "sys/include",
                  ROOT / "sys/src/libc/9syscall"):
         flags.extend(("-I", str(path)))
@@ -193,6 +196,7 @@ def main() -> None:
     sources.extend(source for source in manifest_sources("port")
                    if not source.name.startswith("dev") or source.name in core_devices)
     sources.append(ROOT / "sys/src/9/port/devether.c")
+    sources.append(ROOT / "sys/src/9/port/9ring.c")
     sources.append(ROOT / "sys/src/9/port/dev9ring.c")
     sources.append(ROOT / "sys/src/9/port/devvirtio9p.c")
     sources.append(OUT / "systab.c")

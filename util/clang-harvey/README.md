@@ -413,3 +413,66 @@ as `clock_gettime(CLOCK_MONOTONIC) failed` (the shim only fails on a null
 buffer) or a write to the text base at `0x400000` inside `pthread_join`.
 At 3072 MB the same binaries pass every time, so the smoke tests now boot
 with `-m 3072`.  This is an open Harvey/9vm bug, not a compiler issue.
+
+## 9front/ARM64
+
+The ARM64 SDK under `build/arm64-sdk` is built for Harvey's process ABI:
+the kernel enters a new image with `x0=argc, x1=argv, x2=Tos`, and the
+APEX syscall stubs put the number in `x8` with arguments in `x0..x5`.
+9front uses the other Plan 9 convention: entry is `x0=Tos` with
+`argc`/`argv` on the stack, and syscalls put the number in `x0` with the
+arguments on the user stack.
+
+`retarget-9front.py` makes the existing static binary run there without a
+relink.  It performs two edits, both inside the executable segment:
+
+1. Replaces APEX's 16-byte `_start` stub with `mov x2,x0; ldr x0,[sp];
+   add x1,sp,#8; b _start_c`.
+2. Replaces every leaf `svc #0` with a branch to a trampoline placed in
+   the file gap between text and data (the text segment is extended to
+   cover it).  The trampoline moves `x8` to `x0` and spills `x0..x5` to
+   `sp+8..sp+48`.  `seek(2)` needs a second path: 9front takes a
+   `vlong*` result as argument 0, while Harvey returns the offset in
+   `x0`, so the trampoline builds that frame and loads the result back.
+
+        util/clang-harvey/retarget-9front.py build/arm64-sdk/bin/llvm
+        # -> writes build/arm64-sdk/bin/llvm in place; copy it first
+
+The patched binary runs under the 9front kernel series from
+`9front-port`.  The 9front test needs the test-build `#P` delta in
+`9front-port/tests/apex-clang-plat.patch` (a DMA `import` command, real
+data-file lengths, short-read/write clamping, and a larger arena), the
+patched ELF loaded at the arena base, and the `tests/apex-clang.c`
+initcode loader.  Observed on `qemu-system-aarch64 -machine virt`:
+
+    CLANG-TEST imported hold=4
+    CC1-ASM: 8 610 160 830 ''
+    OUT bytes=676: 	.file	"-"
+    	.text
+    	.globl	add
+    CC1-SYNTAX-GOOD: 10 70 90 160 ''
+    CLANG-TEST done
+
+so clang 22 runs natively on 9front/arm64, parses C, and emits AArch64
+assembly.
+
+The SDK predates APEX's kernel-mmap change, so `retarget-9front.py` also
+turns its `mmap` entry into a tail branch to `__sys_mmap`; the 9front
+kernel's file-backed private mapping then serves lld's input buffers.
+
+`pack.py` builds the flat tree archive the 9front boot loader unpacks
+into `#P/file` (clang's builtin headers, APEX headers, selected libc
+sources); the 9front test harness imports it after the compiler image
+and compiles real sources from it.  `apex-clang.c` is the small driver
+the harness builds as `/shr/apex-clang`; it supplies the target,
+headers, linker script and on-9front libraries, so a user runs
+`apex-clang hello.c -o hello`.
+
+lld's output is the other half.  By default it writes `<output>.tmpXXXXXX`
+and renames it into place, and its writability probe creates that temp
+file even when the real buffer would be in memory.  `#P` chunks are fixed
+objects with no create or rename, so the tool also forces
+`FileOutputBuffer::create` to its in-memory buffer for regular files;
+`commit()` then opens the destination directly.  With an explicit
+text/data linker script (9front's exec model is text/data/bss), lld links
+a `-cc1` object and the linked freestanding program runs on 9front.

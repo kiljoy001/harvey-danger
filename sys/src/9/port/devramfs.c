@@ -251,6 +251,12 @@ ramopen(Chan *c, int omode)
 	struct RamFile *file = (struct RamFile *)c->qid.path;
 	if(file->magic != RAM_MAGIC)
 		error("ramopen:file->magic != RAM_MAGIC");
+	/*
+	 * ORCLOSE: the file is removed when the last descriptor for it is
+	 * closed, as open(2) says.  close does the deletion.
+	 */
+	if(omode & ORCLOSE)
+		file->deleteonclose = 1;
 	qunlock(&ramlock);
 	poperror();
 	return ret;
@@ -482,6 +488,8 @@ ramcreate(Chan *c, char *name, int omode, int perm)
 	if(parent->magic != RAM_MAGIC)
 		error("ramcreate:parent->magic != RAM_MAGIC");
 
+	int orclose = omode & ORCLOSE;
+
 	omode = openmode(omode);
 	struct RamFile *file = (struct RamFile *)malloc(sizeof(struct RamFile));
 	if(file == nil){
@@ -494,6 +502,8 @@ ramcreate(Chan *c, char *name, int omode, int perm)
 	kstrdup(&file->n, name);
 	file->perm = perm;
 	file->parent = parent;
+	if(orclose)
+		file->deleteonclose = 1;	/* ORCLOSE: close removes it */
 
 	qlock(&ramlock);
 	if(waserror()){
@@ -526,10 +536,13 @@ ramremove(Chan *c)
 	struct RamFile *doomed = (struct RamFile *)c->qid.path;
 	if(doomed->magic != RAM_MAGIC)
 		error("ramremove:file->magic != RAM_MAGIC");
-	if(doomed->opencount == 0){
-		delete(doomed);
-	}
+	/*
+	 * Delete now if nobody has it open; otherwise close does it.  Set
+	 * the flag first: deleting frees the file.
+	 */
 	doomed->deleteonclose = 1;
+	if(doomed->opencount == 0)
+		delete(doomed);
 }
 
 Dev ramdevtab = {

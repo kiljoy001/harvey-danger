@@ -238,9 +238,9 @@ intrac(Proc *p)
 }
 
 void
-stopac(void)
+stopac(Proc *up)
 {
-	if(externup() != nil && externup()->ac != nil)
+	if(up != nil && up->ac != nil)
 		panic("application-core stop without SMP support");
 }
 

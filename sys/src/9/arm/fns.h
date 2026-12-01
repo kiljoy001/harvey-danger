@@ -124,7 +124,7 @@ void dcacheclean(void *, usize);
 void dcachecleanall(void);
 int corecolor(int);
 void cycles(u64 *);
-void stopac(void);
+void stopac(Proc *);
 void intrac(Proc *);
 void DONE(void);
 void runacore(void);

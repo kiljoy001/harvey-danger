@@ -98,15 +98,6 @@ threadmain(int argc, char **argv)
 	USED(argc);
 	USED(argv);
 
-	if(argc > 1 && strcmp(argv[1], "jsrun") == 0){
-		char *out;
-		int n;
-
-		n = jsrun("print(1+2)", &out);
-		print("JSONLY: n=%d out=%s\n", n, out == nil ? "(nil)" : out);
-		exits(nil);
-	}
-
 	if(argc > 1 && strcmp(argv[1], "apexfree") == 0){
 		char *av[4];
 		int k;
@@ -127,66 +118,6 @@ threadmain(int argc, char **argv)
 		w = wait();
 		print("APEXFREE-EXIT: %s\n", w != nil ? "reaped" : "(nil)");
 		exits(nil);
-	}
-	if(argc > 1 && strcmp(argv[1], "v8hello") == 0){
-		Waitmsg *w;
-
-		switch(rfork(RFPROC|RFFDG)){
-		case 0:
-			execl("/js/v8hello", "v8hello", nil);
-			exits("exec v8hello");
-		}
-		w = wait();
-		print("V8HELLO-EXIT: %s\n", w != nil ? "reaped" : "(nil)");
-		exits(nil);
-	}
-	if(argc > 1 && strcmp(argv[1], "hello") == 0){
-		Waitmsg *w;
-
-		switch(rfork(RFPROC|RFFDG)){
-		case 0:
-			execl("/js/hello", "hello", nil);
-			exits("exec hello");
-		}
-		w = wait();
-		print("HELLO-EXIT: %s\n", w != nil ? "reaped" : "(nil)");
-		exits(nil);
-	}
-	if(argc > 1 && strcmp(argv[1], "wquit") == 0){
-		Waitmsg *w;
-
-		switch(rfork(RFPROC|RFFDG)){
-		case 0:
-			execl("/js/d8", "d8", "-e", "print(1+2); quit()", nil);
-			exits("exec d8");
-		}
-		w = wait();
-		print("WQUIT: %s\n", w != nil ? "reaped" : "(nil)");
-		exits(nil);
-	}
-	if(argc > 1 && (strcmp(argv[1], "wexit") == 0
-			|| strcmp(argv[1], "wexitst") == 0)){
-		Waitmsg *w;
-
-		switch(rfork(RFPROC|RFFDG)){
-		case 0:
-			if(strcmp(argv[1], "wexitst") == 0)
-				execl("/js/d8", "d8", "--single-threaded",
-				      "-e", "print(1+2)", nil);
-			else
-				execl("/js/d8", "d8", "-e", "print(1+2)", nil);
-			exits("exec d8");
-		}
-		w = wait();
-		print("WEXIT: %s\n", w != nil ? "reaped" : "(nil)");
-		exits(nil);
-	}
-
-	if(argc > 1 && strcmp(argv[1], "d8") == 0){
-		print("browsertest: exec d8\n");
-		execl("/js/d8", "d8", "-e", "print(1+2)", nil);
-		print("browsertest: exec d8 failed: %r\n");
-		exits("exec");
 	}
 
 	htmlhold = ringannounce("browser.htmlfs");

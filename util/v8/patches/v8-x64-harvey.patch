@@ -1,0 +1,14 @@
+diff --git a/src/base/build_config.h b/src/base/build_config.h
+index ee745539..ac9d5990 100644
+--- a/src/base/build_config.h
++++ b/src/base/build_config.h
+@@ -29,7 +29,8 @@
+ 
+ // PKU support (and by extension support for JIT code protections based on PKU)
+ // is currently only available on x64 Linux.
+-#if defined(V8_OS_LINUX) && defined(V8_HOST_ARCH_X64)
++// Harvey/APEX has no pkey_mprotect and lite mode has no JIT code to protect.
++#if defined(V8_OS_LINUX) && defined(V8_HOST_ARCH_X64) && !defined(__harvey__)
+ #define V8_HAS_PKU_SUPPORT 1
+ #else
+ #define V8_HAS_PKU_SUPPORT 0
