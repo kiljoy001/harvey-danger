@@ -342,6 +342,8 @@ def main() -> None:
         CFLAGS.append("-DARM32NODOWNLOAD=1")
     if os.environ.get("ARM32TOUCHPOLL") == "1":
         CFLAGS.append("-DARM32TOUCHPOLL=1")
+    if os.environ.get("ARM32WATCHDOG") == "1":
+        CFLAGS.append("-DARM32WATCHDOG=1")
     if os.environ.get("ARM32USBGADGET") == "1":
         CFLAGS.append("-DARM32USBGADGET=1")
     guard = os.environ.get("ARM32TESTGUARD")
