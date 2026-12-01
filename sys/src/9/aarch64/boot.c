@@ -430,7 +430,8 @@ bootarchive(void)
 		return 0;
 	count = le32(base+12);
 	total = le32(base+16);
-	if(count > 64 || total > arm64bootarchsize || 24 + count*48 > total)
+	/* the table in devroot.c holds Nbootfiles-1 files (128) */
+	if(count > 127 || total > arm64bootarchsize || 24 + count*48 > total)
 		return 0;
 	n = 0;
 	for(i = 0; i < count; i++){
@@ -752,7 +753,53 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("mount9", (u8 *)arm64mount9elf, sizeof(arm64mount9elf));
 	addbootfile("netexport", (u8 *)arm64netexportelf, sizeof(arm64netexportelf));
 	addbootfile("disvm", (u8 *)arm64disvmelf, sizeof(arm64disvmelf));
+	if(sizeof(arm64d8elf) > 1)	/* build/arm64-v8/d8 */
+		addbootfile("d8", (u8 *)arm64d8elf, sizeof(arm64d8elf));
 	addbootfile("hello.dis", (u8 *)arm64hellodis, sizeof(arm64hellodis));
+	addbootfile("test.dis", (u8 *)arm64testdis, sizeof(arm64testdis));
+	addbootfile("test2.dis", (u8 *)arm64test2dis, sizeof(arm64test2dis));
+	addbootfile("test3.dis", (u8 *)arm64test3dis, sizeof(arm64test3dis));
+	addbootfile("test4.dis", (u8 *)arm64test4dis, sizeof(arm64test4dis));
+	addbootfile("test5.dis", (u8 *)arm64test5dis, sizeof(arm64test5dis));
+	addbootfile("test6.dis", (u8 *)arm64test6dis, sizeof(arm64test6dis));
+	addbootfile("test7.dis", (u8 *)arm64test7dis, sizeof(arm64test7dis));
+	addbootfile("test8.dis", (u8 *)arm64test8dis, sizeof(arm64test8dis));
+	addbootfile("test9.dis", (u8 *)arm64test9dis, sizeof(arm64test9dis));
+	addbootfile("test10.dis", (u8 *)arm64test10dis, sizeof(arm64test10dis));
+	addbootfile("test11.dis", (u8 *)arm64test11dis, sizeof(arm64test11dis));
+	addbootfile("test12.dis", (u8 *)arm64test12dis, sizeof(arm64test12dis));
+	addbootfile("test13.dis", (u8 *)arm64test13dis, sizeof(arm64test13dis));
+	addbootfile("test14.dis", (u8 *)arm64test14dis, sizeof(arm64test14dis));
+	addbootfile("test15.dis", (u8 *)arm64test15dis, sizeof(arm64test15dis));
+	addbootfile("test16.dis", (u8 *)arm64test16dis, sizeof(arm64test16dis));
+	addbootfile("test17.dis", (u8 *)arm64test17dis, sizeof(arm64test17dis));
+	/* 32-bit Limbo commands, for test17's `load` */
+	addbootfile("echo.dis", (u8 *)arm64cmdechodis, sizeof(arm64cmdechodis));
+	addbootfile("ls.dis", (u8 *)arm64cmdlsdis, sizeof(arm64cmdlsdis));
+	addbootfile("cat.dis", (u8 *)arm64cmdcatdis, sizeof(arm64cmdcatdis));
+	addbootfile("wc.dis", (u8 *)arm64cmdwcdis, sizeof(arm64cmdwcdis));
+	addbootfile("date.dis", (u8 *)arm64cmddatedis, sizeof(arm64cmddatedis));
+	addbootfile("test18.dis", (u8 *)arm64test18dis, sizeof(arm64test18dis));
+	addbootfile("test20.dis", (u8 *)arm64test20dis, sizeof(arm64test20dis));
+	addbootfile("test21.dis", (u8 *)arm64test21dis, sizeof(arm64test21dis));
+	addbootfile("test22.dis", (u8 *)arm64test22dis, sizeof(arm64test22dis));
+	addbootfile("test23.dis", (u8 *)arm64test23dis, sizeof(arm64test23dis));
+	addbootfile("test24.dis", (u8 *)arm64test24dis, sizeof(arm64test24dis));
+	addbootfile("test25.dis", (u8 *)arm64test25dis, sizeof(arm64test25dis));
+	addbootfile("test26.dis", (u8 *)arm64test26dis, sizeof(arm64test26dis));
+	addbootfile("test27.dis", (u8 *)arm64test27dis, sizeof(arm64test27dis));
+	/*
+	 * /boot staging for the Dis commands: the library modules (and an
+	 * ls) with their /dis/... PATH constants rewritten to /boot/...
+	 * test18 runs these; test20 runs the stock modules from a 9P /dis.
+	 */
+	addbootfile("boot-ls.dis", (u8 *)arm64bootlsdis, sizeof(arm64bootlsdis));
+	addbootfile("bufio.dis", (u8 *)arm64bootbufiodis, sizeof(arm64bootbufiodis));
+	addbootfile("readdir.dis", (u8 *)arm64bootreaddirdis, sizeof(arm64bootreaddirdis));
+	addbootfile("string.dis", (u8 *)arm64bootstringdis, sizeof(arm64bootstringdis));
+	addbootfile("arg.dis", (u8 *)arm64bootargdis, sizeof(arm64bootargdis));
+	addbootfile("daytime.dis", (u8 *)arm64bootdaytimedis, sizeof(arm64bootdaytimedis));
+	addbootfile("test19.dis", (u8 *)arm64test19dis, sizeof(arm64test19dis));
 	addbootfile("usbpower", (u8 *)arm64usbpowerelf, sizeof(arm64usbpowerelf));
 	addbootfile("rc", (u8 *)arm64rcelf, sizeof(arm64rcelf));
 	addbootfile("echo", (u8 *)arm64echoelf, sizeof(arm64echoelf));

@@ -864,7 +864,7 @@ static int
 v9gen(Chan *c, char *unused, Dirtab *dt, int ndt, int s, Dir *dp)
 {
 	Qid q;
-	char buf[16];
+	char *buf;
 	USED(unused);
 	USED(dt);
 	USED(ndt);
@@ -878,7 +878,13 @@ v9gen(Chan *c, char *unused, Dirtab *dt, int ndt, int s, Dir *dp)
 	}
 	if(ctlrindex(s) == nil)
 		return -1;
-	snprint(buf, sizeof buf, "%d", s);
+	/*
+	 * devdir stores the pointer, and devdirread converts the Dir after
+	 * this function has returned, so the name cannot live in a local
+	 * frame: every driver uses up->genbuf for it.
+	 */
+	buf = externup()->genbuf;
+	snprint(buf, sizeof externup()->genbuf, "%d", s);
 	mkqid(&q, s + 1, 0, QTFILE);
 	devdir(c, q, buf, 0, eve, 0660, dp);
 	return 1;

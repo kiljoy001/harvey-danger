@@ -1,0 +1,535 @@
+diff --git a/src/d8/d8.cc b/src/d8/d8.cc
+index 3a2f5694..d5f64071 100644
+--- a/src/d8/d8.cc
++++ b/src/d8/d8.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include <dirent.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <stdlib.h>
+@@ -4825,6 +4826,479 @@ Local<FunctionTemplate> Shell::CreateNodeTemplates(
+ 
+ // Note: the result is cached per isolate (see GetOrCreateGlobalTemplate), so
+ // it must not depend on the context or on state that changes after startup.
++// ---- The Harvey system interface ---------------------------------------
++//
++// d8 has no sockets and no namespace of its own: a program here is a
++// process in Harvey's namespace, so files, directories, /net and every
++// 9P mount are all the same thing - file operations.  This is the file
++// half of Inferno's Sys module, with Plan 9's names and mode bits, and
++// it is the contract a JS app shares with a Dis app.
++//
++//   sys.open(path, mode)            -> fd
++//   sys.create(path, mode, perm)    -> fd  (a DMDIR perm makes a directory)
++//   sys.close(fd)
++//   sys.read(fd, n)                 -> string (text)
++//   sys.readbuffer(fd, n)           -> ArrayBuffer (binary)
++//   sys.write(fd, data)             -> bytes written
++//   sys.pread(fd, n, off)           -> string
++//   sys.pwrite(fd, data, off)       -> bytes written
++//   sys.seek(fd, off[, whence])     -> new offset
++//   sys.stat(path)                  -> {name, size, mode, dir, mtime}
++//   sys.fstat(fd)                   -> the same, without a name
++//   sys.dirread(path)               -> [ {...}, ... ]  (no . or ..)
++//   sys.remove(path)
++//   sys.mkdir(path, perm)
++//
++// The modes are Plan 9's, exactly as Sys->open takes them: OREAD,
++// OWRITE, ORDWR, OEXEC, OTRUNC and ORCLOSE, and perms are DMDIR | 0777
++// and the like.  They go to the kernel unchanged - these are the Plan 9
++// primitives, not a translation of POSIX flags - so OTRUNC truncates,
++// ORCLOSE removes the file when the last descriptor for it closes, and
++// a DMDIR perm makes a directory.  That is why the open is __sys_open
++// and the create is create(2) rather than the C library's open(2): the
++// POSIX one forwards only the access mode and O_TRUNC, which is how
++// ORCLOSE came to be ignored.
++
++namespace {
++
++// Plan 9 file primitives, as Harvey's kernel and libc define them.
++extern "C" {
++int __sys_open(const char* path, int mode);
++int __sys_close(int fd);
++int32_t __sys_read(int fd, void* buf, int32_t n);
++int32_t __sys_write(int fd, const void* buf, int32_t n);
++int __sys_remove(const char* path);
++int create(const char* path, int mode, unsigned long perm);
++int64_t seek(int fd, int64_t off, int whence);
++int64_t pread(int fd, void* buf, int64_t n, int64_t off);
++int64_t pwrite(int fd, const void* buf, int64_t n, int64_t off);
++}
++
++// Plan 9 open modes and permission bits, the numbers Sys->open takes.
++enum {
++  kSysOread = 0,
++  kSysOwrite = 1,
++  kSysOrdwr = 2,
++  kSysOexec = 3,
++  kSysOtrunc = 16,
++  kSysOrclose = 64,
++  kSysDmdir = static_cast<int>(0x80000000u),
++};
++
++// The last element of a path, which is the name a stat record carries.
++const char* SysBase(const char* path) {
++  const char* p = strrchr(path, '/');
++  return (p != nullptr && p[1] != '\0') ? p + 1 : path;
++}
++
++}  // namespace
++
++void Shell::SysThrow(Isolate* isolate, const char* what) {
++  int e = errno;
++  std::string msg = std::string("sys.") + what + ": " +
++                    (e != 0 ? strerror(e) : "failed");
++  ThrowError(isolate, msg);
++}
++
++int Shell::SysFd(Isolate* isolate, const FunctionCallbackInfo<Value>& info,
++                 int index) {
++  if (index >= info.Length() || !info[index]->IsInt32()) {
++    ThrowError(isolate, "sys: file descriptor expected");
++    return -1;
++  }
++  return info[index].As<Int32>()->Value();
++}
++
++Local<Object> Shell::SysStatObject(Isolate* isolate, Local<Context> context,
++                                   const char* name, const struct stat& st) {
++  Local<Object> o = Object::New(isolate);
++  (void)o->Set(context, String::NewFromUtf8Literal(isolate, "name"),
++               String::NewFromUtf8(isolate, name).ToLocalChecked());
++  (void)o->Set(context, String::NewFromUtf8Literal(isolate, "size"),
++               Number::New(isolate, static_cast<double>(st.st_size)));
++  (void)o->Set(context, String::NewFromUtf8Literal(isolate, "mode"),
++               Integer::NewFromUnsigned(isolate,
++                                        static_cast<uint32_t>(st.st_mode)));
++  (void)o->Set(context, String::NewFromUtf8Literal(isolate, "dir"),
++               Boolean::New(isolate, S_ISDIR(st.st_mode) != 0));
++  (void)o->Set(context, String::NewFromUtf8Literal(isolate, "mtime"),
++               Number::New(isolate, static_cast<double>(st.st_mtime)));
++  return o;
++}
++
++void Shell::SysOpen(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  if (info.Length() < 1) {
++    ThrowError(isolate, "sys.open(path, mode)");
++    return;
++  }
++  SafeUtf8Value path(isolate, info[0]);
++  if (!path) return;
++  int mode = kSysOread;
++  if (info.Length() > 1 && info[1]->IsInt32()) {
++    mode = info[1].As<Int32>()->Value();
++  }
++  int fd = __sys_open(*path, mode);
++  if (fd < 0) {
++    SysThrow(isolate, "open");
++    return;
++  }
++  info.GetReturnValue().Set(fd);
++}
++
++void Shell::SysCreate(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  if (info.Length() < 1) {
++    ThrowError(isolate, "sys.create(path, mode, perm)");
++    return;
++  }
++  SafeUtf8Value path(isolate, info[0]);
++  if (!path) return;
++  int mode = kSysOrdwr;
++  if (info.Length() > 1 && info[1]->IsInt32()) {
++    mode = info[1].As<Int32>()->Value();
++  }
++  // A JS bitwise OR of DMDIR is a signed Int32, so accept both.
++  unsigned long perm = 0666;
++  if (info.Length() > 2 && info[2]->IsNumber()) {
++    perm = static_cast<unsigned long>(
++        info[2]->Uint32Value(isolate->GetCurrentContext()).FromMaybe(0666));
++  }
++  int fd = create(*path, mode, perm);
++  if (fd < 0) {
++    SysThrow(isolate, "create");
++    return;
++  }
++  info.GetReturnValue().Set(fd);
++}
++
++void Shell::SysClose(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  int fd = SysFd(isolate, info, 0);
++  if (fd < 0) return;
++  if (__sys_close(fd) < 0) {
++    SysThrow(isolate, "close");
++    return;
++  }
++  info.GetReturnValue().Set(0);
++}
++
++void Shell::SysRead(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  int fd = SysFd(isolate, info, 0);
++  if (fd < 0) return;
++  int n = 4096;
++  if (info.Length() > 1 && info[1]->IsInt32()) {
++    n = info[1].As<Int32>()->Value();
++  }
++  if (n <= 0) {
++    info.GetReturnValue().Set(String::Empty(isolate));
++    return;
++  }
++  std::vector<char> buf(n);
++  int32_t r;
++  do {
++    r = __sys_read(fd, buf.data(), n);
++  } while (r < 0 && errno == EINTR);
++  if (r < 0) {
++    SysThrow(isolate, "read");
++    return;
++  }
++  Local<String> s;
++  if (!String::NewFromUtf8(isolate, buf.data(), NewStringType::kNormal, r)
++           .ToLocal(&s)) {
++    ThrowError(isolate, "sys.read: not UTF-8; use sys.readbuffer");
++    return;
++  }
++  info.GetReturnValue().Set(s);
++}
++
++void Shell::SysReadBuffer(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  int fd = SysFd(isolate, info, 0);
++  if (fd < 0) return;
++  int n = 4096;
++  if (info.Length() > 1 && info[1]->IsInt32()) {
++    n = info[1].As<Int32>()->Value();
++  }
++  if (n <= 0) {
++    info.GetReturnValue().Set(ArrayBuffer::New(isolate, 0));
++    return;
++  }
++  std::vector<char> buf(n);
++  int32_t r;
++  do {
++    r = __sys_read(fd, buf.data(), n);
++  } while (r < 0 && errno == EINTR);
++  if (r < 0) {
++    SysThrow(isolate, "readbuffer");
++    return;
++  }
++  Local<ArrayBuffer> buffer = ArrayBuffer::New(isolate, r);
++  base::MemCopy(buffer->GetBackingStore()->Data(), buf.data(), r);
++  info.GetReturnValue().Set(buffer);
++}
++
++void Shell::SysWrite(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  int fd = SysFd(isolate, info, 0);
++  if (fd < 0) return;
++  if (info.Length() < 2) {
++    ThrowError(isolate, "sys.write(fd, data)");
++    return;
++  }
++  int32_t r;
++  if (info[1]->IsArrayBufferView()) {
++    Local<ArrayBufferView> view = info[1].As<ArrayBufferView>();
++    const char* data = static_cast<const char*>(
++        view->GetBuffer()->GetBackingStore()->Data()) + view->ByteOffset();
++    size_t len = view->ByteLength();
++    do {
++      r = __sys_write(fd, data, static_cast<int32_t>(len));
++    } while (r < 0 && errno == EINTR);
++  } else {
++    SafeUtf8Value data(isolate, info[1]);
++    if (!data) return;
++    do {
++      r = __sys_write(fd, *data, static_cast<int32_t>(data.length()));
++    } while (r < 0 && errno == EINTR);
++  }
++  if (r < 0) {
++    SysThrow(isolate, "write");
++    return;
++  }
++  info.GetReturnValue().Set(r);
++}
++
++void Shell::SysPRead(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  int fd = SysFd(isolate, info, 0);
++  if (fd < 0) return;
++  int n = 4096;
++  if (info.Length() > 1 && info[1]->IsInt32()) {
++    n = info[1].As<Int32>()->Value();
++  }
++  if (info.Length() < 3 || !info[2]->IsNumber()) {
++    ThrowError(isolate, "sys.pread(fd, n, off)");
++    return;
++  }
++  if (n <= 0) {
++    info.GetReturnValue().Set(String::Empty(isolate));
++    return;
++  }
++  int64_t off = static_cast<int64_t>(info[2].As<Number>()->Value());
++  std::vector<char> buf(n);
++  int64_t r;
++  do {
++    r = pread(fd, buf.data(), n, off);
++  } while (r < 0 && errno == EINTR);
++  if (r < 0) {
++    SysThrow(isolate, "pread");
++    return;
++  }
++  Local<String> s;
++  if (!String::NewFromUtf8(isolate, buf.data(), NewStringType::kNormal,
++                           static_cast<int>(r))
++           .ToLocal(&s)) {
++    ThrowError(isolate, "sys.pread: not UTF-8; use sys.readbuffer");
++    return;
++  }
++  info.GetReturnValue().Set(s);
++}
++
++void Shell::SysPWrite(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  int fd = SysFd(isolate, info, 0);
++  if (fd < 0) return;
++  if (info.Length() < 3 || !info[2]->IsNumber()) {
++    ThrowError(isolate, "sys.pwrite(fd, data, off)");
++    return;
++  }
++  int64_t off = static_cast<int64_t>(info[2].As<Number>()->Value());
++  int64_t r;
++  if (info[1]->IsArrayBufferView()) {
++    Local<ArrayBufferView> view = info[1].As<ArrayBufferView>();
++    const char* data = static_cast<const char*>(
++        view->GetBuffer()->GetBackingStore()->Data()) + view->ByteOffset();
++    size_t len = view->ByteLength();
++    do {
++      r = pwrite(fd, data, static_cast<int64_t>(len), off);
++    } while (r < 0 && errno == EINTR);
++  } else {
++    SafeUtf8Value data(isolate, info[1]);
++    if (!data) return;
++    do {
++      r = pwrite(fd, *data, static_cast<int64_t>(data.length()), off);
++    } while (r < 0 && errno == EINTR);
++  }
++  if (r < 0) {
++    SysThrow(isolate, "pwrite");
++    return;
++  }
++  info.GetReturnValue().Set(static_cast<double>(r));
++}
++
++void Shell::SysSeek(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  int fd = SysFd(isolate, info, 0);
++  if (fd < 0) return;
++  if (info.Length() < 2 || !info[1]->IsNumber()) {
++    ThrowError(isolate, "sys.seek(fd, off[, whence])");
++    return;
++  }
++  int64_t off = static_cast<int64_t>(info[1].As<Number>()->Value());
++  int whence = 0;
++  if (info.Length() > 2 && info[2]->IsInt32()) {
++    whence = info[2].As<Int32>()->Value();
++  }
++  int64_t r = seek(fd, off, whence);
++  if (r < 0) {
++    SysThrow(isolate, "seek");
++    return;
++  }
++  info.GetReturnValue().Set(static_cast<double>(r));
++}
++
++void Shell::SysStat(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  if (info.Length() < 1) {
++    ThrowError(isolate, "sys.stat(path)");
++    return;
++  }
++  SafeUtf8Value path(isolate, info[0]);
++  if (!path) return;
++  struct stat st;
++  if (stat(*path, &st) < 0) {
++    SysThrow(isolate, "stat");
++    return;
++  }
++  info.GetReturnValue().Set(SysStatObject(isolate, isolate->GetCurrentContext(),
++                                          SysBase(*path), st));
++}
++
++void Shell::SysFstat(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  int fd = SysFd(isolate, info, 0);
++  if (fd < 0) return;
++  struct stat st;
++  if (fstat(fd, &st) < 0) {
++    SysThrow(isolate, "fstat");
++    return;
++  }
++  info.GetReturnValue().Set(
++      SysStatObject(isolate, isolate->GetCurrentContext(), "", st));
++}
++
++void Shell::SysDirread(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  if (info.Length() < 1) {
++    ThrowError(isolate, "sys.dirread(path)");
++    return;
++  }
++  SafeUtf8Value path(isolate, info[0]);
++  if (!path) return;
++  DIR* d = opendir(*path);
++  if (d == nullptr) {
++    SysThrow(isolate, "dirread");
++    return;
++  }
++  Local<Context> context = isolate->GetCurrentContext();
++  Local<Array> a = Array::New(isolate);
++  uint32_t i = 0;
++  for (;;) {
++    struct dirent* e = readdir(d);
++    if (e == nullptr) break;
++    if (strcmp(e->d_name, ".") == 0 || strcmp(e->d_name, "..") == 0) continue;
++    std::string full = std::string(*path) + "/" + e->d_name;
++    struct stat st;
++    if (stat(full.c_str(), &st) < 0) continue;  // went away
++    (void)a->Set(context, i++, SysStatObject(isolate, context, e->d_name, st));
++  }
++  closedir(d);
++  info.GetReturnValue().Set(a);
++}
++
++void Shell::SysRemove(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  if (info.Length() < 1) {
++    ThrowError(isolate, "sys.remove(path)");
++    return;
++  }
++  SafeUtf8Value path(isolate, info[0]);
++  if (!path) return;
++  if (__sys_remove(*path) < 0) {
++    SysThrow(isolate, "remove");
++    return;
++  }
++  info.GetReturnValue().Set(0);
++}
++
++void Shell::SysMkdir(const FunctionCallbackInfo<Value>& info) {
++  DCHECK(i::ValidateCallbackInfo(info));
++  Isolate* isolate = info.GetIsolate();
++  if (info.Length() < 1) {
++    ThrowError(isolate, "sys.mkdir(path, perm)");
++    return;
++  }
++  SafeUtf8Value path(isolate, info[0]);
++  if (!path) return;
++  uint32_t perm = 0777;
++  if (info.Length() > 1 && info[1]->IsNumber()) {
++    perm = info[1]->Uint32Value(isolate->GetCurrentContext()).FromMaybe(0777);
++  }
++  if (mkdir(*path, perm & 0777) < 0) {
++    SysThrow(isolate, "mkdir");
++    return;
++  }
++  info.GetReturnValue().Set(0);
++}
++
++Local<ObjectTemplate> Shell::CreateSysTemplate(Isolate* isolate) {
++  Local<ObjectTemplate> t = ObjectTemplate::New(isolate);
++  t->Set(isolate, "open", FunctionTemplate::New(isolate, SysOpen));
++  t->Set(isolate, "create", FunctionTemplate::New(isolate, SysCreate));
++  t->Set(isolate, "close", FunctionTemplate::New(isolate, SysClose));
++  t->Set(isolate, "read", FunctionTemplate::New(isolate, SysRead));
++  t->Set(isolate, "readbuffer", FunctionTemplate::New(isolate, SysReadBuffer));
++  t->Set(isolate, "write", FunctionTemplate::New(isolate, SysWrite));
++  t->Set(isolate, "pread", FunctionTemplate::New(isolate, SysPRead));
++  t->Set(isolate, "pwrite", FunctionTemplate::New(isolate, SysPWrite));
++  t->Set(isolate, "seek", FunctionTemplate::New(isolate, SysSeek));
++  t->Set(isolate, "stat", FunctionTemplate::New(isolate, SysStat));
++  t->Set(isolate, "fstat", FunctionTemplate::New(isolate, SysFstat));
++  t->Set(isolate, "dirread", FunctionTemplate::New(isolate, SysDirread));
++  t->Set(isolate, "remove", FunctionTemplate::New(isolate, SysRemove));
++  t->Set(isolate, "mkdir", FunctionTemplate::New(isolate, SysMkdir));
++  t->Set(isolate, "OREAD", Integer::New(isolate, kSysOread),
++         PropertyAttribute::ReadOnly);
++  t->Set(isolate, "OWRITE", Integer::New(isolate, kSysOwrite),
++         PropertyAttribute::ReadOnly);
++  t->Set(isolate, "ORDWR", Integer::New(isolate, kSysOrdwr),
++         PropertyAttribute::ReadOnly);
++  t->Set(isolate, "OEXEC", Integer::New(isolate, kSysOexec),
++         PropertyAttribute::ReadOnly);
++  t->Set(isolate, "OTRUNC", Integer::New(isolate, kSysOtrunc),
++         PropertyAttribute::ReadOnly);
++  t->Set(isolate, "ORCLOSE", Integer::New(isolate, kSysOrclose),
++         PropertyAttribute::ReadOnly);
++  t->Set(isolate, "DMDIR", Integer::NewFromUnsigned(isolate, kSysDmdir),
++         PropertyAttribute::ReadOnly);
++  return t;
++}
++
+ Local<ObjectTemplate> Shell::CreateGlobalTemplate(Isolate* isolate) {
+   Local<ObjectTemplate> global_template = ObjectTemplate::New(isolate);
+   global_template->Set(Symbol::GetToStringTag(isolate),
+@@ -4869,6 +5343,9 @@ Local<ObjectTemplate> Shell::CreateGlobalTemplate(Isolate* isolate) {
+   if (!i::v8_flags.fuzzing) {
+     global_template->Set(isolate, "os", Shell::CreateOSTemplate(isolate));
+   }
++  // The Harvey system interface: files, directories, /net and any 9P
++  // mount, so a JS app talks to this system the way a Dis app does.
++  global_template->Set(isolate, "sys", Shell::CreateSysTemplate(isolate));
+   global_template->Set(isolate, "d8", Shell::CreateD8Template(isolate));
+ 
+   if (i::v8_flags.expose_async_hooks) {
+diff --git a/src/d8/d8.h b/src/d8/d8.h
+index f62b20b2..1b8ce3c2 100644
+--- a/src/d8/d8.h
++++ b/src/d8/d8.h
+@@ -1038,6 +1038,28 @@ class Shell : public i::AllStatic {
+   static Local<ObjectTemplate> CreateGlobalTemplate(Isolate* isolate);
+   static Local<ObjectTemplate> GetOrCreateGlobalTemplate(Isolate* isolate);
+   static Local<ObjectTemplate> CreateOSTemplate(Isolate* isolate);
++  // The Harvey system interface (see the comment in d8.cc): Plan 9's
++  // file primitives, which are also its 9P client, sockets and mounts.
++  static Local<ObjectTemplate> CreateSysTemplate(Isolate* isolate);
++  static int SysFd(Isolate* isolate,
++                   const v8::FunctionCallbackInfo<v8::Value>& info, int index);
++  static void SysThrow(Isolate* isolate, const char* what);
++  static Local<Object> SysStatObject(Isolate* isolate, Local<Context> context,
++                                     const char* name, const struct stat& st);
++  static void SysOpen(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysCreate(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysClose(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysRead(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysReadBuffer(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysWrite(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysPRead(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysPWrite(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysSeek(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysStat(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysFstat(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysDirread(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysRemove(const v8::FunctionCallbackInfo<v8::Value>& info);
++  static void SysMkdir(const v8::FunctionCallbackInfo<v8::Value>& info);
+   static Local<FunctionTemplate> CreateWorkerTemplate(Isolate* isolate);
+   static Local<ObjectTemplate> CreateAsyncHookTemplate(Isolate* isolate);
+   static Local<ObjectTemplate> CreatePerformanceTemplate(Isolate* isolate);

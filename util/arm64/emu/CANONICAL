@@ -1,0 +1,379 @@
+Canonical 32-bit Dis on the 64-bit runner
+
+Aim: run a module built by a 32-bit Limbo (hello.dis here) with the
+interpreter compiled for ARM64.  Dis says a word or pointer is 32 bits
+(doc/dis.ms), so a reference as stored in module data and in a frame is
+a 32-bit value, while the C side has 8-byte pointers.
+
+    PURGATORIO=/path/to/purgatorio ARM64_EMU_CANONICAL=1 \
+        python3 util/arm64/build_emu.py
+
+ARM64_EMU_CANONICAL=1 skips the host-layout table gen_sysmod.py derives
+and keeps purgatorio's canonic sysmod.h/runt.h.  The interpreter side is
+canonical-refs.patch, applied to purgatorio:
+
+  - Ref32 in include/interp.h, with R2P/P2R as the only crossing.  A
+    reference is an *offset from refbase*, not an address: the host
+    sets refbase to the image base (disvmbase from the linker script),
+    so the window is the 4 GiB above it and the runner may be linked
+    anywhere.  build_emu.py links it at 4 GiB by default, which puts
+    every Dis object above the old 32-bit ceiling; ARM64_EMU_BASE
+    moves it.  R2P maps Refnil to H and keeps 0 as nil (frames use 0
+    for t/mr); nothing may live at offset 0.  struct Frame is four
+    Ref32 fields, so the 16-byte canonic frame header and the
+    interpreter's frame agree again.
+  - heap.c: newmp, freeptrs, incmem, initmem walk 4-byte slots, eight
+    per map byte.
+  - xec.c: movp, new, newz, mnewz, iload, mcall, call, mframe, frame,
+    ret, movpc and JMP store and load Ref32; T() converts; S() reads a
+    string reference.
+  - stack.c, validstk.c, gc.c and emu/port/exception.c: the Frame fields
+    and exception-value slots go through R2P/P2R.
+  - emu/port/dis.c, exception.c: schedmod/newstack take the template
+    frame explicitly (a C-stack address is not a 32-bit reference), and
+    release()/acquire() return at once on a single-threaded host.
+  - emu/port/alloc.c: a chain leader is quanta+1 bytes and its end
+    holds a Btail; a Bhdr is 56 bytes with 64-bit pointers, so the old
+    31-byte quantum wrote the tail over the leader's csize.  QUANTA is
+    63 on a 64-bit host and 31 on a 32-bit one.
+  - string.c: addc, insc and slicec store through 32-bit slots, and
+    splitc takes the slot rather than a String**; gc.c's markheap walks
+    Ref32 slots like freeptrs/incmem do.
+  - the places that used to turn a slot into a host pointer by
+    truncation now go through R2P/P2R: lea stores an offset, indx and
+    friends store an element's offset, brpatch stores an instruction's
+    offset, and casel, igoto and casec read their tables that way.
+    Channel.buf and Modlink.MP are host pointers in host structures, so
+    markchan/markmodl mark them directly instead of through markheap.
+  - xec.c: self and newc (newcl..newcmp) store through 32-bit slots.
+  - alt.c: the module's alt vector (int nsend; int nrecv; {Ref32 c;
+    WORD val}[]) is copied into a host Alt kept on the Prog, so a prog
+    blocked at an alt still has it when the communication completes;
+    arrays of channels are walked as Ref32 elements.
+  - dis.c: with no runnable prog and no other thread to wake one, the
+    VM reports a deadlock instead of sleeping on a rendezvous no one
+    can reach; a Prog owns the host Alt above and frees it at exit.
+
+Result on QEMU virt / ARM64:
+
+    % /boot/disvm /boot/hello.dis
+    hello from Dis on Harvey
+
+The loader, newmp() over canonic MP data, the $Sys link, mcall, the
+canonic builtin frame, jumps and the return path all work.
+
+The teardown panic this first showed was not the interpreter: strdup is
+a libc function, so it allocated from Harvey's heap, while emu code is
+compiled with the lib9.h shim that maps free to emu_free (purgatorio's
+pool).  Every module name the loader strdup'd was freed into the wrong
+allocator.  emu_strdup in the shim (lib9.h, k9.c) fixes it, and the same
+fix applies to the host-table build.
+
+All 43 builtins are covered: gen_thunks.py reads the host runt.h,
+emits a canonic copy (Ref32 slots, C_F_Sys_*) plus one thunk per entry
+that builds a host frame, calls the real Sys_* and converts the results
+back (including T** returns and the struct{...}* tuples of stat,
+dirread, tokenize, dial, ...).  The canonic table keeps its sizes and
+maps and its function pointers become the thunks.
+
+Exercising it found the remaining width sites in the interpreter:
+dec.c's DIND (indirect operands), cons()/List in xec.c, newa/newaz,
+cvtac/cvtca/cvtwc/cvtlc/cvtfc in string.c, and the S/A/P/C/T operand
+macros in string.c as well as xec.c.
+
+Verified in QEMU, both clean through teardown with rc back at its
+prompt:
+
+  hello.dis (unchanged, prints)
+  test.dis  (Limbo-compiled: open, read, print, seek, fstat with Dir
+             unpacking, and write through Sys->write)
+
+Tested (five Limbo programs, 32-bit limbo; risky calls in exception
+blocks):
+
+  works:      print, open, read, write, seek, stat, fstat, dirread,
+              iounit, dup, pread, readn, tokenize, byte2char, char2byte,
+              utfbytes, millisec, sleep, werrstr, chdir, pctl, pipe,
+              fildes, dial, announce, listen, stream
+  error, no crash: fversion, fd2path, create, remove, wstat, fwstat,
+              mount, unmount, fauth, export, file2chan
+  (the list above predates the network and thread tests; test17 and
+  test19-26 cover travel through real commands and load)
+
+pipe was writing host Sys_FD* pointers into an array whose canonic
+elements are Ref32; it now branches on the array's element size.
+
+tokenize needed cons() to keep host-pointer semantics (Sys_tokenize
+threads &nl->tail) with a vcons() wrapper for the VM ops; the tokens
+then print and the list tears down cleanly (test5, test6).
+
+The last panic was not reference ownership.  The pool allocator sizes a
+chain leader as quanta+1 bytes and puts a block's Btail at its end; with
+64-bit pointers a Bhdr is 56 bytes, so the tail was written over the
+leader's csize and every chain claimed a huge size.  The audit then
+walked out of its pool into the neighbour and reported frees of blocks
+"past the chunk" (MAGIC_E where a header should be) and object pointers
+that looked eight bytes off.  The quantum is now 63 on this 64-bit host,
+so the leader holds the Bhdr and its Btail again.
+
+With that, all seventeen programs run clean through teardown with rc
+back at its prompt: hello, test, test2 (the long combined one) and
+test3..test16.  The bisection programs stay in the tree: test5 and test6
+cover tokenize, test7 dirread alone, test9 dirread+stat+fstat, test10
+dirread+pread, test11 pread+byte2char (the shortest reproducer of the
+pool fault), test12 dirread+pread.
+
+test13 is the pool stress (120 rounds of array/string/open/dirread/
+tokenize, keeping some alive), test14 channels and spawn (buffered,
+unbuffered via spawn, string values), test15 the collector (200 live
+1 KiB arrays and a list survive 4000 rounds of churn with every byte
+intact) and test16 alt (ready arm, two arms, a block woken by spawn,
+the nbalt wildcard, a send arm, and a reference value).
+
+These found more width sites by execution: addc, insc and slicec in
+string.c wrote an 8-byte String* through a 4-byte slot; markheap in
+gc.c walked slots as host pointers (test14's spawns and collections
+exposed it); and self and newc in xec.c did too -- self only appears in
+a module that refers to itself, newc in any program with a channel.
+
+Real commands run.  test17 loads echo.dis, cat.dis and wc.dis through a
+module type (`load Cmd path`) and calls their init with an argv list;
+that is the whole 32-bit command convention, and it exercises iload,
+linkmod, the module-type signature check and a module's own I/O.  cat
+and wc read /boot/rcmain and print it, and wc counts 35 107 638.
+
+What was missing for the rest of the corpus was the /dis namespace, not
+the interpreter: ls loads /dis/lib/bufio.dis, readdir.dis, string.dis
+and arg.dis by the absolute paths baked into the modules, and there is
+no /dis yet (a load of a missing module comes back as "fail:bad
+module").  There are two answers in the tree:
+
+  - the /boot staging (working today): ls and those four modules are
+    rebuilt from purgatorio's appl sources against module/*.m copies
+    whose PATH constants say /boot/... (util/arm64/emu/cmd/README has
+    the commands), and test18 runs `ls /boot`.  The command and four
+    library modules are canonical 32-bit Dis on the 64-bit runner.
+
+  - /dis over 9P (the real layout, working): devroot has a /dis mount
+    point, util/arm64/host9p.py serves a plain-9P2000 tree over TCP,
+    util/arm64/test_dis.py starts it and boots QEMU with a virtio-net
+    device, and the guest mounts with `mount9 -b tcp!192.168.2.2!PORT
+    /dis` (the init already puts ether0 at 192.168.2.248/24).  test20
+    then runs the stock /dis/ls.dis, echo.dis, cat.dis and wc.dis with
+    their stock /dis/lib libraries (ls of /dis, a line of echo, cat and
+    wc of /boot/rcmain).
+
+    The wire is the current Inferno protocol - VERSION9P "9P2000",
+    which the Inferno man pages call Styx - and only that.  The 1995
+    Styx that Inferno 3rd edition and earlier used is a different
+    protocol (styxconv/converts between them) and is out of scope: it
+    is not included and will not be.  There is no 9P2000.u and no
+    9P2000.L anywhere in the tree, and no translator that would put a
+    dialect on the wire.  Those are QEMU's and Linux's dialects;
+    devmnt and this runner speak the one protocol and that is the end
+    of it.
+
+    That is why /dis does not come over QEMU's virtio-9p device.  A
+    virtio-9p transport is a byte stream for 9P, and the kernel has one
+    (#9, devvirtio9p.c, "pure 9P2000 end to end"), but the server on
+    QEMU's side of it implements 9P2000.u and 9P2000.L only and answers
+    a plain Tversion with version "unknown".  Converting at the device
+    made it work and was removed: it means speaking a dialect we do
+    not want.  A non-TCP /dis wants a transport that carries the bytes
+    and a *host* server that speaks 9P2000 (virtio-serial with
+    host9p.py on the chardev, or any pipe); #9 is already the guest
+    half of that.
+
+    What the attempt did leave behind: #9's directory entries were
+    built in a local char[16] while devdir keeps the pointer for
+    devdirread to convert after the gen function returns, so "ls '#9'"
+    printed a name character and then stack rubbish.  It uses
+    up->genbuf now, like every other driver.  mount9 also grew -c chan
+    (mount an already-open 9P channel) and -a (the first free #9
+    controller), both of which any server on a #9 transport needs.
+
+    devmnt's mntstat needed a fix to keep the stat record's leading size
+    field, without which fstat over any 9P mount fails; readmod fstats
+    every module before loading it, which is why a module on /dis could
+    be walked and opened but not loaded.
+
+The runner carries Inferno's namespace.  Until now the Sys module was
+written straight onto Harvey's file descriptors (k9.c), which meant
+there was nowhere to mount anything: Sys->mount, export and file2chan
+were error stubs.  They are emu's own code now, unchanged:
+
+    chan.c, dev.c, devmnt.c (9P client), devsrv.c + exportfs.c (9P
+    server), devpipe.c, devdup.c, sysfile.c, pgrp.c and dial.c
+
+with one new device, #U (devharvey.c): the process's own file system,
+reached through Harvey's libc, so the VM sees the namespace of the
+Harvey process it runs in and the kernel goes on enforcing
+permissions.  devtab.c lists the devices; there is deliberately no #c,
+#e, #p or #I, because /dev/cons, /env, /prog and /net come through #U.
+k9.c now holds only emu_strdup.
+
+What that buys, all of it the same protocol as everything else:
+
+  - Sys->mount mounts a 9P channel in the VM's namespace.  disvm grew
+    -m addr:mnt to do it before the module is loaded, so /dis can come
+    from the host without the kernel's mount at all:
+    `disvm -m tcp!192.168.2.2!5650:/dis /dis/test20.dis`.  test_dis.py
+    --vm-mount runs test20 that way (devmnt walks, opens, reads, fstats
+    and lists the tree itself).
+  - Sys->export serves a tree.  test27 is the round trip: a prog
+    announces, listens and exports /mnt/pub (devsrv); the same module
+    dials it back through QEMU's hostfwd, mounts it at /mnt/self
+    (devmnt) and reads a file through the mount.  The guest has no
+    loopback, so the dial goes out to 192.168.2.2 and comes back in.
+  - Sys->file2chan has devsrv's srvf2c under it.
+
+Two things worth knowing, both found by running it:
+
+  - devmnt's mntstat dropped the stat record's leading size field
+    (convM2S hands it back without it, validstat wants it), so every
+    fstat over 9P failed with "malformed stat buffer" and readmod
+    could not load a module from a mounted /dis.  Harvey's devmnt had
+    the identical bug; the fix here is the same two lines.
+  - #U must use read(2)/write(2) when the offset equals c->offset and
+    pread/pwrite only for a real seek: a /net ctl file is a stream
+    with no offsets, and pread on one made listen() wait for ever.
+    Also, devclone aliases aux with the parent chan, so a walk that
+    fails must drop the clone's aux before cclose, or the failed walk
+    frees the directory it walked from.
+
+JavaScript is the second application language, and V8's d8 is the
+engine: one static aarch64 ELF in the boot archive, `/boot/d8`, and the
+same file on /dis when test_dis.py stages it.  It is not part of the
+kernel; build_userland.py embeds it exactly as it embeds the Dis
+runner, and it is listed in the build signature so a new d8 rebuilds the
+image.
+
+util/arm64/build_v8.py writes the checkout's harvey/BUILD.gn (our
+util/arm64/aarch64-clang, which is clang with APEX's headers, libap.a
+and libc.a), writes out/harvey/args.gn (one shared snapshot, no
+WebAssembly, no i18n, no sandbox, no pointer compression, lite mode),
+runs gn and ninja, and strips the result to build/arm64-v8/d8.  --d8
+stages a binary built elsewhere.  A first build is about an hour; the
+tree only needs build/arm64-libc and build/arm64-libcxx for it.
+
+It took a kernel fix to start.  d8 died in the V8 out-of-memory path
+with a nil heap page list; the walk back from the fault (Heap::
+RecordStats <- FatalProcessOutOfMemory <- MemoryAllocator::AllocatePage)
+and a trace of sysmmap showed the real cause: V8 asks mmap for pages at
+randomised hints across the whole address space, some land below
+UTZERO (16 GiB) and sysmmap answered "virtual address in kernel".  A
+hint is a hint: sysmmap now ignores an address the process may not have
+unless MAP_FIXED asked for it.  Then d8 runs in 512 MiB:
+
+    /boot/d8 -e 'print(1+2)'                       3
+    /dis/d8 -e 'print(read("/boot/rcmain").length)' 638
+
+The second line is the point: JavaScript reading a file through the
+namespace, which is the contract a JS app shares with a Dis app.
+
+d8 itself had no such interface - it can read a path and print, and
+that is all - so the engine carries one: a `sys` object, added by
+util/arm64/v8-sys.patch (build_v8.py applies it to the checkout if it is
+not there).  It is the file half of Inferno's Sys module, in JS, with
+Plan 9's names and mode bits:
+
+    sys.open(path, mode)        -> fd        sys.close(fd)
+    sys.create(path, mode, perm) -> fd       sys.remove(path)
+    sys.read(fd, n)             -> string    sys.readbuffer(fd, n) -> ArrayBuffer
+    sys.write(fd, data)         -> bytes     sys.pread/pwrite/seek
+    sys.stat(path)              -> {name, size, mode, dir, mtime}
+    sys.fstat(fd)               sys.dirread(path) -> [ ... ]
+    sys.mkdir(path, perm)
+    sys.OREAD OWRITE ORDWR OEXEC OTRUNC ORCLOSE DMDIR
+
+Everything the system offers is reachable through those: a file, a
+directory, /net (open /net/tcp/clone, write "connect host!port", open
+the data file), and any 9P mount, because they are all the same
+operation.  util/arm64/test_js.py runs emu/js/sys-test.js in QEMU and
+checks dirread, stat, read, create/write, read back, remove and mkdir -
+nine lines of `true`, from a 9P-mounted d8.
+
+The modes go to the kernel unchanged, which is why sys.open is the
+Plan 9 open and sys.create is create(2): the C library's POSIX open
+forwards only the access mode and O_TRUNC, and that is how ORCLOSE came
+to be dropped.  ORCLOSE is real now - "remove the file when it is
+closed (by everyone who has a copy of the file descriptor)" - and it is
+implemented where Plan 9 puts it, by the device that owns the file:
+
+  - devramfs marks the file delete-on-close when ramopen or ramcreate
+    see ORCLOSE, and ramclose deletes it.  That covers every native
+    process, d8 included.  (ramremove also had a use-after-free: it
+    deleted the file and then wrote the deferred-delete flag into it.
+    The flag is set first now.)
+  - #U does the same for its own chans (fsclose), which is what a Dis
+    program's Sys->create reaches, so a file behind another device is
+    removed too.
+  - a 9P mount already sends the mode in Topen, so removal is the
+    server's business there, as the protocol says.
+
+A Dis program has no close - the collector closes a Sys->FD - so
+test26 checks ORCLOSE by dropping the descriptor and forcing a
+collection; sys-test.js checks it with an explicit sys.close.  Only
+dirread skips . and .., which is a choice, not a limit.
+
+Also, a command that ends with exit (wc does) ends the prog it runs in,
+so a shell-like driver needs a child process per command (pctl/rfork)
+or a way to wait for a prog death; test17 simply runs such a command
+last.
+
+Network connections work.  kdial, kannounce and klisten in the shim
+were stubs returning -1; they now wrap Harvey's libc dial, announce
+and listen, so Sys->dial, announce and listen return real Connection
+values (dfd/cfd plus the /net directory).  test21 dials the host at
+192.168.2.2:7777, reads and writes a line, and copies the rest of the
+connection to a file with Sys->stream (12 bytes); test22 announces
+tcp!*!6666, listens, reads a line on the new connection's data file and
+replies.  util/arm64/test_disnet.py runs both with a host peer over
+QEMU's user network (hostfwd names the guest's static 192.168.2.248).
+
+Blocking builtins no longer freeze the VM: emu's release()/acquire()
+are real, so a prog waiting in a host read hands the interpreter to
+another thread.  The shim implements kproc with
+rfork(RFPROC|RFMEM|RFNOWAIT) - Harvey gives an RFMEM child a private
+copy of the stack at the same address, which is also why up lives in a
+stack variable in disvm.c.  Sys->read, write, sleep, dial and listen can
+all block without stopping the other progs.
+
+A blocked thread waits on a semaphore of its own (semacquire/semrelease,
+which work between RFMEM processes), not on a rendezvous: a rendezvous
+pairs exactly two callers of one tag, so it cannot broadcast.  When the
+last prog exits, cleanexit has to wake *every* VM thread so that each
+leaves; the process rc forked is one of them and only its exit brings
+the prompt back.  With a rendezvous, a program whose last prog finished
+on a helper thread stayed alive for ever: test24 (four connections, four
+relays) hung until this was fixed, while test23 (one relay that happened
+to finish on the leader's thread) passed.
+
+test23 is the simple proof: it spawns a relay that streams a socket into
+a pipe with Sys->stream while the parent blocks in read on the pipe.
+test24 is the load proof: four peers connect at once, each accepted
+connection gets its own spawned relay and its own file, and the sum of
+the stream returns and the file sizes must both be 4*32K.  test25
+streams 512K through a pipe with a 512K buffer, so the destination takes
+several writes, and checks every byte of the peer's pattern - a lost
+tail is exactly what Sys->stream used to do (it treated a short write as
+an error and threw the buffer away).  test26 is the GC proof: a pipe
+that a Dis reference still holds must survive an idle garbage
+collection.
+
+That last one found a bug in the reference conversion.  P2R()/R2P() were
+macros that evaluated their argument three times, so P2R(mkfd(fd)) in
+Sys->pipe created three FD objects, stored one and leaked two.  An FD
+object closes its descriptor in its finaliser, so the collector later
+closed descriptor numbers that had since been reused by live files: a
+pipe or socket died at the next idle GC (and P2R(slicer(...)) in runt.c
+and P2R(arraycpy(...)) in heap.c leaked strings and arrays the same
+way).  They are now static inline functions that evaluate once.
+
+When every prog is blocked and no thread is in a system call, vmachine
+sleeps with nothing to wake it, so a deadlocked program hangs; it is no
+longer reported as a deadlock.
+
+Still to do: a non-TCP /dis - a byte-stream transport (virtio-serial)
+with a host 9P2000 server on it.  The protocol side is settled: 9P2000
+only.
