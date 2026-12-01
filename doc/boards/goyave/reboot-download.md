@@ -161,7 +161,7 @@ Polarity:
   `download` (and plain `reboot` clears the magic).  This makes
   `echo reboot download > '#c/reboot'` work, and the USB console can call
   the same hook later.
-- **Proof image**: `ARM32REBOOTDLTEST=1` auto-calls the command after a
+- **Proof image**: `ARM32TESTREBOOTDL=1` auto-calls the command after a
   15 s printed countdown, so one flash proves the path with no button.
 
 ## 5. Host tests

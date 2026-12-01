@@ -335,7 +335,8 @@ def main() -> None:
         CFLAGS.append("-DARM32TOUCH=1")
     if os.environ.get("ARM32WATCHDOG") == "1":
         CFLAGS.append("-DARM32WATCHDOG=1")
-    if os.environ.get("ARM32TESTREBOOTDL") == "1":
+    if os.environ.get("ARM32TESTREBOOTDL") == "1" or \
+       os.environ.get("ARM32REBOOTDLTEST") == "1":
         CFLAGS.append("-DARM32TESTREBOOTDL=1")
     guard = os.environ.get("ARM32TESTGUARD")
     if guard in ("1", "2"):
