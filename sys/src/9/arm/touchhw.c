@@ -14,6 +14,7 @@
 #include "touch.h"
 #include "touchhw.h"
 #include "hwguard.h"
+#include "touchirq.h"
 
 /*
  * Register provenance (standing order: every access is cited).
@@ -355,20 +356,56 @@ touchpktcount(void)
 }
 
 #ifdef ARM32TOUCH
+#ifndef ARM32TOUCHPOLL
 static Rendez touchrend;
 static int touchpending;	/* packets seen by the handler, not yet read */
+#endif
 static int toucheventsize = 6;
 #endif
+
+static u32
+touchbankbase(int bank)
+{
+	switch(bank){
+	case TouchBankGpio:	return GpioReg;
+	case TouchBankAon:	return AonApbEb0;
+	case TouchBankGicd:	return (u32)GICD;
+	}
+	return 0;
+}
+
+static void
+touchrun(TouchIrqOp *ops, int n)
+{
+	u32 a;
+	int i;
+
+	for(i = 0; i < n; i++){
+		a = touchbankbase(ops[i].bank) + ops[i].off;
+		switch(ops[i].op){
+		case TouchOpSet:
+			wr(a, rd(a) | ops[i].val);
+			break;
+		case TouchOpClear:
+			wr(a, rd(a) & ~ops[i].val);
+			break;
+		case TouchOpWrite:
+			wr(a, ops[i].val);
+			break;
+		}
+	}
+}
 
 void
 touchirq(void)
 {
+	TouchIrqOp ops[4];
+	int n;
+
 	touchirqs++;
-	wr(GpioReg + GpioIc, GpioBit);
-	/* Level-low would re-fire until the packet is read; mask here and
-	 * let the bottom half re-arm after the vendor read. */
-	wr(GpioReg + GpioIe, rd(GpioReg + GpioIe) & ~GpioBit);
-#ifdef ARM32TOUCH
+	n = touchirq_ack_seq(ops, nelem(ops));
+	touchrun(ops, n);
+#if defined(ARM32TOUCH) && !defined(ARM32TOUCHPOLL)
 	touchpending++;
 	wakeup(&touchrend);
 #endif
@@ -377,31 +414,21 @@ touchirq(void)
 static void
 touchirqrearm(void)
 {
-	wr(GpioReg + GpioIc, GpioBit);
-	wr(GpioReg + GpioIe, rd(GpioReg + GpioIe) | GpioBit);
+	TouchIrqOp ops[4];
+	int n;
+
+	n = touchirq_rearm_seq(ops, nelem(ops));
+	touchrun(ops, n);
 }
 
 static void
 touchirqsetup(int selftest)
 {
-	u32 v;
+	TouchIrqOp ops[16];
+	int n;
 
-	/* Level-low, not both edges. */
-	v = rd(GpioReg + GpioIs);
-	wr(GpioReg + GpioIs, v | GpioBit);
-	v = rd(GpioReg + GpioIbe);
-	wr(GpioReg + GpioIbe, v & ~GpioBit);
-	v = rd(GpioReg + GpioIev);
-	wr(GpioReg + GpioIev, v & ~GpioBit);
-	wr(GpioReg + GpioIc, GpioBit);
-	v = rd(GpioReg + GpioIe);
-	wr(GpioReg + GpioIe, v | GpioBit);
-
-	/* SPI 35 = GIC 67: priority, CPU0 target, clear pending, enable. */
-	GICD32(GicdIpriority + (Touchirq & ~3)) = 0xa0a0a0a0;
-	GICD32(GicdItargets + (Touchirq & ~3)) = 0x01010101;
-	GICD32(GicdIcpendr + (Touchirq / 32) * 4) = 1u << (Touchirq % 32);
-	GICD32(GicdIsenabler + (Touchirq / 32) * 4) |= 1u << (Touchirq % 32);
+	n = touchirq_setup_seq(ops, nelem(ops));
+	touchrun(ops, n);
 
 	print("touch: irq is %#x ibe %#x iev %#x ie %#x\n",
 		rd(GpioReg + GpioIs), rd(GpioReg + GpioIbe),
@@ -436,28 +463,33 @@ touchirqtest(void)
  * vendor read to the end of the packet, so INT deassert and the next edge
  * keep the vendor's timing.  The user driver parses it (input-plan.md).
  */
+#ifndef ARM32TOUCHPOLL
 static int
 touchready(void *arg)
 {
 	USED(arg);
 	return touchpending != 0;
 }
+#endif
 
 static void
-touchservice(void)
+touchservice(int rearm)
 {
 	u8 pkt[1 + 128];
 	int size;
 
 	if(touch_packet_read(&i2cbus, TouchAddr, toucheventsize, pkt,
 	    sizeof pkt, &size) < 0){
-		touchirqrearm();
+		if(rearm)
+			touchirqrearm();
 		return;
 	}
 	pnpqueuecompat("melfas,mms_ts", pkt, size);
-	touchirqrearm();
+	if(rearm)
+		touchirqrearm();
 }
 
+#ifndef ARM32TOUCHPOLL
 static void
 touchkproc(void *arg)
 {
@@ -466,10 +498,23 @@ touchkproc(void *arg)
 		sleep(&touchrend, touchready, nil);
 		while(touchpending > 0){
 			touchpending--;
-			touchservice();
+			touchservice(1);
 		}
 	}
 }
+#else
+static void
+touchpollkproc(void *arg)
+{
+	Proc *up = externup();
+
+	USED(arg);
+	for(;;){
+		tsleep(&up->sleep, return0, 0, 10);
+		touchservice(0);
+	}
+}
+#endif
 
 static int
 touchirqinfo(int *id)
@@ -506,18 +551,23 @@ touchstart(void)
 	if(i2creg(TouchAddr, 2, 0x06, b, 1) == 0 && b[0] == 8)
 		esize = 8;
 	toucheventsize = esize;
-
-	touchirqsetup(0);
-	pnpsetrearm(touchirqrearm);
 	pnpsettouchirq(touchirqinfo);
 
 	p = newproc();
 	p->kp = 1;
 	p->noswap = 1;
+#ifdef ARM32TOUCHPOLL
+	kprocchild(p, touchpollkproc, nil);
+	ready(p);
+	print("touch: driver poll 10 ms, event size %d\n", esize);
+#else
+	touchirqsetup(0);
+	pnpsetrearm(touchirqrearm);
 	kprocchild(p, touchkproc, nil);
 	ready(p);
 	print("touch: driver event size %d, irq %d, waiting\n",
 		esize, Touchirq);
+#endif
 }
 #endif
 #endif
