@@ -423,3 +423,42 @@ run-21 negative and run-22 fixtures); `test_rc` `exit=0`;
 `test_gpufs_ctl` `exit=0`; `test_dis` `exit=0`; browser build `exit=1`
 on the same missing libcxx/apex artifacts, identical to the pre-merge
 failure.
+
+### Step C2: arm32-touch-irq (`11d61992d`)
+
+The branch had moved past the named `7d6af9329` to `11d61992d` (USB
+power/reset, the gadget bring-up self-test, and the ADI ANA read).  Merge
+`ca5996727` ("merge arm32-touch-irq (USB endpoint/enumeration gate) into
+integration") was clean; `sys/src/9/arm/fns.h` auto-merged.  The branch
+adds `usbgadget_hw.c`, `usbpower`, `usbbringup`, `usbenum`, three host
+tests and the two board documents.
+
+Gate C2b (`/tmp/opencode/gate-C2b.log`, at `ca5996727`): arm32
+libc/userland/virt `exit=0`; QEMU virt all three `PASS`; goyave build
+`exit=0`; the original eight host tests PASS and the three new ones also
+PASS (`test_usbenum` links `usbenum_pure.c` and `usbgadget_pure.c`);
+arm64 libc/emu/kernel `exit=0` (image 20662349 bytes);
+`test_gpufs_fbd.py` `exit=0`; `test_rc`, `test_gpufs_ctl`, `test_dis`
+all `exit=0`; browser build `exit=1` on the same missing artifacts.
+(The first C2 run linked `test_usbenum` without `usbgadget_pure.c` and
+reported BUILD FAIL; the code was fine, the gate command was not.)
+
+### Step C3: dtb-pdma off-screen surface (`6879eda3a`)
+
+The branch moved again after C1, to `6879eda3a` (mode 11 renders the quad
+into a cached DMA surface, and `mapgpu` keeps one level-3 table per VA).
+Merge `77c4c4851` ("merge dtb-pdma (off-screen submit surface) into
+integration").  Conflicts: `sys/src/cmd/gpufs/gpufs.c` — kept both the
+`blit` present fields and the new `surfbuf`/`surfpa`/`surflen` — and
+`doc/drivers/gpu-bringup.md` — kept "Presenting an arbitrary surface"
+and added "The off-screen submit surface", with one merged "What is
+next" item 1 (mode 11 implemented; fence/handoff remain) and no
+`o9display`.  The gpufs.c body auto-merged; the surface mode 11 and the
+`blit` mode 8 are separate paths.
+
+Gate C3 (`/tmp/opencode/gate-C3.log`, at `77c4c4851`): arm32
+libc/userland/virt `exit=0`; QEMU virt all three `PASS`; goyave build
+`exit=0`; all eleven host tests PASS; arm64 libc/emu/kernel `exit=0`
+(image 20666637 bytes); `test_gpufs_fbd.py` `exit=0` (now includes the
+surface fixtures); `test_rc`, `test_gpufs_ctl`, `test_dis` all
+`exit=0`; browser build `exit=1` on the same missing artifacts.
