@@ -180,11 +180,15 @@ in a separate commit with a clear subject.
 3. **`disvm-threads`** (`8b22e6dbe`).  Supersedes `dis32`.  Expected
    conflicts: `util/arm64/build_emu.py`, `util/arm64/emu/k9.c`,
    `util/arm64/emu/stubs.c`.
-4. **`feature/gpu`** (`ce9ecf00b`).  Expected conflicts:
-   `sys/src/cmd/gpufs/gpufs.c`, `util/arm64/build_userland.py`.
-5. **`feature/vps-freeze`** (`6cbe228a9`).  Supersedes `feature/usb`.
+4. **`feature/vps-freeze`** (`6cbe228a9`).  Supersedes `feature/usb`.
    Expected conflicts: delete/modify `util/9vm/build_kernel.py`,
    `util/arm64/lkl-families.json`.
+5. **`feature/gpu`** (`ce9ecf00b`) last, for its unique `blit` present
+   path.  Expected conflicts: `sys/src/cmd/gpufs/gpufs.c`,
+   `util/arm64/build_userland.py`.
+
+This is the order Scott approved on 2026-11-30 (the GPU branch moved
+after the Dis and kernel branches).
 
 Gate after every merge:
 
@@ -300,3 +304,36 @@ conflicts and resolution, gate result.)
   QEMU virt `USERLAND PASS`, `RC START`, `RC-OK done`; goyave build OK;
   all eight host tests PASS; arm64 libc/emu/kernel build OK (image
   21048973 bytes); `test_gpufs_fbd.py` exit 0.
+* **Step 5: `feature/gpu`** (last, for the unique present path).  Tip at
+  merge time `ce9ecf00b`; merge `d389cc859` ("merge feature/gpu into
+  integration").  Conflicts, all resolved on top of the newer
+  `dtb-pdma` code:
+  `sys/src/cmd/gpufs/gpufs.c` — kept the textured quad/blend/source-rect
+  code, added `blitsrcpa`/`blitw`/`blith`/`presentbuf`/`presentpa`, the
+  `blittest()` gradient, the `blit [<pa> <w> <h>]` ctl verb, the mode 8
+  external-source path with row/surface stride and texture width/height,
+  and the `mode < 6` guard around the pool pixel read (modes 6+ render
+  to the scanout);
+  `util/arm64/build_userland.py` — kept this side (the o9display launch
+  was already gone); `doc/drivers/gpu-bringup.md` — kept the newer
+  blending and textured-quad sections, added "Presenting an arbitrary
+  surface", merged "What is next" and removed the last `o9display`
+  references.  No change was made under `util/arm64/emu`.
+  Gate (`/tmp/opencode/gate-5.log`): arm32 libc/userland/virt build OK;
+  QEMU virt `USERLAND PASS`, `RC START`, `RC-OK done`; goyave build OK;
+  all eight host tests PASS; arm64 libc/emu/kernel build OK (image
+  21049005 bytes); `test_gpufs_fbd.py` exit 0.  The `blit` verb is
+  compiled into the userland archive; its board readback cannot be
+  rerun here.
+
+## Final state after the approved sequence
+
+All five merges are made; `dis32` and `feature/usb` were not merged
+(their tips are ancestors of `disvm-threads` and `feature/vps-freeze`,
+respectively) and remain as refs.  Tips recorded at merge time:
+`dtb-pdma` `ecab15e6d`, `vmm-hypervisor` `a0c954ab1`, `disvm-threads`
+`8b22e6dbe`, `feature/vps-freeze` `6cbe228a9`, `feature/gpu`
+`ce9ecf00b`.  A final catch-up merge of each tip is still required
+before `integration` becomes `main`, because other sessions may have
+committed since.  `main` and `upstream-2022-main` are untouched; nothing
+has been pushed.
