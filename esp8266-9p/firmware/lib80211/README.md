@@ -21,6 +21,13 @@ surface inventory and the remaining order.
   mode byte.
 - `ieee80211_ie_vendor.c` - the six ESP vendor-IE builders
   (`dd <len> 18 fe 34 <type> <subtype> ...`).
+- `ieee80211_action.c` - the management-action dispatch registry
+  (categories 3/7/8/0x7f, send/recv tables, protected-frame parse
+  shift through `ccmp+4`).
+- `ieee80211_regdomain.c` - the 12-byte country record, channel
+  ranges, active-scan cap, country IE builder and updater.
+- `ieee80211_proto.c` - proto attach flags/callback, short slot,
+  `iserp_rateset`, WME parameter push and `mlme_connect_bss`.
 
 ## Scope limits
 
@@ -38,5 +45,9 @@ surface inventory and the remaining order.
       -o /tmp/test_n11 ieee80211_ets.c ieee80211_phy.c \
       ieee80211_rfid.c ieee80211_ie_vendor.c test/test_net80211_small.c
     /tmp/test_n11
+    cc -std=c99 -Wall -Wextra -Werror -I. -DNET80211_HOST_TEST \
+      -o /tmp/test_n11mid ieee80211_action.c ieee80211_regdomain.c \
+      ieee80211_proto.c test/test_net80211_mid.c
+    /tmp/test_n11mid
 
-Expected: `NET80211-SMALL: ALL PASS`.
+Expected: `NET80211-SMALL: ALL PASS` and `NET80211-MID: ALL PASS`.

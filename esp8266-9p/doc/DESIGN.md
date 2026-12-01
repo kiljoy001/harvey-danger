@@ -242,9 +242,9 @@ beyond Tclunk; all protocol buffers are static.
 ### 6.1 Wi-Fi blob reverse engineering (parallel workstream)
 
 Status: libpp is clean-room in the build (B24, B31, B36-B39, B41,
-B42).  libnet80211 is being replaced from its leaves (B43:
-ets/phy/rfid/ie_vendor); its remaining 19 code objects are
-inventoried in re/inventory/b43.  libphy is still the closed library
+B42).  libnet80211 is being replaced bottom-up (B43:
+ets/phy/rfid/ie_vendor; B44: action/regdomain/proto); 16 of its 23
+code objects remain, inventoried in re/inventory/b43 and b44.  libphy is still the closed library
 the campaign has not reached; lmac/wdev and the net80211 leaves have
 host proof only, with the on-device tests recorded in their reports.
 

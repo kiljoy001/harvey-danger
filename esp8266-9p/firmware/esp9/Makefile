@@ -23,6 +23,9 @@ EXTRA_LDFLAGS += $(BUILD_DIR_BASE)/freertos/esf_buf.o \
 	$(BUILD_DIR_BASE)/freertos/ieee80211_phy.o \
 	$(BUILD_DIR_BASE)/freertos/ieee80211_rfid.o \
 	$(BUILD_DIR_BASE)/freertos/ieee80211_ie_vendor.o \
+	$(BUILD_DIR_BASE)/freertos/ieee80211_action.o \
+	$(BUILD_DIR_BASE)/freertos/ieee80211_regdomain.o \
+	$(BUILD_DIR_BASE)/freertos/ieee80211_proto.o \
 
 
 include $(IDF_PATH)/make/project.mk

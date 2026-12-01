@@ -35,7 +35,8 @@ done
 # bypass the IRAM rename. Loose objects still have no ldgen fragment;
 # rename their sections into the names the base script's flash rules
 # match: .irom0.text/.irom0.literal and .rodata2.*.
-for o in ieee80211_ets ieee80211_phy ieee80211_rfid ieee80211_ie_vendor; do
+for o in ieee80211_ets ieee80211_phy ieee80211_rfid ieee80211_ie_vendor \
+	 ieee80211_action ieee80211_regdomain ieee80211_proto; do
 	f="build/freertos/$o.o"
 	[ -f "$f" ] || continue
 	args=""

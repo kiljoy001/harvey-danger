@@ -15,6 +15,19 @@
 /* blob globals (defined by the remaining net80211 objects) */
 extern uint8_t g_ic[];
 extern uint8_t *g_wifi_nvs;
+extern uint8_t ccmp[];		/* crypto header length at +4 */
+extern uint8_t BcnEb_update;	/* set when the regdomain changes */
+
+/* SDK / other net80211 entry points used by these objects */
+extern void cnx_auth_timeout(void *arg);
+extern void ieee80211_tx_mgt_cb(void *arg);
+extern void ieee80211_sta_new_state(void *ic, int state, int arg);
+extern void ic_set_ac_param(uint8_t ac, uint8_t aifs, uint8_t cwmin,
+			    uint8_t cwmax, uint16_t txop);
+extern int ppRegisterTxCallback(void *fn, uint32_t idx);
+extern void os_timer_disarm(void *timer);
+extern void os_timer_setfn(void *timer, void (*fn)(void *), void *arg);
+extern void os_timer_arm(void *timer, uint32_t ms, int repeat);
 
 /* ieee80211_ets.o */
 void ieee80211_getmgtframe(int *frm, int headroom, int len);
@@ -53,5 +66,39 @@ uint8_t *ieee80211_add_ie_vendor_esp_manufacturer(uint8_t *p,
 						  const uint8_t *mac3,
 						  const void *data,
 						  uint8_t len);
+
+/* ieee80211_action.o */
+typedef int (*ieee80211_send_action_fn)(void *ni, int category, int action);
+typedef int (*ieee80211_recv_action_fn)(void *arg, void *frame,
+					uint8_t *body);
+int ieee80211_send_action_register(int category, uint32_t subtype,
+				   ieee80211_send_action_fn fn);
+void ieee80211_send_action_unregister(int category, uint32_t subtype);
+int ieee80211_send_action(void *ni, int category, uint32_t action);
+int ieee80211_recv_action_register(int category, uint32_t subtype,
+				   ieee80211_recv_action_fn fn);
+void ieee80211_recv_action_unregister(int category, uint32_t subtype);
+void ieee80211_recv_action(void *arg, void *frame, uint8_t *body);
+
+/* ieee80211_regdomain.o */
+int ieee80211_regdomain_update(uint8_t *dest, const uint8_t *ie);
+void ieee80211_regdomain_update_in_connect(void *ic, const uint8_t *ie);
+void ieee80211_regdomain_update_in_scan(void *ic, const uint8_t *ie);
+uint8_t *ieee80211_regdomain_get_country(void);
+uint8_t *ieee80211_add_countryie(uint8_t *p);
+uint8_t ieee80211_regdomain_max_chan(void);
+uint8_t ieee80211_regdomain_min_chan(void);
+uint8_t ieee80211_regdomain_chan_num(void);
+uint32_t ieee80211_regdomain_policy(void);
+int ieee80211_regdomain_chan_in_range(uint32_t chan);
+int ieee80211_regdomain_is_active_scan(uint32_t chan);
+
+/* ieee80211_proto.o */
+void ieee80211_proto_attach(void *ic);
+void ieee80211_set_shortslottime(void *ic, int on);
+int ieee80211_iserp_rateset(const uint8_t *rs);
+void ieee80211_wme_initparams(void);
+void ieee80211_wme_updateparams(void *unused, const uint8_t *params);
+void ieee80211_mlme_connect_bss(void *bssid, uint32_t p2, uint32_t p3);
 
 #endif /* NET80211_H */

@@ -1,0 +1,9 @@
+entry,name,size,section
+00010000,FUN_00010000,0x4,.text.send_inval
+00010004,FUN_00010004,0x4,.text.recv_inval
+00010018,ieee80211_send_action_register,0x51,.text.ieee80211_send_action_register
+00010074,ieee80211_send_action_unregister,0x15,.text.ieee80211_send_action_unregister
+000100a0,ieee80211_send_action,0x67,.text.ieee80211_send_action
+0001011c,ieee80211_recv_action_register,0x4e,.text.ieee80211_recv_action_register
+00010174,ieee80211_recv_action_unregister,0x15,.text.ieee80211_recv_action_unregister
+000101a4,ieee80211_recv_action,0x74,.text.ieee80211_recv_action

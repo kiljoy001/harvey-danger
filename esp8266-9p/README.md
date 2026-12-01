@@ -20,12 +20,13 @@ the ninth archive member, `mac_frame.o`, is empty (B23).  `lmac` and `wdev` are 
 both compile for the LX106 and pass their host tests, but the board is
 not attached, so their on-hardware proof is the pending device round
 (the tests are listed in `re/B41-LMAC.md` and `re/B42-WDEV.md`).
-`libnet80211` has started from its leaves: `ieee80211_ets`,
-`ieee80211_phy`, `ieee80211_rfid` and `ieee80211_ie_vendor` are
-clean-room, host-tested and linked (B43); the remaining 19 code
-objects are inventoried in `re/inventory/b43/`. Every replacement
-carries a host test, and the `re/B*.md` reports are the blow-by-blow
-record.
+`libnet80211` is being replaced bottom-up: `ieee80211_ets`,
+`ieee80211_phy`, `ieee80211_rfid`, `ieee80211_ie_vendor` (B43) and
+`ieee80211_action`, `ieee80211_regdomain`, `ieee80211_proto` (B44)
+are clean-room, host-tested and linked; 16 of its 23 code objects
+remain, inventoried in `re/inventory/b43` and `b44`. Every
+replacement carries a host test, and the `re/B*.md` reports are the
+blow-by-blow record.
 
 ## Provenance
 
