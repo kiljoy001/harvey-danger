@@ -404,3 +404,22 @@ libc/emu/kernel `exit=0` (image 20662349 bytes); `test_gpufs_fbd.py`
 The same command fails identically at pre-merge `0390c8849` in a
 temporary worktree (`/tmp/opencode/browser-pre.log`), so the failure is
 the missing toolchain artifacts, not this integration.
+
+### Step C1: dtb-pdma run-21/22 (`d6e75744e`)
+
+Merge `f0fd09fab` ("merge dtb-pdma (run-21/22 GPU fixes) into
+integration").  One conflict, `doc/drivers/gpu-bringup.md`: kept this
+side's `blit`/queue wording in "What is next" item 1, added the branch's
+shared-surface host-only slice, and kept "the display service" in item 2
+instead of the removed `o9display`.  `sys/src/cmd/gpufs/gpufs.c`
+auto-merged and carries both the run-21 `DrvClean` for the position and
+varying chunks and the `blit` present path (checked in the source and in
+`build/arm64-kernel/harvey.img`, which contains `fbd dma clean`).
+Gate C1 (`/tmp/opencode/gate-C1.log`, at `f0fd09fab`): arm32
+libc/userland/virt `exit=0`; QEMU virt all three `PASS`; goyave build
+`exit=0`; eight host tests `PASS`; arm64 libc/emu/kernel `exit=0`
+(image 20662349 bytes); `test_gpufs_fbd.py` `exit=0` (now includes the
+run-21 negative and run-22 fixtures); `test_rc` `exit=0`;
+`test_gpufs_ctl` `exit=0`; `test_dis` `exit=0`; browser build `exit=1`
+on the same missing libcxx/apex artifacts, identical to the pre-merge
+failure.
