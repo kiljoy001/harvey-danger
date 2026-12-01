@@ -284,3 +284,19 @@ conflicts and resolution, gate result.)
   `RC START`, `RC-OK done`; goyave build OK; all eight host tests PASS;
   arm64 libc/emu/kernel build OK (image 21048869 bytes);
   `test_gpufs_fbd.py` exit 0.
+* **Step 4: `feature/vps-freeze`.**  Tip at merge time `6cbe228a9`;
+  merge `5721af0ac` ("merge feature/vps-freeze into integration").
+  Conflicts: `util/9vm/build_kernel.py` (modify/delete; kept the deletion
+  — the file moved out of the kernel tree) and
+  `util/arm64/lkl-families.json` (kept `integration`'s `emmc` device list
+  and its `wifi`/`gpu` families, and took the USB family's USB2 host
+  devices: `usb@fd800000`, `fd840000`, `fd880000`, `fd8c0000`,
+  `usb2phy@fe8b0000`, `syscon@fdca8000`).  `doc/drivers/lkl.md` and
+  `boot/halatha_init.o9` auto-merged correctly: the USB2 topology table
+  and the guest heartbeat process were added while the newer USB-family
+  section and the `#P/dma` text stayed.  `devmnt.c` kept the Dis mount
+  changes and gained vps-freeze's volatile `alloc` walk fix.
+  Gate (`/tmp/opencode/gate-4.log`): arm32 libc/userland/virt build OK;
+  QEMU virt `USERLAND PASS`, `RC START`, `RC-OK done`; goyave build OK;
+  all eight host tests PASS; arm64 libc/emu/kernel build OK (image
+  21048973 bytes); `test_gpufs_fbd.py` exit 0.
