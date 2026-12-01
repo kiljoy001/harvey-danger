@@ -102,9 +102,7 @@ oslopri(void)
  * same tag, so it cannot broadcast: when the last Dis prog exits,
  * cleanexit must wake *every* thread, including one that is waiting to
  * be handed the interpreter, or the process rc forked would stay alive
- * and the prompt would never come back.  That is the difference between
- * one spawned relay (which happened to finish on the leader's thread,
- * as test23 does) and several (test24).
+ * and the prompt would never come back.
  */
 enum {
 	Maxvmt = 64,
@@ -189,6 +187,12 @@ oslongjmp(void *regs, osjmpbuf env, int val)
 	longjmp(env, val);
 }
 
+/*
+ * A kproc is one more Harvey process sharing this process's memory, so
+ * the VM's scheduler can run on another stack while a syscall blocks.
+ * The child gets the new Proc (and a private up, from disvm.c's stack
+ * variable), then runs the requested entry point.
+ */
 void
 kproc(char *name, void (*fn)(void *), void *arg, int flags)
 {
@@ -289,6 +293,39 @@ setid(char *name, int owner)
 	USED(owner);
 }
 
+int
+kbind(char *name, char *old, int flag)
+{
+	USED(name);
+	USED(old);
+	USED(flag);
+	return bind(name, old, flag);
+}
+
+/* ---- Inferno namespace bits libinterp still mentions ---- */
+
+Chan *
+namec(char *name, int how, int perm, ulong mode)
+{
+	USED(name); USED(how); USED(perm); USED(mode);
+	error("inferno namespace not built");
+	return nil;
+}
+
+void
+cclose(Chan *c)
+{
+	USED(c);
+}
+
+Chan *
+fdtochan(Fgrp *f, int fd, int mode, int chk, int x)
+{
+	USED(f); USED(fd); USED(mode); USED(chk); USED(x);
+	error("inferno channels not built");
+	return nil;
+}
+
 /* ---- dynamic loading (dlm-Plan9 without the kernel dynld) ---- */
 
 void
@@ -316,6 +353,66 @@ freedyncode(Module *m)
 	USED(m);
 }
 
+/* The JIT is not built: no code is generated, so nothing to free or abort,
+ * and the type table never reaches a compiler-side hook. */
+void
+freejitcode(void *p, ulong size)
+{
+	USED(p);
+	USED(size);
+}
+
+void
+compileabort(void)
+{
+}
+
+void
+freetypejit(Type *t)
+{
+	USED(t);
+}
+
+/* lib9's strdup, from the pool: see lib9.h.  The module loader stores
+ * m->name with this and free()s it, so it must be emu memory. */
+char*
+emu_strdup(const char *s)
+{
+	char *p;
+	usize n;
+
+	n = strlen(s) + 1;
+	p = malloc(n);
+	if(p != nil)
+		memmove(p, s, n);
+	return p;
+}
+
+/* random.c seeds the Dis random module from this.  There is no /dev/urandom
+ * underneath a Harvey user program, so it is seeded from the clock. */
+void
+prng(uchar *buf, int nbytes)
+{
+	static uvlong s;
+	int i;
+
+	if(s == 0)
+		s = nsec() | 1;
+	for(i = 0; i < nbytes; i++){
+		s ^= s << 13;
+		s ^= s >> 7;
+		s ^= s << 17;
+		buf[i] = s;
+	}
+}
+
+int
+prngtry(uchar *buf, int nbytes)
+{
+	prng(buf, nbytes);
+	return 0;
+}
+
 int
 dynldable(int type)
 {
@@ -330,9 +427,16 @@ compile(Module *m, int type, Modlink *ml)
 	return -1;
 }
 
+/*
+ * The builtin modules are registered from here: purgatorio generates this
+ * function from its module list (libinterp/mkfile), and this host builds
+ * only the ones it ports.  Without the call, every `load Sys` returns nil
+ * and a module dies with "module not loaded".
+ */
 void
 modinit(void)
 {
+	sysmodinit();
 }
 
 WORD
@@ -436,6 +540,61 @@ verifysigner(uchar *msg, int nmsg, uchar *sig, ulong nsig)
 	return 0;
 }
 
+void
+closesigs(Skeyset *s)
+{
+	USED(s);
+}
+
+int
+export(int fd, char *dir, int auth, int flag)
+{
+	USED(fd); USED(dir); USED(auth); USED(flag);
+	return -1;
+}
+
+int
+srvf2c(char *dir, char *file, void *io)
+{
+	USED(dir); USED(file); USED(io);
+	return -1;
+}
+
+Fgrp *
+dupfgrp(Fgrp *f)
+{
+	USED(f);
+	return nil;
+}
+
+void
+pgrpcpy(Pgrp *to, Pgrp *from)
+{
+	USED(to); USED(from);
+}
+
+Chan *
+cclone(Chan *c)
+{
+	USED(c);
+	return nil;
+}
+
+Cname *
+newcname(char *s)
+{
+	USED(s);
+	return nil;
+}
+
+void
+cnameclose(Cname *n)
+{
+	USED(n);
+}
+
+/* The Inferno namespace has no devices here. */
+Dev	*devtab[] = { nil };
 
 /* ---- crypto (Sys->dial/ssl and the crypt module need a real lib) ---- */
 
