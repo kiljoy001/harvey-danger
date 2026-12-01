@@ -26,6 +26,13 @@ static bool spv_has_texture;
 static bool quadmode;
 
 /*
+ * Textured quad mode (-t): the quad's geometry and the blit's sampler.  The
+ * second attribute carries (u, v, 0, 1) instead of a colour; the fragment
+ * samples the 64x64 RGBA8 texture through the same descriptor the blit uses.
+ */
+static bool texmode;
+
+/*
  * On Bifrost (arch <= 7) the RENDERER_STATE descriptor *is* the shader
  * program descriptor: the blob pointer, register allocation, preload and
  * the message pair all live in it, and the job slot picks the stage.  So a
@@ -463,7 +470,7 @@ pack_draw(void *dst, uint64_t state, uint64_t attrbufs,
       cfg.four_components_per_vertex = true;
       cfg.draw_descriptor_is_64b = true;
       cfg.instance_size = 1;
-      cfg.instance_primitive_size = 1;
+      cfg.instance_primitive_size = quadmode ? 2 : 1;
       cfg.state = state;
       cfg.attribute_buffers = attrbufs;
       cfg.attributes = attrs;
@@ -556,6 +563,12 @@ emit_jobs(uint64_t fbd, uint64_t tilerctx, uint64_t heap,
       prim.first_provoking_vertex = false;
       prim.job_task_split = 6;
       prim.index_count = quadmode ? 6 : 3;
+      /*
+       * The quad's vertex shader has an IDVS secondary (varying)
+       * shader; the tiler only runs it when the PRIMITIVE Secondary
+       * Shader bit is set (v7.xml:642, panvk_vX_cmd_draw.c:907/947).
+       */
+      prim.secondary_shader = quadmode;
    }
 
    pan_section_pack(&ivj, INDEXED_VERTEX_JOB, PRIMITIVE_SIZE, ps) {
@@ -631,7 +644,7 @@ emit_draw(const char *name, uint64_t state, uint64_t attrbufs,
  * buffer and varying, thread storage and viewport.  Packed with the
  * capture's pointers so the bytes can be diffed against it. */
 static void
-emit_layout(uint64_t attrptr, uint64_t varyptr)
+emit_layout(uint64_t attrptr, uint64_t varyptr, uint64_t posptr)
 {
    struct mali_attribute_buffer_packed abuf;
    struct mali_attribute_packed attr;
@@ -643,6 +656,8 @@ emit_layout(uint64_t attrptr, uint64_t varyptr)
 
    struct mali_attribute_packed attr2;
    struct mali_attribute_packed qvary;
+   struct mali_attribute_packed qhole;
+   struct mali_attribute_buffer_packed pvbuf;
 
    memset(&abuf, 0, sizeof abuf);
    pan_pack(&abuf, ATTRIBUTE_BUFFER, cfg) {
@@ -669,6 +684,14 @@ emit_layout(uint64_t attrptr, uint64_t varyptr)
    pan_pack(&vbuf, ATTRIBUTE_BUFFER, cfg) {
       cfg.type = MALI_ATTRIBUTE_TYPE_1D;
       cfg.pointer = varyptr;
+      /* The generic colour varying is fp16 (fill.vert is mediump). */
+      cfg.stride = quadmode ? 8 : 16;
+      cfg.size = quadmode ? 48 : 48;
+   }
+   memset(&pvbuf, 0, sizeof pvbuf);
+   pan_pack(&pvbuf, ATTRIBUTE_BUFFER, cfg) {
+      cfg.type = MALI_ATTRIBUTE_TYPE_1D;
+      cfg.pointer = posptr;
       cfg.stride = 16;
       cfg.size = quadmode ? 96 : 48;
    }
@@ -687,7 +710,16 @@ emit_layout(uint64_t attrptr, uint64_t varyptr)
     */
    memset(&qvary, 0, sizeof qvary);
    pan_pack(&qvary, ATTRIBUTE, cfg) {
-      cfg.format = MALI_PACK_FMT(RGBA32F, RGBA, L);
+      cfg.format = MALI_PACK_FMT(RGBA16F, RGBA, L);
+      cfg.offset = 0;
+      cfg.offset_enable = false;
+      cfg.buffer_index = 0;
+   }
+   /* Slot 1 has no varying: the "constant 0" descriptor
+    * (panvk_vX_shader.c:2267-2273). */
+   memset(&qhole, 0, sizeof qhole);
+   pan_pack(&qhole, ATTRIBUTE, cfg) {
+      cfg.format = (MALI_CONSTANT << 12) | MALI_RGB_COMPONENT_ORDER_0000;
       cfg.offset = 0;
       cfg.offset_enable = false;
       cfg.buffer_index = 0;
@@ -717,10 +749,15 @@ emit_layout(uint64_t attrptr, uint64_t varyptr)
       fclose(f);
    }
    if((f = fopen("layout_vbuf.bin", "wb")) != NULL){ fwrite(&vbuf, 1, sizeof vbuf, f); fclose(f); }
+   if((f = fopen("layout_pvbuf.bin", "wb")) != NULL){ fwrite(&pvbuf, 1, sizeof pvbuf, f); fclose(f); }
    if((f = fopen("layout_vary.bin", "wb")) != NULL){ fwrite(&vary, 1, sizeof vary, f); fclose(f); }
    if(quadmode){
       if((f = fopen("layout_qvary.bin", "wb")) != NULL){
          fwrite(&qvary, 1, sizeof qvary, f);
+         fclose(f);
+      }
+      if((f = fopen("layout_qhole.bin", "wb")) != NULL){
+         fwrite(&qhole, 1, sizeof qhole, f);
          fclose(f);
       }
    }
@@ -834,8 +871,9 @@ main(int argc, char **argv)
 {
    glsl_type_singleton_init_or_ref();
 
-   if(argc > 1 && strcmp(argv[1], "-q") == 0){
+   if(argc > 1 && (strcmp(argv[1], "-q") == 0 || strcmp(argv[1], "-t") == 0)){
       quadmode = true;
+      texmode = strcmp(argv[1], "-t") == 0;
       argc--;
       argv++;
    }
@@ -846,29 +884,35 @@ main(int argc, char **argv)
    }
    if(argc == 3){
       nir_shader *fsn = spv_shader(argv[1], MESA_SHADER_FRAGMENT);
-      dump(quadmode ? "fillfrag" : "blitfrag", fsn, NULL);
+      dump(texmode ? "texfrag" : quadmode ? "fillfrag" : "blitfrag",
+           fsn, NULL);
 
       nir_shader *vsn = spv_shader(argv[2], MESA_SHADER_VERTEX);
       struct pan_varying_layout vl = {0};
       pan_varying_collect_formats(&vl, vsn, 0x74021000ull, true, false);
       pan_build_varying_layout_compact(&vl, vsn, 0x74021000ull);
-      dump(quadmode ? "fillvert" : "blitvert", vsn, &vl);
+      dump(texmode ? "texvert" : quadmode ? "fillvert" : "blitvert",
+           vsn, &vl);
       if(quadmode){
          /* The same layout and job blobs, with the quad's counts. */
-         emit_layout(0xa008000, 0xa019000);
+         emit_layout(0xa008000, 0xa019000, 0xd000000);
          emit_framebuffer(0xa004000, 0xa0094c0, 0xa000000);
          emit_blend();
          emit_test_data();
+         if(texmode)
+            emit_texture(64, 64);
          /* The job headers carry the index count, so they change too. */
          {
             struct mali_draw_packed fd, vd;
             memset(&fd, 0, sizeof fd);
             memset(&vd, 0, sizeof vd);
             /* The fragment reads the generic varying: give it the
-             * descriptor table and the buffer table (the vertex's). */
+             * descriptor table and the buffer table (the vertex's), and in
+             * textured mode the texture and sampler. */
             pack_draw(&fd, 0xa009240, 0, 0, 0xa0092a0, 0xa002080,
-                      0xa009120, 0xa009100, 0xa009220, 0, 0, 0xa009200,
-                      0xa019000);
+                      0xa009120, 0xa009100, 0xa009220, 0,
+                      texmode ? 0xa004100 : 0, texmode ? 0xa004200 : 0,
+                      0xa009200);
             pack_draw(&vd, 0xa002000, 0xa009140, 0xa009160, 0xa0092a0,
                       0xa002040, 0, 0xa009100, 0xa0091c0, 0xa0091d0, 0,
                       0xa009180, 0);
@@ -903,7 +947,7 @@ main(int argc, char **argv)
    emit_vertex("vert", 32.0f, 32.0f);
    emit_vertex("vert1920", 960.0f, 540.0f);
    emit_texture(64, 64);
-   emit_layout(0xa008000, 0xa019000);
+   emit_layout(0xa008000, 0xa019000, 0xd000000);
    emit_framebuffer(0xa004000, 0xa0094c0, 0xa000000);
    emit_blend();
    emit_test_data();

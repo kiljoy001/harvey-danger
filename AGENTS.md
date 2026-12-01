@@ -331,23 +331,53 @@ true when written: check the code and `git log` before relying on them.
   any rect on the scanout.  Verified on the board: fill 100 100 200 200
   red -> `clear tiles 13 x 13 PASS`, `peek 768400` = `0xff0000ff` inside
   and `0xff0d0d0d` outside.  Colour is RGBA bytes (`0xff0000ff` = red).
-- The quad (geometry with a per-vertex colour) is plumbed but not correct
-  yet.  `gpucc -q fill.frag.spv fill.vert.spv` emits the fill shaders and
-  the quad descriptors (attribute buffer stride 32 / size 192, two
-  attributes at offsets 0 and 16, varying buffer 96, `index_count = 6`);
+- The quad (geometry with a per-vertex colour) works.  `gpucc -q
+  fill.frag.spv fill.vert.spv` emits the fill shaders and the quad
+  descriptors (attribute buffer stride 32 / size 192, two attributes at
+  offsets 0 and 16, varying buffer 96, `index_count = 6`);
   `contrib/gpucc/mkpack.py --fill` turns them into
   `sys/src/cmd/gpufs/shaderpack_fill.h`; `gpufs` mode 9 (`echo quad ... >
-  /srv/gpu/ctl`) submits the chain.  Both jobs do run (`draw tiler PASS`),
-  but two things are wrong on the board:
-  * the colour arrives with the channels shifted -- asking for
-    `0xff0000ff` (red) renders yellow `0xffff00ff`, so the varying packing
-    between the stages is off (the fragment disassembles to a single
-    fp16 read, `F16_TO_F32 t1, r1.h1`, not a vec4);
-  * a full-screen quad (1920x1080) makes the fragment job time out
-    (`js 0x8`) and `gpurecover` resets the GPU, so the tile range for a
-    big quad needs the same treatment the tiled clear already has.
-  The tiled `fill` path (`gpuclr`) is unaffected and still passes after
-  such a timeout.  Next: the fp16 varying layout, then the geometry.
+  /srv/gpu/ctl`) submits the chain into the scanout.  Board run 19:
+  `HARVEY-ARM64 GPU QUAD PASS`, six vertices and twelve fp16 varying words,
+  `fbdump2png` 0/4096 wrong per quad.  The tiler bins a 64x64 quad at the
+  2048 px level, the fragment job's bound is the quad's tiles, the tiler
+  position is `PosVa`, the vertex colour arrives as an IDVS fp16 varying
+  (`[B | G<<16, R | A<<16]`), and the per-draw clear is black while the
+  shader writes the colour.  `util/arm64/test_gpufs_fbd.py` decodes the
+  descriptor words; `testdata/quad-fbd-hw19.log` is the passing log.
+- Blended quads (milestone A): `quad ... blend [<dst>]` sets the BLEND
+  descriptor to fixed-function `src-alpha / one-minus-src-alpha`
+  (`0x201 0xf0503503 0x5a 0xed000`, the same words `pan_pack` produces)
+  and the per-draw clear to the destination.  `quadtest` draws red at alpha
+  0x80 over blue and requires `0x80007f`; the check is in
+  `test_gpufs_fbd.py` (descriptor plus the sampled arithmetic).  Board run
+  20 (image `c5648d8d`) passed: `quadtest blend 0x80ff0000 over
+  0xff0000ff -> 0xbf80007f ... expect 0x80007f ok`, `HARVEY-ARM64 GPU
+  QUAD PASS`, `fbdump2png` 0/4096.  The X byte 0xbf is the blended alpha
+  (destination 0xff, source 0x80), so the alpha function is right too.
+  `util/arm64/testdata/quad-fbd-hw20.log`; the ctl syntax is also exercised
+  in QEMU (`test_gpufs_ctl.py`).
+- Textured quads (milestone B): `quadtex [<x> <y> <w> <h>]` (mode 10) draws
+  the quad geometry with `(u,v,0,1)` in attribute 1 and samples the blit's
+  64x64 four-quadrant RGBA8 texture through the same surface/texture/sampler
+  descriptors.  `gpucc -t` and `mkpack.py --tex` generate
+  `shaderpack_tex.h`; the fragment fetch becomes the compiler's VAR_TEX
+  message preload (RSD word 2 `0x10001`, word 15 `0x8002`), so the draw
+  must carry the texture and sampler pointers (`0xa004100`/`0xa004200`).
+  `quadtest` maps the texture 0..1 across a 128x128 rect and requires TL
+  red / TR blue / BL green / BR white, the blit's proven orientation.
+  `test_gpufs_fbd.py` checks the RSD counts and preload, the draw pointers,
+  the texture/surface/sampler words and the UV varying.  `quadtex x y w h
+  [u0 v0 u1 v1]` takes the source rectangle in texels (default `0 0 64 64`)
+  and the UVs carry it across the quad, so the same draw blits any source
+  rectangle into any screen rectangle (gpu-bringup item 3).  `quadtest`
+  adds a 10x10 patch across the red/blue boundary (27,11..37,21) and
+  requires red/blue/red/blue; ignoring the UVs gives red/blue/green/white.
+  Image `225c9c99` is the textured-quad run the coordinator has;
+  `aa4579aa` adds the source-rectangle draw.  The board procedure and the
+  exact expected lines are in `doc/drivers/gpu-bringup.md`.  The next item
+  (a real submit interface) needs the display service and a fence, so it
+  has no host-only step.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The
@@ -437,6 +467,14 @@ true when written: check the code and `git log` before relying on them.
   --elf build/arm64-lkl/lklboot`.
 - QEMU tests that type at the shell must wait until after
   `HARVEY-ARM64 RC START` (init starts an LKL guest first; about 50 s).
+- `python3 util/arm64/test_userentry_irq.py` builds a kernel with the
+  ELR_EL1-to-SPSR_EL1 window in `arm64enteruser` widened
+  (`ARM64_TEST_USERENTRY_WINDOW`) and boots it: the EL0 entry must survive
+  a timer interrupt.  Without the `daifset` mask the IRQ vector restores
+  ELR_EL1 to the interrupted kernel pc and the eret enters EL0 there; the
+  test then panics at `FILE-EXEC START` with a user fault whose pc is
+  inside `arm64enteruser` (seen once on a QEMU boot of image `9fa8059`,
+  reproduced deterministically by this test).
 - `build/arm64/test-fdt <dtb> inspect` prints the board class, early
   ranges and every device the kernel would discover.  A U-Boot control
   DTB may lack `/memory`; add one with `fdtput` before inspecting.  The

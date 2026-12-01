@@ -19,6 +19,7 @@
 #include "drv.h"
 #include "shaderpack.h"
 #include "shaderpack_fill.h"
+#include "shaderpack_tex.h"
 
 enum {
 	PmuBase		= 0xfdd90000,
@@ -134,7 +135,8 @@ enum {
 	LocalVa		= 0x02000000ULL,	/* scratch render target for tests */
 	HeapVa		= 0x08000000ULL,	/* tiler heap for the draw diagnostic */
 	SrcVa		= 0x0b000000ULL,	/* blit source surface */
-	VarVa		= 0x0c000000ULL,	/* position + varying buffer */
+	VarVa		= 0x0c000000ULL,	/* general (colour) varying buffer */
+	PosVa		= 0x0d000000ULL,	/* position varying buffer */
 	Heapsize	= 16*1024*1024,
 	TileShift	= 4,			/* 16x16 pixel tiles */
 	FbMaxPages	= 4096,
@@ -172,8 +174,10 @@ struct Gpu {
 	u64	heappa;
 	void	*srcbuf;		/* blit source surface */
 	u64	srcpa;
-	void	*varbuf;		/* position/varying buffer */
+	void	*varbuf;		/* general (colour) varying buffer */
 	u64	varpa;
+	void	*posbuf;		/* position varying buffer */
+	u64	pospa;
 	void	*data;
 	int	jobok;
 	u64	jobval;
@@ -342,6 +346,22 @@ model(u32 id)
 static int fbonly;		/* -f: serve fbdump without a GPU */
 static int quadx, quady, quadw = 64, quadh = 64;
 static u32 quadc0 = 0xff0000ff, quadc1 = 0xff0000ff;
+/*
+ * A blended quad writes src*Sa + dst*(1-Sa) instead of src (v7.xml:590-599
+ * BLEND, 520-534 the equation, 574-582 fixed-function).  The destination is
+ * the per-draw render-target clear, which the tilebuffer starts from, and
+ * quadtest also paints it into the scanout so the tile is blue whether the
+ * hardware starts from the clear or loads the image.
+ */
+static int quadblend;
+static u32 quaddst;
+/*
+ * The source rectangle the textured quad maps onto its screen rect, in
+ * normalized texture coordinates.  The ctl and quadtest take texels out of
+ * the 64x64 source and divide by 64; this is what makes the quad a blit of
+ * an arbitrary source rectangle, not just the whole texture.
+ */
+static float quadu0, quadv0, quadu1 = 1, quadv1 = 1;
 
 static char *
 statustext(Gpu *g, char *buf, int nbuf)
@@ -1096,13 +1116,15 @@ submitat(Gpu *g, int slot, u64 head, u32 cfg, u32 *rawp, u32 *statp)
  * polygon list is what the driver hands over.
  */
 
-/* Six vertices: two triangles of (position, colour), 32 bytes each.  Screen
- * coordinates go to clip space here; the shader's baked viewport transform
- * maps them back. */
+/* Six vertices: two triangles of (position, attribute), 32 bytes each.
+ * Screen coordinates go to clip space here; the shader's baked viewport
+ * transform maps them back.  The second attribute is the vertex colour for
+ * mode 9 and (u, v, 0, 1) for the textured quad in mode 10. */
 static void
-quadverts(void *p)
+quadverts(void *p, int tex)
 {
 	float *v, nx0, nx1, ny0, ny1, r0, g0, b0, a0, r1, g1, b1, a1;
+	float sx[6], sy[6];
 	int i;
 
 	v = p;
@@ -1119,10 +1141,18 @@ quadverts(void *p)
 	b1 = (quadc1 >> 16 & 0xff) / 255.0f;
 	a1 = (quadc1 >> 24 & 0xff) / 255.0f;
 	{
-		float xyz[12] = {
+		/* Six vertices, four floats each.  This was [12]: the
+		 * initializer was truncated and i=3..5 read past it, so
+		 * the second triangle's attributes were stack garbage
+		 * (observed as the transform of (0,0,0,0)). */
+		float xyz[24] = {
 			nx0, ny0, 0, 1, nx1, ny0, 0, 1, nx0, ny1, 0, 1,
 			nx1, ny0, 0, 1, nx1, ny1, 0, 1, nx0, ny1, 0, 1,
 		};
+		sx[0] = sx[2] = sx[5] = quadx;
+		sx[1] = sx[3] = sx[4] = quadx + quadw;
+		sy[0] = sy[1] = sy[3] = quady;
+		sy[2] = sy[4] = sy[5] = quady + quadh;
 		for(i = 0; i < 6; i++){
 			float *q = v + i*8;
 
@@ -1130,8 +1160,19 @@ quadverts(void *p)
 			q[1] = xyz[i*4+1];
 			q[2] = xyz[i*4+2];
 			q[3] = xyz[i*4+3];
-			/* the gradient runs down the quad */
-			if(i == 0 || i == 1 || i == 3){
+			if(tex){
+				/* The texture's source rectangle over the quad,
+				 * with v increasing down the screen: the
+				 * blit's proven orientation (its uv is
+				 * FragCoord over the frame). */
+				q[4] = quadu0 + (sx[i] - quadx) / quadw *
+				       (quadu1 - quadu0);
+				q[5] = quadv0 + (sy[i] - quady) / quadh *
+				       (quadv1 - quadv0);
+				q[6] = 0;
+				q[7] = 1;
+			}else if(i == 0 || i == 1 || i == 3){
+				/* the gradient runs down the quad */
 				q[4] = r0; q[5] = g0; q[6] = b0; q[7] = a0;
 			}else{
 				q[4] = r1; q[5] = g1; q[6] = b1; q[7] = a1;
@@ -1166,8 +1207,9 @@ fbddump(Gpu *g, u32 *d, u32 *vs)
 	      ivj[4], ivj[8], ivj[9], ivj[10], ivj[0x0D], ivj[0x12]);
 	print("gpufs: fbd vsrsd 0=%#ux 3=%#ux 12=%#ux 13=%#ux 14=%#ux 15=%#ux\n",
 	      vs[0], vs[3], vs[0x0C], vs[0x0D], vs[0x0E], vs[0x0F]);
-	print("gpufs: fbd fragdraw 4=%#ux 20=%#ux 22=%#ux\n",
-	      d[0x380/4 + 4], d[0x380/4 + 20], d[0x380/4 + 22]);
+	print("gpufs: fbd fragdraw 0=%#ux 4=%#ux 20=%#ux 22=%#ux\n",
+	      d[0x380/4 + 0], d[0x380/4 + 4], d[0x380/4 + 20],
+	      d[0x380/4 + 22]);
 	print("gpufs: fbd shaders vs %#x+%ud sec %#ux frag %#ux+%ud\n",
 	      0xA003000, (u32)sizeof shader_fillvert_bin, vs[0x0E],
 	      d[0x240/4], (u32)sizeof shader_fillfrag_bin);
@@ -1179,17 +1221,44 @@ fbddump(Gpu *g, u32 *d, u32 *vs)
 	{
 		u32 *av = d - 0x400;		/* pool + 0x8000, 0x1000 B back */
 		u32 *vd = d + 0x100;		/* pool + 0x9400, 0x400 B on */
+		int i;
 		u32 *ab = d + 0x50;		/* pool + 0x9140 */
 		u32 *at = d + 0x58;		/* pool + 0x9160 */
 
 		print("gpufs: fbd vertdraw 4=%#ux 16=%#ux 18=%#ux 20=%#ux 22=%#ux\n",
 		      vd[4], vd[16], vd[18], vd[20], vd[22]);
-		print("gpufs: fbd attrib %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
-		      av[0], av[1], av[2], av[3], av[4], av[5], av[6], av[7]);
+		print("gpufs: fbd attrib");
+		for(i = 0; i < 48; i++)
+			print(" %#ux", av[i]);
+		print("\n");
 		print("gpufs: fbd attrdesc abuf %#ux %#ux %#ux attr %#ux %#ux %#ux %#ux\n",
 		      ab[0], ab[2], ab[3], at[0], at[1], at[2], at[3]);
-		print("gpufs: fbd mem pool=%#llux heap=%#llux var=%#llux\n",
-		      g->drawpa, g->heappa, g->varpa);
+		print("gpufs: fbd mem pool=%#llux heap=%#llux var=%#llux pos=%#llux\n",
+		      g->drawpa, g->heappa, g->varpa, g->pospa);
+		{
+			/*
+			 * Use the same base as the other dumps (d is
+			 * pool+0x9000), and print both bases: if g->drawbuf
+			 * and d-0x9000 differ, this dump was reading the
+			 * wrong pool and "zero" says nothing about the GPU.
+			 */
+			u8 *pb = (u8 *)d - 0x9000;
+
+			print("gpufs: fbd varbase drawbuf=%#llux dbase=%#llux\n",
+			      (u64)(uintptr)g->drawbuf, (u64)(uintptr)pb);
+			print("gpufs: fbd vartab gen=%#ux pos=%#ux v0=%#ux v1=%#ux v2=%#ux f0=%#ux\n",
+			      *(u32 *)(pb + 0x92a0), *(u32 *)(pb + 0x92b0),
+			      *(u32 *)(pb + 0x2040), *(u32 *)(pb + 0x2048),
+			      *(u32 *)(pb + 0x2050), *(u32 *)(pb + 0x2080));
+			print("gpufs: fbd fragrsd 0=%#ux 2=%#ux 3=%#ux 4=%#ux blend %#ux %#ux %#ux %#ux 15=%#ux\n",
+			      d[0x240/4 + 0], d[0x240/4 + 2], d[0x240/4 + 3],
+			      d[0x240/4 + 4],
+			      d[0x280/4 + 0], d[0x280/4 + 1], d[0x280/4 + 2],
+			      d[0x280/4 + 3], d[0x240/4 + 15]);
+		}
+		print("gpufs: fbd tilerctx 0=%#ux 1=%#ux 2=%#ux 3=%#ux 6=%#ux 7=%#ux\n",
+		      d[0x4C0/4 + 0], d[0x4C0/4 + 1], d[0x4C8/4],
+		      d[0x4CC/4], d[0x4C0/4 + 6], d[0x4C0/4 + 7]);
 	}
 }
 
@@ -1406,6 +1475,11 @@ gpudraw(Gpu *g, int mode)
 		        sizeof shader_fillfrag_bin);
 		memmove(pool + 0x9240, shader_fillfrag_rsd,
 		        sizeof shader_fillfrag_rsd);
+	} else if(mode == 10){
+		memmove(pool + 0x3200, shader_texfrag_bin,
+		        sizeof shader_texfrag_bin);
+		memmove(pool + 0x9240, shader_texfrag_rsd,
+		        sizeof shader_texfrag_rsd);
 	} else if(mode == 8){
 		memmove(pool + 0x3200, shader_blitfrag_bin,
 		        sizeof shader_blitfrag_bin);
@@ -1424,6 +1498,11 @@ gpudraw(Gpu *g, int mode)
 		        sizeof shader_fillvert_bin);
 		memmove(pool + 0x2000, shader_fillvert_rsd,
 		        sizeof shader_fillvert_rsd);
+	} else if(mode == 10){
+		memmove(pool + 0x3000, shader_texvert_bin,
+		        sizeof shader_texvert_bin);
+		memmove(pool + 0x2000, shader_texvert_rsd,
+		        sizeof shader_texvert_rsd);
 	} else if(mode == 7 || mode == 8){
 		memmove(pool + 0x3000, shader_vert1920_bin,
 		        sizeof shader_vert1920_bin);
@@ -1450,7 +1529,7 @@ gpudraw(Gpu *g, int mode)
 			rsd[0x0E] = 0xA003000 + (rsd[0x0E] & 0xFFF);
 	}
 
-	if(mode == 9){
+	if(mode == 9 || mode == 10){
 		/*
 		 * The position and varying buffer is its own chunk, as the
 		 * panfrost/panvk driver allocates PANVK_VARY_BUF_POSITION
@@ -1465,20 +1544,53 @@ gpudraw(Gpu *g, int mode)
 				return;
 			}
 		}
+		if(g->posbuf == nil){
+			g->posbuf = drvdma(&g->d, 4096, 4096, &g->pospa);
+			if(g->posbuf == nil){
+				print("gpufs: draw: no position buffer\n");
+				return;
+			}
+		}
 		memset(g->varbuf, 0, 4096);
-		if(mapgpu(g, VarVa, g->varpa, 4096) < 0){
-			print("gpufs: draw: cannot map the varying buffer\n");
+		memset(g->posbuf, 0, 4096);
+		if(mapgpu(g, VarVa, g->varpa, 4096) < 0 ||
+		   mapgpu(g, PosVa, g->pospa, 4096) < 0){
+			print("gpufs: draw: cannot map the varying buffers\n");
 			return;
 		}
 		/* Two attributes in one buffer, six vertices of varyings. */
-		memmove(pool + 0x9140, shader_qabuf, sizeof shader_qabuf);
-		memmove(pool + 0x9160, shader_qattr, sizeof shader_qattr);
-		memmove(pool + 0x92a0, shader_qvbuf, sizeof shader_qvbuf);
-		memmove(pool + 0x2080, shader_qvary, sizeof shader_qvary);
-		memmove(pool + 0x9300, shader_qjob_ivj, sizeof shader_qjob_ivj);
-		*(u32 *)(pool + 0x92a0) = (u32)VarVa | 1;	/* descriptor pointer */
-		*(u32 *)(pool + 0x9380 + 0x10) = (u32)VarVa;	/* tiler DCD position */
-		quadverts(pool + 0x8000);
+		if(mode == 10){
+			memmove(pool + 0x9140, shader_texabuf,
+			        sizeof shader_texabuf);
+			memmove(pool + 0x9160, shader_texattr,
+			        sizeof shader_texattr);
+			memmove(pool + 0x92a0, shader_texvbuf,
+			        sizeof shader_texvbuf);
+			memmove(pool + 0x92b0, shader_texpvbuf,
+			        sizeof shader_texpvbuf);
+			memmove(pool + 0x2048, shader_texhole,
+			        sizeof shader_texhole);
+			memmove(pool + 0x2050, shader_texvary,
+			        sizeof shader_texvary);
+			memmove(pool + 0x2080, shader_texvary,
+			        sizeof shader_texvary);
+			memmove(pool + 0x9300, shader_texjob_ivj,
+			        sizeof shader_texjob_ivj);
+		}else{
+			memmove(pool + 0x9140, shader_qabuf, sizeof shader_qabuf);
+			memmove(pool + 0x9160, shader_qattr, sizeof shader_qattr);
+			memmove(pool + 0x92a0, shader_qvbuf, sizeof shader_qvbuf);
+			memmove(pool + 0x92b0, shader_pvbuf, sizeof shader_pvbuf);
+			memmove(pool + 0x2048, shader_qhole, sizeof shader_qhole);
+			memmove(pool + 0x2050, shader_qvary, sizeof shader_qvary);
+			memmove(pool + 0x2080, shader_qvary, sizeof shader_qvary);
+			memmove(pool + 0x9300, shader_qjob_ivj,
+			        sizeof shader_qjob_ivj);
+		}
+		*(u32 *)(pool + 0x92a0) = (u32)VarVa | 1;	/* general buffer */
+		*(u32 *)(pool + 0x92b0) = (u32)PosVa | 1;	/* position buffer */
+		*(u32 *)(pool + 0x9380 + 0x10) = (u32)PosVa;	/* tiler DCD position */
+		quadverts(pool + 0x8000, mode == 10);
 	}
 	print("gpufs: draw mode %d\n", mode);
 
@@ -1529,7 +1641,7 @@ gpudraw(Gpu *g, int mode)
 	 * read the clear colour.  The nested 7/8/9 block below was already
 	 * setting a 1920x1080 bound, on a 64x64 target.
 	 */
-	if(mode == 6 || mode == 7 || mode == 8 || mode == 9){
+	if(mode == 6 || mode == 7 || mode == 8 || mode == 9 || mode == 10){
 		Fbinfo fi;
 		if(fbinfo(&fi) < 0){
 			print("gpufs: draw: no scanout buffer\n");
@@ -1543,22 +1655,92 @@ gpudraw(Gpu *g, int mode)
 		d[0xA0/4] = (u32)FbVa;
 		d[0xA4/4] = 0;
 		d[0xA8/4] = (u32)fi.stride;
-		if(mode == 7 || mode == 8 || mode == 9){
+		if(mode == 7 || mode == 8 || mode == 9 || mode == 10){
 			u32 wh = 1919 | (1079 << 16);
 			d[8] = wh;			/* FBD width/height */
 			d[10] = wh;			/* bound max */
 			d[0x4CC/4] = wh;		/* tiler context fb size */
-			/* Keep the sample pattern, replace the mask. */
-			d[0x4C4/4] = (d[0x4C4/4] & ~0x1fffu) |
+			/*
+			 * Tiler context word 2 (v7.xml:1306-1310:
+			 * Hierarchy Mask start 2:0 + Sample Pattern
+			 * 2:13), not word 1, which is the high half of
+			 * the Polygon List pointer.
+			 */
+			d[0x4C8/4] = (d[0x4C8/4] & ~0x1fffu) |
 			             tilermask(g, 1920, 1080);
 			d[0x5A0/4 + 1] = 119 | (67 << 16);	/* tile max */
 			d[0x13C/4] = wh;		/* viewport scissor max */
-			if(mode == 9){
+			if(mode == 9 || mode == 10){
 				u32 tx = (u32)(quadx >> TileShift);
 
-				print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
-				      FbVa, fi.pa, fi.stride, quadx, quady,
-				      quadw, quadh);
+				if(mode == 10){
+					print("gpufs: draw quad tex target %#llux pa %#llux stride %ud rect %d,%d %udx%ud src %#llux tex %d,%d %udx%ud\n",
+					      FbVa, fi.pa, fi.stride, quadx, quady,
+					      quadw, quadh, SrcVa,
+					      (int)(quadu0*64), (int)(quadv0*64),
+					      (int)(quadu1*64) - (int)(quadu0*64),
+					      (int)(quadv1*64) - (int)(quadv0*64));
+					print("gpufs: draw quad tex blend opaque\n");
+				}else{
+					print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
+					      FbVa, fi.pa, fi.stride, quadx, quady,
+					      quadw, quadh);
+					print("gpufs: draw quad blend %s src %#ux",
+					      quadblend ? "alpha" : "opaque", quadc0);
+					if(quadblend)
+						print(" dst %#ux", quaddst);
+					print("\n");
+				}
+				/*
+				 * The tiler bins a 64x64 quad at the 2048px
+				 * hierarchy level (the 32px level is too
+				 * small), so the fragment job's 16px bound
+				 * has no polygon and only applies the
+				 * render-target clear to its tiles unless
+				 * the varying pass draws it.  The clear is
+				 * the tilebuffer's initial colour: black for
+				 * an opaque quad (the shader writes the
+				 * quad colour), the destination for a
+				 * blended one.
+				 */
+				{
+					u32 clr = quadblend ? quaddst : 0;
+
+					d[0xB0/4 + 0] = clr;
+					d[0xB0/4 + 1] = clr;
+					d[0xB0/4 + 2] = clr;
+					d[0xB0/4 + 3] = clr;
+				}
+				if(quadblend){
+					/*
+					 * src-alpha / one-minus-src-alpha,
+					 * packed from v7.xml:497-534 and
+					 * 574-599: A=Dest, B=Src-Minus-
+					 * Dest, C=Src-Alpha gives
+					 * D + (S - D)*Sa = S*Sa + D*(1-Sa).
+					 * Load destination is what makes the
+					 * tile carry D; the opaque capture's
+					 * words have it clear.  pan_blend.c
+					 * packs the same equation.
+					 */
+					u32 *bl = (u32 *)(pool + 0x9280);
+
+					bl[0] = 0x201;		/* load dest, enable */
+					bl[1] = 0xf0503503;	/* RGB/alpha fn, mask 15 */
+					bl[2] = 0x5a;		/* fixed fn, 4 comps */
+					bl[3] = 0xed000;	/* R8G8B8A8 <- F16 */
+				}
+				/*
+				 * Cull both faces in the tiler's draw (DRAW
+				 * bits 6/7, v7.xml:655-657; panvk sets them
+				 * in panvk_emit_tiler_dcd, panvk_vX_cmd_
+				 * draw.c:1003-1005).  The tiler produced one
+				 * of the two triangles and the fragment
+				 * shader read the position varying (z=0.5,
+				 * w=1 -> 0x80ffff) over that half; with no
+				 * primitive the job only applies the clear,
+				 * so the whole quad is the colour.
+				 */
 				u32 ty = (u32)(quady >> TileShift);
 				u32 mx = (u32)((quadx + quadw - 1) >> TileShift);
 				u32 my = (u32)((quady + quadh - 1) >> TileShift);
@@ -1595,16 +1777,26 @@ gpudraw(Gpu *g, int mode)
 		}
 		print("gpufs: draw target scanout %#llux stride %ud %s\n",
 		      FbVa, fi.stride,
-		      (mode == 7 || mode == 8 || mode == 9) ? "full" : "64x64");
+		      (mode == 7 || mode == 8 || mode == 9 || mode == 10) ? "full" : "64x64");
 	}
-	if(mode == 8){
+	if(mode == 8 || mode == 10){
 		u32 *src;
 		/* Descriptors live in the page that used to hold the test
 		 * render target: surf at 0xa004000, texture at 0xa004100,
-		 * sampler at 0xa004200. */
-		memmove(pool + 0x4000, shader_surf, sizeof shader_surf);
-		memmove(pool + 0x4100, shader_tex, sizeof shader_tex);
-		memmove(pool + 0x4200, shader_samp, sizeof shader_samp);
+		 * sampler at 0xa004200.  The textured quad uses the pack
+		 * gpucc -t generated; the blit uses the capture's. */
+		if(mode == 10){
+			memmove(pool + 0x4000, shader_texsurf,
+			        sizeof shader_texsurf);
+			memmove(pool + 0x4100, shader_texdesc,
+			        sizeof shader_texdesc);
+			memmove(pool + 0x4200, shader_texsamp,
+			        sizeof shader_texsamp);
+		}else{
+			memmove(pool + 0x4000, shader_surf, sizeof shader_surf);
+			memmove(pool + 0x4100, shader_tex, sizeof shader_tex);
+			memmove(pool + 0x4200, shader_samp, sizeof shader_samp);
+		}
 
 		if(g->srcbuf == nil){
 			g->srcbuf = drvdma(&g->d, 0x4000, 4096, &g->srcpa);
@@ -1632,8 +1824,27 @@ gpudraw(Gpu *g, int mode)
 		d[0x380/4 + 9] = 0;
 		d[0x380/4 + 10] = 0xa004200;		/* fragment Samplers */
 		d[0x380/4 + 11] = 0;
-		print("gpufs: draw blit src %#llux tex 0xa004100 samp 0xa004200\n",
-		      SrcVa);
+		if(mode == 10){
+			u32 *t = (u32 *)(pool + 0x4100);
+			u32 *sf = (u32 *)(pool + 0x4000);
+			u32 *sm = (u32 *)(pool + 0x4200);
+			int i;
+
+			print("gpufs: fbd texdesc tex");
+			for(i = 0; i < 8; i++)
+				print(" %#ux", t[i]);
+			print(" surf");
+			for(i = 0; i < 4; i++)
+				print(" %#ux", sf[i]);
+			print(" samp");
+			for(i = 0; i < 8; i++)
+				print(" %#ux", sm[i]);
+			print("\n");
+			print("gpufs: fbd texdraw tex=%#ux samp=%#ux\n",
+			      d[0x380/4 + 8], d[0x380/4 + 10]);
+		}else
+			print("gpufs: draw blit src %#llux tex 0xa004100 samp 0xa004200\n",
+			      SrcVa);
 	}
 	drvdmacache(DrvClean, poolpa, 0x1a000);
 	drvdmacache(DrvClean, g->heappa, Heapsize);
@@ -1643,8 +1854,24 @@ gpudraw(Gpu *g, int mode)
 	      r == 0 ? "PASS" : (r == -1 ? "FAIL" : "TIMEOUT"), raw, stat, jsname(stat),
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
-	if(mode == 9 && r == 0)
+	if((mode == 9 || mode == 10) && r == 0){
+		u32 *pb;
+		int i;
+
+		drvdmacache(DrvInval, g->pospa, 4096);
+		drvdmacache(DrvInval, g->varpa, 4096);
+		pb = g->posbuf;
+		print("gpufs: fbd posttiler pos");
+		for(i = 0; i < 24; i++)
+			print(" %#ux", pb[i]);
+		print("\n");
+		pb = g->varbuf;
+		print("gpufs: fbd posttiler var");
+		for(i = 0; i < 12; i++)
+			print(" %#ux", pb[i]);
+		print("\n");
 		tilerdump(g);
+	}
 
 	r = submitat(g, 0, 0xa009580, 0x87b00, &raw, &stat);
 	print("gpufs: draw frag %s raw %#ux js %#ux(%s) as %#ux addr %#llux\n",
@@ -1652,15 +1879,18 @@ gpudraw(Gpu *g, int mode)
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
 
-	if(mode == 9){
+	if(mode == 9 || mode == 10){
 		/* The IDVS varying pass writes buffer 0 at 0xa019000. */
 		if(r == 0){
 			u32 *vv;
+			int i;
 
 			drvdmacache(DrvInval, g->varpa, 4096);
 			vv = (u32 *)g->varbuf;
-			print("gpufs: fbd vary %#ux %#ux %#ux %#ux %#ux %#ux %#ux %#ux\n",
-			      vv[0], vv[1], vv[2], vv[3], vv[4], vv[5], vv[6], vv[7]);
+			print("gpufs: fbd vary");
+			for(i = 0; i < 12; i++)
+				print(" %#ux", vv[i]);
+			print("\n");
 		}
 		return;		/* the scanout is the target: quadtest reads it */
 	}
@@ -2029,6 +2259,108 @@ fbword(u64 off, u32 *v)
 	return 0;
 }
 
+/*
+ * The blend the fixed-function descriptor describes, in the same integer
+ * arithmetic the 8-bit conversion rounds with: src*Sa + dst*(1-Sa).
+ */
+static u32
+blendover(u32 src, u32 dst)
+{
+	u32 sa, out;
+	int sh;
+
+	sa = (src >> 24) & 0xff;
+	out = 0;
+	for(sh = 16; sh >= 0; sh -= 8){
+		u32 sc, dc;
+
+		sc = (src >> sh) & 0xff;
+		dc = (dst >> sh) & 0xff;
+		out |= ((sc*sa + dc*(255 - sa) + 127)/255) << sh;
+	}
+	return out;
+}
+
+/* The three colour channels within tol of each other; X is not compared. */
+static int
+near(u32 a, u32 b, int tol)
+{
+	int sh, d;
+
+	for(sh = 16; sh >= 0; sh -= 8){
+		d = (int)((a >> sh) & 0xff) - (int)((b >> sh) & 0xff);
+		if(d > tol || d < -tol)
+			return 0;
+	}
+	return 1;
+}
+
+/*
+ * The colour of a texel of the 64x64 four-quadrant source the blit samples:
+ * x < 32 and y < 32 red, y < 32 blue, y >= 32 green, else white.
+ */
+static u32
+texquadcol(int tx, int ty)
+{
+	if(ty < 32)
+		return tx < 32 ? 0x00ff0000 : 0x000000ff;
+	return tx < 32 ? 0x0000ff00 : 0x00ffffff;
+}
+
+/*
+ * Draw the source rectangle (u0,v0)+(uw,vh) texels of the 64x64 texture
+ * into a w x w screen rectangle at x,y, read the four destination quarters
+ * back and compare them with the source texels they sample.  This is the
+ * arbitrary-rect blit: the destination rect comes from the quad geometry,
+ * the source rect from the per-vertex UVs.
+ */
+static void
+textest(Gpu *g, Fbinfo *fi, int x, int y, int w,
+        int u0, int v0, int uw, int vh, int *ok)
+{
+	int qx[4], qy[4], k;
+	u32 got[4], expect[4], v;
+
+	quadx = x;
+	quady = y;
+	quadw = quadh = w;
+	quadu0 = u0 / 64.0;
+	quadv0 = v0 / 64.0;
+	quadu1 = (u0 + uw) / 64.0;
+	quadv1 = (v0 + vh) / 64.0;
+	gpudraw(g, 10);
+	qx[0] = x + w/4;	qy[0] = y + w/4;	/* TL */
+	qx[1] = x + 3*w/4;	qy[1] = y + w/4;	/* TR */
+	qx[2] = x + w/4;	qy[2] = y + 3*w/4;	/* BL */
+	qx[3] = x + 3*w/4;	qy[3] = y + 3*w/4;	/* BR */
+	for(k = 0; k < 4; k++){
+		double fx = (k == 1 || k == 3) ? 0.75 : 0.25;
+		double fy = (k >= 2) ? 0.75 : 0.25;
+
+		expect[k] = texquadcol((int)(u0 + fx*uw),
+		                       (int)(v0 + fy*vh));
+		if(fbword((u64)qy[k]*fi->stride + (u64)qx[k]*4, &v) < 0){
+			print("gpufs: quadtest tex: read %d,%d: %r\n",
+			      qx[k], qy[k]);
+			got[k] = 0;
+			*ok = 0;
+			continue;
+		}
+		got[k] = v;
+	}
+	print("gpufs: quadtest tex %d,%d %udx%ud -> TL %#ux TR %#ux BL %#ux BR %#ux %s\n",
+	      x, y, w, w, got[0], got[1], got[2], got[3],
+	      (got[0] & 0xffffff) == expect[0] &&
+	      (got[1] & 0xffffff) == expect[1] &&
+	      (got[2] & 0xffffff) == expect[2] &&
+	      (got[3] & 0xffffff) == expect[3] ? "ok" : "WRONG");
+	if((got[0] & 0xffffff) != expect[0] ||
+	   (got[1] & 0xffffff) != expect[1] ||
+	   (got[2] & 0xffffff) != expect[2] ||
+	   (got[3] & 0xffffff) != expect[3])
+		*ok = 0;
+}
+
 static void
 quadtest(Gpu *g)
 {
@@ -2049,7 +2381,7 @@ quadtest(Gpu *g)
 	};
 	Fbinfo fi;
 	int i, ok, x, y;
-	u32 v;
+	u32 v, v0, v1, c, want;
 
 	if(fbinfo(&fi) < 0){
 		print("gpufs: quadtest: no scanout buffer\n");
@@ -2061,6 +2393,64 @@ quadtest(Gpu *g)
 	gpuclr(g, 0xff000000, 1920, 1080, 0, 0, 0, 0, 0);
 
 	ok = 1;
+	/*
+	 * A blended quad before the opaque ones, over a blue destination:
+	 * red at half alpha must read back as 0x80007f (within rounding).
+	 * Both the per-draw clear and the scanout under the quad carry the
+	 * destination, so the tile is blue whether the blend starts from the
+	 * clear colour or loads the image (see the BLEND descriptor's Load
+	 * Destination, v7.xml:591).
+	 */
+	x = 1800;
+	y = 200;
+	quadx = x - 32;
+	quady = y - 32;
+	quadw = quadh = 64;
+	quadc0 = quadc1 = 0x80ff0000;	/* red, 50% alpha */
+	quadblend = 1;
+	quaddst = 0xff0000ff;		/* blue */
+	want = blendover(quadc0, quaddst);
+	print("gpufs: quadtest blend background %#ux\n", quaddst);
+	gpuclr(g, quaddst, 1920, 1080, 0, 0, 0, 0, 0);
+	gpudraw(g, 9);
+	quadblend = 0;
+	if(fbword((u64)y*fi.stride + (u64)x*4, &v) < 0 ||
+	   fbword((u64)(y - 16)*fi.stride + (u64)(x - 16)*4, &v0) < 0 ||
+	   fbword((u64)(y + 16)*fi.stride + (u64)(x + 16)*4, &v1) < 0){
+		print("gpufs: quadtest blend: read %d,%d: %r\n", x, y);
+		ok = 0;
+	}else{
+		print("gpufs: quadtest blend %#ux over %#ux at %d,%d -> %#ux %#ux %#ux expect %#ux %s\n",
+		      quadc0, quaddst, x, y, v0, v, v1, want,
+		      near(v0, want, 2) && near(v, want, 2) &&
+		      near(v1, want, 2) ? "ok" : "WRONG");
+		if(!(near(v0, want, 2) && near(v, want, 2) &&
+		     near(v1, want, 2)))
+			ok = 0;
+	}
+	/*
+	 * Milestone B: the textured quad.  The quad geometry from mode 9
+	 * with the blit's 64x64 four-quadrant source mapped across a
+	 * 128x128 rect.  Its four quadrant centres must read what the blit
+	 * has always shown: TL red, TR blue, BL green, BR white.
+	 */
+	textest(g, &fi, 900, 500, 128, 0, 0, 64, 64, &ok);
+	/*
+	 * Milestone C: an arbitrary source rectangle.  A 10x10 patch across
+	 * the red/blue boundary (texels 27,11..37,21) drawn into the same
+	 * size rect: the quarters must be red, blue, red, blue.  Ignoring
+	 * the UVs (full 0..1) would give red, blue, green, white instead,
+	 * and a wrong origin is red everywhere.
+	 */
+	textest(g, &fi, 300, 600, 128, 27, 11, 10, 10, &ok);
+	quadu0 = quadv0 = 0;
+	quadu1 = quadv1 = 1;
+	/*
+	 * The picture at the end is the four opaque quads on black, as the
+	 * PNG check expects, so the blend's background does not survive.
+	 */
+	print("gpufs: quadtest clear black\n");
+	gpuclr(g, 0xff000000, 1920, 1080, 0, 0, 0, 0, 0);
 	for(i = 0; i < (int)nelem(t); i++){
 		x = 200 + i*400;
 		y = 200;
@@ -2069,16 +2459,25 @@ quadtest(Gpu *g)
 		quadw = quadh = 64;
 		quadc0 = quadc1 = t[i].c;
 		gpudraw(g, 9);
-		if(fbword((u64)y*fi.stride + (u64)x*4, &v) < 0){
+		if(fbword((u64)y*fi.stride + (u64)x*4, &v) < 0 ||
+		   fbword((u64)(y - 16)*fi.stride + (u64)(x - 16)*4, &v0) < 0 ||
+		   fbword((u64)(y + 16)*fi.stride + (u64)(x + 16)*4, &v1) < 0){
 			print("gpufs: quadtest %s: read %d,%d: %r\n",
 			      t[i].name, x, y);
 			ok = 0;
 			continue;
 		}
-		print("gpufs: quadtest %s %#ux at %d,%d -> %#ux %s\n",
-		      t[i].name, t[i].c, x, y, v,
-		      v == t[i].c ? "ok" : "WRONG");
-		if(v != t[i].c)
+		/* X/alpha is not part of the colour; the scanout and the
+		 * render target may not agree on it.  Sample both triangle
+		 * halves as well as the centre: a shader covering only
+		 * one of them used to leave the upper-left cyan. */
+		c = t[i].c & 0xffffff;
+		print("gpufs: quadtest %s %#ux at %d,%d -> %#ux %#ux %#ux %s\n",
+		      t[i].name, t[i].c, x, y, v0, v, v1,
+		      (v0 & 0xffffff) == c && (v & 0xffffff) == c &&
+		      (v1 & 0xffffff) == c ? "ok" : "WRONG");
+		if((v0 & 0xffffff) != c || (v & 0xffffff) != c ||
+		   (v1 & 0xffffff) != c)
 			ok = 0;
 	}
 	print("HARVEY-ARM64 GPU QUAD %s\n", ok ? "PASS" : "FAIL");
@@ -2559,7 +2958,8 @@ static void
 fswrite(Req *r, void *aux)
 {
 	Gpu *g;
-	char cmd[32];
+	/* "quad <x> <y> <w> <h> <c> [c] [blend [dst]]" needs more than 32. */
+	char cmd[128];
 	int n;
 
 	g = aux;
@@ -2779,27 +3179,80 @@ fswrite(Req *r, void *aux)
 		qunlock(&g->lk);
 		return;
 	}
-	/* "quad" alone, or "quad <x> <y> <w> <h> <c> [c]": not a prefix, so a
-	 * later command cannot be hidden behind it. */
+	/* "quadtex" alone, or "quadtex <x> <y> <w> <h> [<u0> <v0> <u1> <v1>]":
+	 * the textured quad from mode 10.  The optional four numbers are the
+	 * source rectangle in texels of the 64x64 texture the blit samples;
+	 * without them the whole texture is used. */
+	if(strcmp(cmd, "quadtex") == 0 || strncmp(cmd, "quadtex ", 8) == 0){
+		char *q, *t;
+		u32 u0 = 0, v0 = 0, u1 = 64, v1 = 64;
+
+		quadx = 900;
+		quady = 500;
+		quadw = quadh = 128;
+		if(cmd[7] == ' '){
+			quadx = strtoul(cmd + 8, &q, 0);
+			quady = strtoul(q, &q, 0);
+			quadw = strtoul(q, &q, 0);
+			quadh = strtoul(q, &q, 0);
+			for(t = q; *t == ' '; t++)
+				;
+			if(*t != 0){
+				u0 = strtoul(t, &t, 0);
+				v0 = strtoul(t, &t, 0);
+				u1 = strtoul(t, &t, 0);
+				v1 = strtoul(t, &t, 0);
+			}
+		}
+		quadu0 = u0 / 64.0;
+		quadv0 = v0 / 64.0;
+		quadu1 = u1 / 64.0;
+		quadv1 = v1 / 64.0;
+		print("gpufs: ctl quadtex %d,%d %ud x %ud src %ud,%ud %udx%ud\n",
+		      quadx, quady, quadw, quadh, u0, v0, u1 - u0, v1 - v0);
+		if(g->powered || pmuon(g) == 0){
+			gpudraw(g, 10);
+			r->ofcall.count = r->ifcall.count;
+			respond(r, nil);
+		}else
+			respond(r, g->why);
+		qunlock(&g->lk);
+		return;
+	}
+	/* "quad" alone, or "quad <x> <y> <w> <h> <c> [c] [blend [dst]]": not a
+	 * prefix, so a later command cannot be hidden behind it. */
 	if(strcmp(cmd, "quad") == 0 || strncmp(cmd, "quad ", 5) == 0){
-		char *q;
+		char *q, *t;
 
 		quadx = quady = 0;
 		quadw = quadh = 64;
 		quadc0 = quadc1 = 0xff0000ff;
+		quadblend = 0;
+		quaddst = 0;
 		if(cmd[4] == ' '){
 			quadx = strtoul(cmd + 5, &q, 0);
 			quady = strtoul(q, &q, 0);
 			quadw = strtoul(q, &q, 0);
 			quadh = strtoul(q, &q, 0);
 			quadc0 = strtoul(q, &q, 0);
-			if(*q != 0)
+			quadc1 = quadc0;
+			for(t = q; *t == ' '; t++)
+				;
+			if(strncmp(t, "blend", 5) == 0 &&
+			   (t[5] == 0 || t[5] == ' ')){
+				quadblend = 1;
+				for(t += 5; *t == ' '; t++)
+					;
+				if(*t != 0)
+					quaddst = strtoul(t, &q, 0);
+			}else if(*q != 0)
 				quadc1 = strtoul(q, &q, 0);
-			else
-				quadc1 = quadc0;
 		}
-		print("gpufs: ctl quad %d,%d %ud x %ud %#ux -> %#ux\n",
+		print("gpufs: ctl quad %d,%d %ud x %ud %#ux -> %#ux",
 		      quadx, quady, quadw, quadh, quadc0, quadc1);
+		if(quadblend)
+			print(" blend over %#ux", quaddst);
+		print("\n");
 		if(g->powered || pmuon(g) == 0){
 			gpudraw(g, 9);
 			r->ofcall.count = r->ifcall.count;

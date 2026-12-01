@@ -314,6 +314,13 @@ initprocess(void *arg)
 	     useruartbase == 0xfe660000ULL)))
 		rk356xlateinit(bootinfo);
 	kproc("alarm", alarmkproc, nil);
+#ifdef ARM64_TEST_USERENTRY_WINDOW
+	{
+		extern u64 arm64userentrywindow;
+
+		arm64userentrywindow = 1;
+	}
+#endif
 	arm64uartputs("HARVEY-ARM64 FILE-EXEC START\n");
 	arm64runprocessargs(ARM64EXECSTUBENTRY, USTKTOP-512,
 		1, USTKTOP-BIGPGSZ+288, USTKTOP-sizeof(Tos));

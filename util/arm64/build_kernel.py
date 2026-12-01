@@ -172,6 +172,8 @@ def main() -> None:
         flags.append("-DARM64_TEST_MULTIBANK")
     if os.environ.get("ARM64_TEST_DOMRACE") == "1":
         flags.append("-DARM64_TEST_DOMRACE")
+    if os.environ.get("ARM64_TEST_USERENTRY_WINDOW") == "1":
+        flags.append("-DARM64_TEST_USERENTRY_WINDOW")
     for path in (OUT, ARCH, ROOT / "sys/src/9/port", ROOT / "sys/src/9/ip",
                  ROOT / "aarch64/include", ROOT / "sys/include",
                  ROOT / "sys/src/libc/9syscall"):

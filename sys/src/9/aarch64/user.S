@@ -3,6 +3,14 @@
 	.balign 4
 	.globl arm64enteruser
 arm64enteruser:
+	/*
+	 * The ELR_EL1/SPSR_EL1 pair below only survives to the eret if no
+	 * interrupt is taken at EL1 in between: the IRQ vector restores
+	 * ELR_EL1 to the interrupted kernel pc, so the eret would enter EL0
+	 * there.  initprocess calls this with interrupts enabled, so mask
+	 * them here.  SPSR_EL1 (0x340) enables them again at EL0.
+	 */
+	msr	daifset, #2
 	sub	sp, sp, #112
 	str	x18, [sp, #0]
 	stp	x19, x20, [sp, #16]
@@ -13,6 +21,25 @@ arm64enteruser:
 	stp	x29, x30, [sp, #96]
 	msr	sp_el0, x1
 	msr	elr_el1, x0
+#ifdef ARM64_TEST_USERENTRY_WINDOW
+	/*
+	 * Widen the ELR_EL1-to-SPSR_EL1 window so a timer interrupt lands
+	 * between them.  The early EL0 probes run with interrupts masked and
+	 * must not wait, so only initprocess arms this.  With the mask below
+	 * the interrupt is not taken at EL1 and the entry is unchanged;
+	 * without it the handler restores ELR_EL1 to the interrupted loop
+	 * instruction, and the eret that follows the SPSR_EL1 write enters
+	 * EL0 at that kernel address.
+	 */
+	ldr	x9, =arm64userentrywindow
+	ldr	x9, [x9]
+	cbz	x9, 1f
+	mov	x10, #0x2000000
+2:
+	subs	x10, x10, #1
+	b.ne	2b
+1:
+#endif
 	mov	x0, x2
 	mov	x1, x3
 	mov	x2, x4
@@ -114,3 +141,15 @@ arm64userexecstackend:
 
 	/* Minimal payload used to prove that a scheduled Harvey Proc owns an
 	 * address space and can cross the EL1/EL0 boundary. */
+
+#ifdef ARM64_TEST_USERENTRY_WINDOW
+	/*
+	 * The interrupt-window test arms this just before the FILE-EXEC
+	 * entry; arm64enteruser waits for one timer interrupt when set.
+	 */
+	.data
+	.balign 8
+	.globl arm64userentrywindow
+arm64userentrywindow:
+	.quad 0
+#endif

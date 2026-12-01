@@ -542,6 +542,130 @@ draw 7  ->  0xffbf8040 at the sampled pixel
 draw 8  ->  TL 0xffff0000  TR 0xff0000ff  BL 0xff00ff00  BR 0xffffffff
 ```
 
+## Blending: a quad over a destination
+
+The same descriptor, with `internal.mode = FIXED_FUNCTION` and the equation
+`A + B*C`, expresses source-over.  Mesa's packer
+(`pan_blend_to_fixed_function_equation` in `pan_blend.c`) chooses `A = Dest`,
+`B = Src - Dest`, `C = Src Alpha`, which is `D + (S - D)*Sa = S*Sa +
+D*(1 - Sa)`; `Load Destination` (bit 0) must be set so the tile carries `D`.
+Packed with `pan_pack` from `v7.xml`, the 16-byte descriptor is:
+
+```text
+blend 00000201 f0503503 0000005a 000ed000
+```
+
+Word 0 is load-destination plus enable, word 1 is the RGB and alpha
+functions (0x503 each) and colour mask 0xf, word 2 is fixed-function mode,
+four components and alpha-one-store, and word 3 keeps the RGBA8/F16
+conversion.  `quadtest` draws red at alpha 0x80 over blue and requires the
+scanout to read `0x80007f` (two counts of rounding are allowed; the varying
+carries alpha as fp16).  `gpufs` writes the destination into the per-draw
+render-target clear and into the scanout under the quad, so the tile is the
+destination whether the hardware starts from the clear or loads the image,
+and the ctl form is
+
+```text
+echo quad <x> <y> <w> <h> <colour> [<colour>] blend [<dst>] > /srv/gpu/ctl
+```
+
+Verified on the board (run 20, image `c5648d8d`): `quadtest blend
+0x80ff0000 over 0xff0000ff at 1800,200 -> 0xbf80007f ... expect 0x80007f
+ok` and `HARVEY-ARM64 GPU QUAD PASS`, 0/4096 wrong per quad.  The X byte is
+`0xbf`, the blended alpha (destination alpha 0xff, source 0x80), so the
+alpha equation is right as well as RGB.  The log is
+`util/arm64/testdata/quad-fbd-hw20.log`.
+
+## A textured quad: the fill geometry and the blit sampler
+
+`quadtex` (mode 10) keeps everything the quad already proved -- the two
+triangles, the six indexed vertices, the IDVS fp16 varying, the tiler and
+fragment jobs -- and replaces the per-vertex colour with a texture
+coordinate.  Attribute 1 holds `(u, v, 0, 1)`; the vertex shader passes it
+as the same RGBA16F varying the fill used, so the varying table, buffer
+stride and descriptors do not change.  The fragment shader samples the
+64x64 RGBA8 linear texture the blit already uses, with the same surface,
+texture and sampler descriptors (the draw's Textures/Samplers fields at
+word 8/10 point at `0xa004100`/`0xa004200`).
+
+The interesting part is that the fragment binary contains **no `TEX`
+instruction**.  When the coordinate is a varying, Bifrost folds the fetch
+into a message preload: the renderer state's message preload 1 is VAR_TEX
+for varying 0 / texture 0 with zero LOD (word 15 `0x8002`), the sampler and
+texture counts in word 2 become `0x00010001`, and the shader starts by
+collecting the preloaded registers.  The draw's texture and sampler
+pointers therefore have to be set even though the shader text does not
+mention them.
+
+`quadtest` draws a 128x128 textured quad and samples the four quadrant
+centres; the texture is mapped 0..1 across the rect, so it must read back
+the blit's TL red, TR blue, BL green and BR white.  A flipped v or a
+sampler index off by one swaps them, which is what the check names.
+
+The source rectangle is part of the draw, not the shader: `gpufs` keeps
+`quadu0,v0,u1,v1` and maps them across the quad's corners, and the ctl form
+
+```text
+echo quadtex <x> <y> <w> <h> [<u0> <v0> <u1> <v1>] > /srv/gpu/ctl
+```
+
+takes the source in texels of the 64x64 texture (default `0 0 64 64`).
+`quadtest` adds a 10x10 source patch across the red/blue boundary
+(texels 27,11..37,21) drawn into the same 128x128 rect: its quarters must be
+red, blue, red, blue.  Ignoring the UVs would give red, blue, green, white;
+a wrong origin would give red everywhere, so the sample checks the origin
+and the scale as well as the sampler.
+
+### Board run: the textured quad
+
+Two images carry this: `225c9c99…` (the confirmed textured-quad image) and
+`aa4579aa…` (adds the source-rectangle draw).  Either can be staged; the
+logs differ only in the number of textured draws and the `tex` suffix on
+the target line, and `test_gpufs_fbd.py` accepts both.
+
+At the shell:
+
+```text
+mkdir /mnt/fb
+mount /srv/gpu /mnt/fb
+echo quadtest > /mnt/fb/ctl
+```
+
+Expected, in order (image `225c9c99…`):
+
+```text
+gpufs: draw quad tex target 0x20000000 pa 0x49400000 stride 7680 rect 900,500 128x128 src 0xb000000
+gpufs: draw quad tex blend opaque
+gpufs: fbd texdesc tex 0x2ec00022 0x3f003f 0x2688 0x0 0xa004000 0x0 0x0 0x0 surf 0xb000000 0x0 0x100 0x4000 samp 0x5ea99901 0x1fff0000 ...
+gpufs: fbd texdraw tex=0xa004100 samp=0xa004200
+gpufs: fbd fragrsd 0=0xa003200 2=0x10001 3=0x10000 4=0x40102200 blend 0x200 0xf0122122 0x19 0xed000 15=0x8002
+gpufs: quadtest tex 900,500 128x128 -> TL 0xff0000 TR 0xff BL 0xff00 BR 0xffffff ok
+HARVEY-ARM64 GPU QUAD PASS
+```
+
+Image `aa4579aa…` adds ` tex 0,0 64x64` to the target line and then a
+second draw:
+
+```text
+gpufs: draw quad tex target ... rect 300,600 128x128 src 0xb000000 tex 27,11 10x10
+gpufs: quadtest tex 300,600 128x128 -> TL 0xff0000 TR 0xff BL 0xff0000 BR 0xff ok
+```
+
+The PNG stays the four opaque quads (the texture and blend draws run
+before the final black clear), so `fbdump2png.py` still reports 0/4096
+wrong.  Decode the serial log with
+
+```text
+python3 util/arm64/test_gpufs_fbd.py <log>
+```
+
+which must print `PASS` with 5 quads (`225c9c99…`) or 7 (`aa4579aa…`).
+Failure shapes: black or clear-coloured samples mean the VAR_TEX preload
+did not fetch (check `fbd texdraw` and the texture words); swapped
+quadrants mean a v flip or a sampler index off by one (the checker names
+the quadrant); a `draw frag TIMEOUT` means the fragment job never
+completed, and the same log's tiler/frag lines say which job.
+
 ## What is next
 
 1. **A real submit interface.**  `clear` is a debug verb.  The display
@@ -552,11 +676,13 @@ draw 8  ->  TL 0xffff0000  TR 0xff0000ff  BL 0xff00ff00  BR 0xffffffff
 2. **GPU-backed display surfaces.**  Have `o9display` allocate its
    composited surface from the same DMA pool the GPU can map, blit with the
    GPU, and keep the CPU memdraw path as the fallback when submission fails.
-3. **An arbitrary-rect blit.**  The blit maps the whole screen onto the
-   source surface, which is what a full-frame present needs.  Drawing a
-   surface into a sub-rectangle needs either a uniform buffer (rect origin
-   and size) or a second attribute carrying uv, so one shader can target
-   any rectangle instead of recompiling per size.
+3. ~~**An arbitrary-rect blit.**~~  Done by the textured quad: the quad's
+   geometry is the destination rectangle and the per-vertex UVs are the
+   source rectangle (`quadtex x y w h [u0 v0 u1 v1]`), so one shader blits
+   any source rectangle into any screen rectangle without recompiling.
+   What is still missing for the display service is only a call-site
+   convenience: passing the rects through a uniform buffer instead of
+   writing the attribute buffer.
 4. **DVFS and thermal.**  GPU OPPs are in the DTS and the RK809 can set
    `vdd_gpu`; neither is wired to a devfreq/thermal policy.
 

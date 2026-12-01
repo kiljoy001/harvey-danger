@@ -11,7 +11,6 @@ and must show fbdump's line.
 Supply the kernel image with --kernel.
 """
 import argparse
-import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -38,6 +37,10 @@ def main() -> None:
              "/boot/gpufs -f & sleep 2; mkdir /mnt/fb; "
              "mount /srv/gpu /mnt/fb; "
              "echo quadtest > /mnt/fb/ctl; "
+             # The blended quad's ctl syntax parses without a GPU: the
+             # handler prints the request before it fails to power on.
+             "echo quad 10 10 64 64 0x80ff0000 blend 0xff0000ff > /mnt/fb/ctl; "
+             "echo quadtex 20 30 128 128 27 11 37 21 > /mnt/fb/ctl; "
              "echo fbdump > /mnt/fb/ctl; "
              # the marker must not appear in the line rc echoes back, or the
              # transcript is complete before the command has run
@@ -50,10 +53,17 @@ def main() -> None:
     fails = []
     if "gpufs: quadtest" not in transcript:
         fails.append("quadtest did not run (no 'gpufs: quadtest' line)")
-    # "gpufs: ctl quad" is a prefix of "gpufs: ctl quadtest": the swallowed
-    # case prints the handler's coordinates after it.
-    if re.search(r"gpufs: ctl quad \d", transcript):
-        fails.append("the quad handler swallowed quadtest ('ctl quad <x>')")
+    # A swallowed quadtest runs the quad handler with strtoul("test") = 0 and
+    # prints the default coordinates; a real quad command must not look like
+    # that.
+    if "gpufs: ctl quad 0,0 64 x 64 0xff0000ff" in transcript:
+        fails.append("the quad handler swallowed quadtest ('ctl quad 0,0')")
+    if ("gpufs: ctl quad 10,10 64 x 64 0x80ff0000 -> 0x80ff0000 "
+            "blend over 0xff0000ff") not in transcript:
+        fails.append("the blended quad's ctl syntax did not parse")
+    if ("gpufs: ctl quadtex 20,30 128 x 128 src 27,11 10x10"
+            not in transcript):
+        fails.append("the textured quad's ctl syntax did not parse")
     if "gpufs: fbdump" not in transcript:
         fails.append("fbdump did not run")
     if fails:
