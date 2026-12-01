@@ -771,9 +771,9 @@ def main() -> int:
     if len(sys.argv) == 1:
         base = Path(__file__).with_name("testdata")
         ok = run((base / "quad-fbd.log").read_text(errors="replace"))
-        # The real board log from run 19 (the first all-six-vertex pass).
-        hw = base / "quad-fbd-hw19.log"
-        if hw.exists():
+        # The real board logs: run 19 (the first all-six-vertex pass) and run
+        # 20 (the blended quad over blue).
+        for hw in sorted(base.glob("quad-fbd-hw*.log")):
             ok = run(hw.read_text(errors="replace")) and ok
         return 0 if ok else 1
 

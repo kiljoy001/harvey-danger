@@ -569,6 +569,13 @@ and the ctl form is
 echo quad <x> <y> <w> <h> <colour> [<colour>] blend [<dst>] > /srv/gpu/ctl
 ```
 
+Verified on the board (run 20, image `c5648d8d`): `quadtest blend
+0x80ff0000 over 0xff0000ff at 1800,200 -> 0xbf80007f ... expect 0x80007f
+ok` and `HARVEY-ARM64 GPU QUAD PASS`, 0/4096 wrong per quad.  The X byte is
+`0xbf`, the blended alpha (destination alpha 0xff, source 0x80), so the
+alpha equation is right as well as RGB.  The log is
+`util/arm64/testdata/quad-fbd-hw20.log`.
+
 ## What is next
 
 1. **A real submit interface.**  `clear` is a debug verb.  The display

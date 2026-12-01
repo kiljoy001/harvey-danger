@@ -350,9 +350,13 @@ true when written: check the code and `git log` before relying on them.
   (`0x201 0xf0503503 0x5a 0xed000`, the same words `pan_pack` produces)
   and the per-draw clear to the destination.  `quadtest` draws red at alpha
   0x80 over blue and requires `0x80007f`; the check is in
-  `test_gpufs_fbd.py` (descriptor plus the sampled arithmetic).  Host-side
-  only so far: the ctl syntax is exercised in QEMU
-  (`test_gpufs_ctl.py`), the blend itself has not run on the board.
+  `test_gpufs_fbd.py` (descriptor plus the sampled arithmetic).  Board run
+  20 (image `c5648d8d`) passed: `quadtest blend 0x80ff0000 over
+  0xff0000ff -> 0xbf80007f ... expect 0x80007f ok`, `HARVEY-ARM64 GPU
+  QUAD PASS`, `fbdump2png` 0/4096.  The X byte 0xbf is the blended alpha
+  (destination 0xff, source 0x80), so the alpha function is right too.
+  `util/arm64/testdata/quad-fbd-hw20.log`; the ctl syntax is also exercised
+  in QEMU (`test_gpufs_ctl.py`).
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The
