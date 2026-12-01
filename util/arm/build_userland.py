@@ -38,6 +38,12 @@ SIMPLE_CMDS = [
     "sleep", "date", "wc", "xd",
 ]
 
+COMMON_FLAGS_EXTRA = []
+if os.environ.get("ARM32TESTFORKSTRESS") == "1":
+    COMMON_FLAGS_EXTRA.append("-DARM32TESTFORKSTRESS=1")
+if os.environ.get("ARM32TESTTEXT") == "1":
+    COMMON_FLAGS_EXTRA.append("-DARM32TESTTEXT=1")
+
 COMMON_FLAGS = [
     "--target=armv7a-none-eabi",
     "-march=armv7-a",
@@ -60,6 +66,7 @@ COMMON_FLAGS = [
     "-Wno-unknown-pragmas",
     "-Wno-unused-function",
     "-Wno-unused-variable",
+    *COMMON_FLAGS_EXTRA,
     "-I", str(ROOT / "arm/include"),
     "-I", str(ROOT / "sys/include"),
 ]
@@ -90,11 +97,27 @@ say(char *s)
 	write(1, s, strlen(s));
 }
 
+#ifdef ARM32TESTTEXT
+/* A changing checksum over the init text proves the user text page is
+ * stale/corrupted (the parent pc 0x20358 cannot be a mov that reads addr 2). */
+static u32
+textsum(void)
+{
+	u8 *p = (u8*)0x20000;
+	u32 s = 0;
+	int i;
+
+	for(i = 0; i < 0x700; i++)
+		s = s * 31 + p[i];
+	return s;
+}
+#endif
+
 static void
 selftest(void)
 {
 	i64 t0, t1, off;
-	int fd, pfd[2], pid;
+	int fd, n, pfd[2], pid;
 	char buf[64];
 	volatile double two = 2.0;
 	double r;
@@ -121,6 +144,36 @@ selftest(void)
 	close(fd);
 	remove("/root/probe");
 
+	/*
+	 * Literal/pipe split for the goyave console report: a raw write, a
+	 * formatter print, and a raw pipe write.  If the raw lines are full
+	 * and the formatter line is not, the formatter is losing literals; if
+	 * the raw pipe loses its prefix too, the kernel read/write copy is.
+	 */
+	say("SELFTEST-W write-literal\n");
+	print("SELFTEST-P print-literal\n");
+	if(pipe(pfd) < 0)
+		say("SELFTEST-rawpipe pipe FAIL\n");
+	else{
+		pid = rfork(RFPROC | RFFDG);
+		if(pid == 0){
+			close(pfd[0]);
+			write(pfd[1], "ABCDEFGH", 8);
+			close(pfd[1]);
+			exits(nil);
+		}
+		close(pfd[1]);
+		memset(buf, 0, sizeof buf);
+		n = read(pfd[0], buf, sizeof(buf) - 1);
+		close(pfd[0]);
+		waitpid();
+		say("SELFTEST-R rawpipe: ");
+		write(1, buf, n);
+		say("\n");
+		say(n == 8 && memcmp(buf, "ABCDEFGH", 8) == 0 ?
+			"SELFTEST-R ok\n" : "SELFTEST-R FAIL\n");
+	}
+
 	r = sqrt(two);
 	if(pipe(pfd) < 0){
 		print("init: pipe FAIL (%r)\n");
@@ -142,6 +195,34 @@ selftest(void)
 	print("init: rfork+pipe+vfp %s (%s, parent=%d)\n",
 		strcmp(buf, "fork-vfp=1414") == 0 ? "ok" : "FAIL",
 		buf, (int)(r * 1000.0 + 0.5));
+
+#ifdef ARM32TESTFORKSTRESS
+	{
+		int i;
+
+		for(i = 0; i < 200; i++){
+			if(pipe(pfd) < 0)
+				break;
+			pid = rfork(RFPROC | RFFDG);
+			if(pid == 0){
+				close(pfd[0]);
+				fprint(pfd[1], "fork-vfp=%d", 1414);
+				close(pfd[1]);
+				exits(nil);
+			}
+			close(pfd[1]);
+			memset(buf, 0, sizeof buf);
+			n = read(pfd[0], buf, sizeof(buf) - 1);
+			close(pfd[0]);
+			waitpid();
+			if(n != 13 || strcmp(buf, "fork-vfp=1414") != 0){
+				print("stress FAIL %d n %d buf '%s'\n", i, n, buf);
+				break;
+			}
+		}
+		print("stress done %d\n", i);
+	}
+#endif
 
 	pid = rfork(RFPROC | RFFDG);
 	if(pid == 0){
@@ -194,7 +275,18 @@ main(int argc, char **argv)
 	}
 
 	say("HARVEY-ARM32 INIT UP\n");
+#ifdef ARM32TESTTEXT
+	{
+		u32 s0 = textsum();
+
+		print("init: TEXT sig %#x\n", s0);
+		selftest();
+		print("init: TEXT sig2 %#x %s\n", textsum(),
+			textsum() == s0 ? "same" : "CHANGED");
+	}
+#else
 	selftest();
+#endif
 	say("HARVEY-ARM32 USERLAND PASS\n");
 	say("HARVEY-ARM32 RC START\n");
 

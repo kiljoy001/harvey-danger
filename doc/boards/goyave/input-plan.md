@@ -253,6 +253,202 @@ start `MBN\x01M1HS`.
   it to 0x05.  0xA0 is written by the test/image data sender, not by
   normal touch events.
 
+### Which firmware the chip runs (2026-11-30)
+
+The real stock kernel (`Image`, Linux 3.10.17 GOYAVEWIFI_EUR_OPEN) embeds
+three builtin firmware images.  Their `struct builtin_fw {name, data,
+size}` table is at Image file `0x976b88` (vaddr `0xc097eb88`); names at
+`0xc095a658` (KANAS), `0xc095a678` (`melfas_mms400.fw`), `0xc095a690`
+(`melfas_mms400_G1F.fw`):
+
+| image | Image file | size | sha256 | MIP sections (boot/core/custom/param) |
+|---|---|---|---|---|
+| `KANAS_NEW_TSP_FW.mfsb` | `0x75aee8` | `0x5040` | `93db4741…f23ca3c` | M1HS, not MMS449 |
+| `melfas_mms400.fw` | `0x75ff28` | `0xc060` | `514506c8…e280058` | `0x122 / 0x122 / 0x117 / 0x117` |
+| `melfas_mms400_G1F.fw` | `0x76bf88` | `0xc060` | `e4f558d3…f013cac44` | `0x122 / 0x126 / 0x146 / 0x146` |
+
+The header is `struct mms_bin_hdr` (`melfas_mms400.h:224-240`: `tag[8]`,
+`core_version`, `section_num`, `contains_full_binary`, reserved,
+`binary_offset`, `binary_length`, ...), then one `struct mms_fw_img`
+(`:245-253`: `type`, `version`, `start_page`, `end_page`, `offset`,
+`length`) per section, 4 here, 0x20 + 4*0x10 = 0x60 bytes before the
+0xc000-byte binary.
+
+touchdiag5 read **0122 0122 0117 0117**, which is exactly
+`melfas_mms400.fw`, not G1F.  The chip therefore runs the plain image; our
+earlier M4HP RE (core 0x118) is two builds behind it but the same code
+shape (stock core 0x122 is the 0x118 image with functions shifted by
++0xe8; G1F core 0x126 is the same map again).  Full findings and offsets:
+`touch-firmware-findings.txt` in this directory.
+
+The stock driver selects the image by two board pins (`tsp_vendor_1` /
+`tsp_vendor_2`): rule `g81 != 0 -> 3`, else `g83 == 0 -> 0` else `3`, then
+`g81 == 1 && g83 == 1 -> 0x11`; type 3 loads the G1F image, every other
+type the plain one.  The stock DT node `mms_ts@48` names `d_gpio 81` and
+`d_gpio 83` for those pins, `d_gpio 82` for INT, and `max_x 0x400`,
+`max_y 0x258`.  The diagnostic now prints both pin levels and the
+resulting type, read-only.
+
+### The vendor bring-up, power-on to first event (2026-11-30)
+
+This is the sequence the stock driver actually runs, in order, with the
+vendor file:line and the firmware RE.  It is the sequence `touchhw.c` must
+copy.  Paths below are relative to
+`ports/goyave/upstream/vendor-touch/drivers/input/touchscreen/melfas_mms400/`
+unless they name the stock kernel image or the DTB.
+
+| # | Vendor step | Source | Value / timing | RE |
+|---|---|---|---|---|
+| 0 | Board/DT binds i2c1 `mms_ts@48`; INT on `d_gpio 82`, `tsp_vendor_1/2` on 81/83, `max_x 0x400`, `max_y 0x258` | `stockk/dt/stock.dts:1894-1902`; DT node has no `interrupts`/`interrupt-parent`, only `gpios = <&d_gpio_gpio 82 0>` | 0x48; low-level INT | G1F findings 3 |
+| 1 | **INT GPIO as input**: `gpio_request(82,"irq-gpio")`, `gpio_direction_input(82)`; then `gpio_to_irq` | `melfas_mms400_mod.c:394-399,417` | DIR=0, INEN=1; before the rail | M4HP: INT assert/deassert `0x372c/0x375c` |
+| 2 | **Rail on**: `regulator_get("vddsim2")`, `set_voltage(3300000)`, `regulator_enable()`; `msleep(50)` | `melfas_mms400_mod.c:26,33,41` and `mms_power_on()` `:107-129` (delay `:128`) | vddsim2 PD `0x40038814` bit 3, V `0x4003882c` bits 15:8; 50 ms | DTS `sc2723-regulators.dtsi:251-260` (DTS default 1.8 V) |
+| 3 | **Chip power cycle**: `mms_reboot()` = `mms_power_off()` (disable, `msleep(10)`), `mms_power_on()` (enable, 50 ms), `msleep(10)` | `melfas_mms400.c:38-54`; off `_mod.c:73-105` (disable `:49`, delay `:94`) | off 10 ms -> on 50 ms -> 10 ms | — |
+| 4 | `mms_flash_fw()` calls **step 3 first**, then reads INFO 0x20 versions and compares; equal versions -> skip the write | `melfas_mms438_fw_update.c:308-317` (reboot, version read), `:337-347` (compare), `:360-364` (up-to-date EXIT) | force=false (`melfas_mms400.c:586`): no write on equal versions; our unit reads `0122/0122/0117/0117`, the file is the same, so **no firmware is written** | touch-firmware-findings.txt 1-2 |
+| 5 | `mms_init_config`: product 16 B, versions 8 B, resolution/nodes/keys 7 B; `event_size = 6` | `melfas_mms400.c:761-810` (reads `:768-800`, size `:804-810`) | INFO 0x00/0x20/0x10; child `rbuf[4..6]` = nodes x/y/keys | M4HP register map |
+| 6 | `request_threaded_irq(..., IRQF_TRIGGER_LOW \| IRQF_ONESHOT)`, `disable_irq()`, set I2C1 400 kHz | `melfas_mms400.c:940,947,949` | 400 kHz; level-low | — |
+| 7 | `mms_enable()`: `mms_power_on()` again (rail already on: no reset), `enable_irq()`; optional ESD disable | `melfas_mms400.c:184-213` (`:195,197,204-206`) | ESD write CTRL 0x18 = 1 only if `disable_esd` (`:388-401`) | CTRL 0x18 in the map |
+| 8 | **First event**: INT low -> ISR reads `1 + event_size` bytes at `R0=2,R1=0x10`; `size = info & 0x7f`, `category = info >> 7`; if `size > event_size`, a **continuation read** (plain read, no register write) of the rest; parse each 6-byte event | `melfas_mms400.c:493-524` (`:499` first read, `:507` size, `:511` category, `:514-516` continuation, `:524` handler) | 6 bytes/event, format 0; reading to the end deasserts INT | M4HP: event builder `0x738c`, info byte `0x5bb4`, deassert `0x5bf0`, INT `0x372c/0x375c` |
+| 9 | On any I2C error: `mms_disable()` + `mms_clear_input()` + `mms_enable()` (another rail cycle) | `melfas_mms400.c:549-560`; `_mod.c` `:218-241` | — | — |
+| 10 | Mode is the firmware default, never written: CTRL 0x10 = 0 (normal), CTRL 0x11 = 1 (INTR), CTRL 0x00 = 0x05 (none) | `melfas_mms400_reg.h:49-52,107-113`; no write path in the driver | trigger type 1: INT pin; 2 would need the event-ready byte | M4HP: CTRL 0x10/0x11/0x00 init 0/1/5 |
+
+Correction to the earlier note in this file: the probe calls
+`mms_flash_fw(..., force=false)` (`melfas_mms400.c:586`), so an up-to-date
+chip is **not** reflashed.  What the driver always does at probe is the
+power cycle in step 3, before it reads the versions.
+
+#### Diff: touchhw.c against the vendor sequence
+
+Line numbers are `sys/src/9/arm/touchhw.c` at commit `64397dd4a`.
+
+| # | Difference | touchhw.c now | Vendor |
+|---|---|---|---|
+| D1 | **Probe before power** | probes 0x48 then 0x20 first (`:389-405`); calls `touchpower()` only when both fail | powers the rail (step 2) and power-cycles the chip (step 3) before any init read |
+| D2 | **No power cycle** | `touchpower()` (`:233-255`) reads PD/V, clears PD bit 3, sets trim, `microdelay(50000)`; never sets PD=1, never waits the off 10 ms, never waits the post-on 10 ms | off 10 ms -> on 50 ms -> 10 ms (`melfas_mms400.c:38-54`) |
+| D3 | **No INT GPIO input setup** | GPIO block clock on and GPIO81/83 read (`:267-283`); GPIO82 DIR/INEN never written | `gpio_direction_input(82)` before power (`_mod.c:399`) |
+| D4 | **No firmware-version compare** | reads the four versions (`:419-421`) and prints them | compares chip vs file versions and decides flash/no-flash (`mms438_fw_update.c:337-364`) |
+| D5 | **No CTRL mode read** | reads status 0x00 (`:425`) and trigger 0x11 (`:446`) | mode 0x10 stays the firmware default 0; the vendor does not read it, but a bring-up table should record it |
+| D6 | **Packet read split** | one register read of 1 byte at 0x10 (`:362`), then a **new** register read of `size` bytes at 0x11 (`:365`) | one transfer of `1 + event_size` at 0x10, then a **continuation** read (no register write) for the rest (`:499,514-516`) |
+| D7 | **No INT level read** | nothing samples GPIO82 in the watch | the driver uses GPIO82 as a level-low IRQ; polling should at least read the input level |
+| D8 | I2C 400 kHz set at init | `i2cinit()` `:202-203` | set after `disable_irq` (`melfas_mms400.c:949`); same value, later |
+| D9 | Probe 0x20 fallback | `:395` (BT532 alternate) | not in the mms400 driver; keep only as a fallback |
+| D10 | PD read failure writes 0 | `:248` writes 0 if `adi_read` failed | `regulator_enable()` does not clear unrelated PD bits; a failed read must not write |
+
+D1-D3, D6 and D7 are the ones that can stop events: the chip is never
+power-cycled, its INT pin is not put in input mode, and the packet is not
+read the way the INT-deassert logic expects.  D4/D5/D8-D10 are sequence
+fidelity, not event blockers.
+
+### The touchdiag6 freeze: console lock, not the touch code (2026-11-30)
+
+touchdiag6 froze at an empty `touch:` line during its 1 Hz GPIO watch.  The
+cause is the console print path, not the touch code: `print()` takes the
+console locks and `ilock()` on the ARM32 port did **not** mask interrupts
+(`sys/src/9/arm/platform.c`), although every console caller assumes it
+does.  The timer interrupt reaches `putstrn` through the input echo
+(`kbdputcclock -> consuartpoll -> consinput -> echo -> putstrn`,
+`sys/src/9/port/devcons.c`), so a tick that lands inside a print spins on
+the console lock the interrupted print holds: a single-CPU deadlock, seen
+as a line that stops mid-character.
+
+Reproduced in QEMU virt with the build-only `ARM32TESTCONS` hook (a clock
+callback prints every 5 ms while the boot process prints): before the fix
+the output stops mid-line and never reaches `cons: survived`; after the fix
+it prints `cons: survived`, the callback runs thousands of times, and the
+guest reaches the rc prompt.
+
+Fix: `ilock`/`iunlock` now save the CPSR and mask interrupts around the
+lock (the Lock's `pl` field carries the saved value); `_tas` is declared in
+`sys/src/9/arm/fns.h`.  Same commit: `__aeabi_uidivmod` in
+`sys/src/9/arm/div.c` used a C struct return (hidden pointer in r0) where
+the ARM EABI requires quotient in r0/remainder in r1; the first parsed
+touch packet crashed on `size % event_size` writing to address `size`.  The
+fake-packet hook in the 30 s watch now exercises that path (30 packets, 600
+polls, rc prompt).
+
+### ilock audit after c98fd09ce (2026-11-30)
+
+The exec fault at `0x800080e0` is still open.  The diagnostic build
+(`ARM32FAULTDIAG=1`) now prints, on a failed user fault, the fault type
+and far, the full Ureg (pc/lr/sp/psr and r0-r12), the saved user mode, the
+current CPSR mode, pid, Proc state, `psstate`, `scallnr`, the last pc
+writer (first user, exec, forkreturn, syscall entry/return), `ilockdepth`,
+`nlocks`, `lastilock` and that lock's `isilock`/`pl`/`key`.  It was checked
+by forcing the first user entry to `0x800080e0`: the report printed
+`fault: entry first user pc 0x800080e0`, `ureg mode 0x10 cpsr ... mode 0x13`.
+
+`c98fd09ce` cannot explain a user-return corruption:
+
+- Layout: the kernel `Lock` (`sys/src/9/arm/dat.h`) has `key` at 0,
+  `isilock` at 4, `pl` at 8, size 28+; the kernel libc `Lock`
+  (`sys/include/libc.h`) is only `key, sem` (8 bytes).  `ilock` writes
+  `isilock`/`pl`, so it is only safe on the kernel Lock.  No libc code
+  calls `ilock` (the libc links its own `lock`/`unlock`), and a build-time
+  `offsetof` assertion in `platform.c` pins the layout.
+- Mode: `ilock` runs in SVC only; `splhi` saves an SVC CPSR and `splx`
+  writes `cpsr_c`, so it can only restore SVC with the saved I/F/T bits.
+  It cannot put the CPU back in user mode.
+- Nesting: an inner `ilock` calls `splhi` with interrupts already masked by
+  the outer one, so its `pl` also has I/F masked; an inner `iunlock`
+  cannot enable interrupts under the outer lock.  The same lock nested
+  twice spins before it can clobber `pl`.  An out-of-order `iunlock` of
+  unrelated locks can restore an older `pl` early, but that is a caller
+  bug, not this commit, and the diagnostic's `ilockdepth`/`lastilock` make
+  it visible.
+- Bookkeeping now mirrors `port/taslock.c`: `machp()->ilockdepth++`,
+  `up->lastilock`, `_pc`, `p`, `m`; `iunlock` clears them and decrements.
+
+Repro in QEMU virt (logs under `/tmp/opencode/loop20`, `/tmp/opencode/jump10b`):
+20 boots with the 30 s `ARM32TESTTOUCHPOLL` watch: 20/20 reached
+`watch done, 30 packets, 600 polls` and `RC START`, no fault.  Ten boots
+with `ARM32TESTTODJUMP=1` (forced 131072 s tod offset and 2^17 s fastticks
+jump before init): 10/10 did **not** exec-fault; they printed `INIT UP`,
+then a huge `todfix`, then hung before the first selftest line (the forced
+deadline is not a faithful repro).  So the jump alone does not reproduce
+the fault on virt.
+
+### GPIO82 interrupt path and the touchdiag8 selftest line (2026-11-30)
+
+**IRQ path.**  The touch node's `gpios = <0x34 0x52 0>` points at phandle
+0x34, `gpio@f5220000` (`sprd,d-gpio-gpio`, gpiobase 0, 256 pins,
+`stockk/dt/stock.dts:1681-1691`); that node's parent is
+`interrupts = <0 0x23 0>`, SPI 35 = GIC 32+35 = **67**
+(`stock.dts:1690`; `input-plan.md:66-70`).  Pin 82 is in that controller,
+not the d-eic one (`gpio@f5200000`, SPI 37/GIC 69).  The vendor's d-gpio
+IRQ code is `gpio-eic.c:352` (IC ack), `:360`/`:368` (IE mask/unmask),
+`:411-414` (level-low: IS=1, IBE=0, IEV=0), with the register offsets at
+`:40-49` (IS 0x0c, IBE 0x10, IEV 0x14, IE 0x18, RIS 0x1c, MIS 0x20,
+IC 0x24).  The GIC banked enable is the same one `arm32gicinit()` uses
+(`timer.c`).
+
+`ARM32TESTTOUCHIRQ=1` now programs GPIO82 level-low, clears IC, sets IE,
+sets SPI 35 priority/target, clears pending, enables it, and forces one
+SPI pending as a self-test before the watch.  `touchirq()` runs from
+`arm32irqhandler` for GIC 67, increments `touchirqs`, acks the GPIO and
+masks IE; the watch re-arms after the vendor packet read.  The heartbeat
+prints `int <level> irq <count>`, so `int 0` is the asserted level, not a
+missing IRQ.  Proven on QEMU virt by forcing SPI 67 with no GPIO device:
+`touch: irq selftest 1`, i.e. the GIC enable/priority/target/ISPENDR and
+the handler branch work.  The goyave image `harvey-goyave-irqdiag.img`
+will show `irq selftest 1` before the watch and a rising `irq` count on
+touch if the d_gpio parent is SPI 35 as the DT says.
+
+**The touchdiag8 selftest line.**  The photo line
+`ok30605286000...harvey324096FAIL14141414...` is the init selftest with
+every **literal** segment of `print` missing: the nsec line's `init: nsec`
+and punctuation, the seek line's prefix, and the rfork line's prefix are
+gone, while the converted values remain.  `FAIL14141414` is
+`init: rfork+pipe+vfp FAIL (1414, parent=1414)`: the child's
+`fprint("fork-vfp=%d", 1414)` put only `1414` into the pipe, so the
+parent's `strcmp` failed.  There is no 0x41414141 pattern in the source;
+it is the value 1414 repeated, not an unfilled buffer.  The rc echo line
+prints literals fine, so the loss is in init's formatter/pipe path, not
+the console as a whole.  The new init selftest writes
+`SELFTEST-W write-literal` with raw `write`, `SELFTEST-P print-literal`
+through the formatter, and `SELFTEST-R rawpipe: ABCDEFGH` through a raw
+pipe write: the next photo separates formatter-literal loss from a kernel
+copy/pipe loss.  Not fixed until that photo; it is the same family as the
+open exec fault (userland memory/format state), not a test bug.
+
 ### Inferred / design consequences
 
 - Probe prints event format/size and their I2C errors; it chooses 6 for
@@ -440,6 +636,13 @@ vendor-sc source:
 - `adi.c:244-266` writes the ANA address directly; there is no separate
   latch timing spec in the provided sources.
 
+The touch register map above comes from the M4HP RE of the core 0x118
+image.  The stock Image embeds core 0x122 and G1F 0x126; the RE comparison
+(`touch-firmware-findings.txt`) finds the same register dispatch, event
+format table and INT logic in both, so the map holds for the shipped
+firmware.  The version registers prove the chip runs the plain 0x122
+image, not G1F.
+
 ### What the abort guard can and cannot do
 
 The guard is tested for real in QEMU virt with a build-only hook
@@ -558,22 +761,23 @@ The first input image is a **read-only diagnostic**, not the keyboard:
 4. Read `R0=0x06`, `R1=0x11` (trigger type); print it.  Default 1 is the
    INT pin.  If it is 2, poll `R0=0x06`, `R1=0x01` (event-ready) instead
    of waiting on the GPIO.
-5. Enable `AON_APB_EB0` bit 3 (GPIO) before any GPIO register, with a
-   short delay.  Configure GPIO 82 as level-low (`IS=1`, `IBE=0`,
-   `IEV=0`, `IE=1`, `INEN=1`, `DIR=0`, set `DMSK`, clear `IC`).  The
-   first diagnostic polls `MIS` bit 2 instead of routing the d-gpio
-   parent through the GIC; the GIC route is the next step.  It prints
-   `DATA` for the pin level and `MIS`/`RIS` for the IRQ, plus an IRQ
-   counter, once a second for 10 s so a dead INT is visible.  On each
-   event it prints the packet-info byte, reads `1 + size` bytes from
-   `R0=0x02`, `R1=0x10` in one transfer, prints the full raw packet, and
-   parses with the chosen 6/8-byte event size.  Each new register block
-   has a start/done line, and a data abort is caught and printed as
-   `touch: fault at <addr>`.
-6. No firmware writes, no flash commands, no `#m`/keyboard in this image.
-7. If touch events never arrive, the printed status/format/size/trigger
-   and the raw GPIO `MIS` value make the next step measurable.  Normal
-   status is 0x05; 0xA0 is the test/image sender, not a touch event.
+5. Enable `AON_APB_EB0` bit 3 (GPIO clock, `gpio-eic.c:654`) and read the
+   DATA bit of `tsp_vendor_1` (`d_gpio 81`) and `tsp_vendor_2`
+   (`d_gpio 83`): a GPIO level is the DATA register bit of the pin's
+   group of 16 (`gpio-eic.c:33-42`).  Print both levels and the stock
+   selection rule's result (3 = G1F image, 0 or 0x11 = plain image).
+   Read-only: no pin is configured or driven.
+6. Thirty-second watch, no GPIO watch: print `TOUCH THE SCREEN NOW (30 s)`,
+   poll the event info at `R0=0x02`, `R1=0x10` every 50 ms, and when the
+   size is sane read `1 + size` bytes in one transfer (the read to the end
+   deasserts INT, so no GPIO acknowledge is needed).  Print any packet as
+   one short `touch: pkt ..` line and each contact as
+   `touch: ev id .. x .. y .. down ..`; a 1 Hz heartbeat and a 5 s
+   countdown keep the screen alive without filling it.  The window is
+   real time from `fastticks` (AON counter on goyave).  The previous
+   GPIO82/MIS watch was removed after the touchdiag6 freeze; the cause is
+   still open, so this image does not touch the GPIO IRQ path.
+7. No firmware writes, no flash commands, no `#m`/keyboard in this image.
 
 The implemented diagnostic (`sys/src/9/arm/touchhw.c`) prints:
 
@@ -582,19 +786,19 @@ touch: i2c1 0x70600000, probe 0x48 then 0x20
 touch: 0x48 ack
 touch: product '...'
 touch: ic id 0x..
-touch: versions ....
-touch: x 1024 y 600 nodes ../.. keys .
+touch: versions 0122 0122 0117 0117
+touch: x 600 y 1024 nodes ../.. keys .
 touch: ready status 0x05
 touch: event format 0 (err 0) size 6 (err 0) chosen 6 trigger 1
-touch: gpio clock on
-touch: gpio clock ok
-touch: GPIO82 level-low; 10 s level/counter:
-touch: gpio82 data 1 mis 0 ris 0 irqs 0
-touch: ... (once a second; data/MIS/RIS/IRQ count)
-touch: raw events follow
-touch: info 06 size 6 irqs 1
-touch: raw 06 c1 ...
-touch: event id 0 key -1 x ... y ... down 1
+touch: tsp gpio81 0 gpio83 0 type 0x0 (mms400 fw)
+touch: TOUCH THE SCREEN NOW (30 s)
+touch: 30 s left
+touch: beat 0 pkts 0
+touch: 25 s left
+touch: beat 1 pkts 0
+...
+touch: watch done, 0 packets, 600 polls
+touch: diagnostic done
 ```
 
 If neither address ACKs, it prints the vddsim2 read values, enables only

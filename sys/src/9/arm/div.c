@@ -47,18 +47,21 @@ __aeabi_uidiv(u32 n, u32 d)
 	return udivmod(n, d, 0);
 }
 
-struct u32pair {
-	u32 quot;
-	u32 rem;
-};
-
-struct u32pair
+/*
+ * The ARM EABI contract for __aeabi_uidivmod is quotient in r0 and
+ * remainder in r1.  A C struct return would hand the callee a hidden
+ * pointer in r0 instead, which the compiler-generated callers do not pass:
+ * they put the dividend in r0, so the struct store went to that address
+ * (touch packet size 6 wrote to 0x6).  Return the pair packed in a 64-bit
+ * value: the low word lands in r0, the high word in r1.
+ */
+unsigned long long
 __aeabi_uidivmod(u32 n, u32 d)
 {
-	struct u32pair r;
+	u32 rem, quot;
 
-	r.quot = udivmod(n, d, &r.rem);
-	return r;
+	quot = udivmod(n, d, &rem);
+	return ((unsigned long long)rem << 32) | quot;
 }
 
 i32

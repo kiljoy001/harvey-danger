@@ -308,18 +308,66 @@ kbdputsc(int c, int external)
  * the kernel libc's formatter, which has a smaller Lock), so provide the
  * interrupt-disabling variants here.
  */
+/*
+ * This ilock writes the kernel Lock (dat.h), not the 8-byte libc Lock
+ * (sys/include/libc.h: key,sem).  The kernel libc links its own lock() and
+ * never calls ilock; the offsets below are asserted so a layout change or a
+ * wrongly-typed caller is caught at build time instead of clobbering the
+ * word after the lock.
+ */
+typedef char locklayout[
+	__builtin_offsetof(Lock, isilock) == 4 &&
+	__builtin_offsetof(Lock, pl) == 8 &&
+	sizeof(Lock) >= 28 ? 1 : -1];
+
+/*
+ * ilock must actually mask interrupts.  The console output path
+ * (putstrn -> kmesgputs/bootlogputs/consuartputs) is also reached from the
+ * timer interrupt by the console input echo (kbdputcclock -> consuartpoll
+ * -> consinput -> echo -> putstrn), and the kernel libc lock is a plain
+ * spin.  With interrupts left on, a tick inside a print spins on that same
+ * lock and freezes the machine mid-line (reproduced by ARM32TESTCONS).
+ * The saved CPSR is carried in Lock.pl for iunlock.
+ */
 void
 ilock(Lock *l)
 {
-	if(l != nil)
-		lock(l);
+	Proc *up;
+	Mpl pl;
+
+	if(l == nil)
+		return;
+	up = externup();
+	pl = splhi();
+	while(_tas((int*)&l->key) != 0)
+		;
+	machp()->ilockdepth++;
+	if(up != nil)
+		up->lastilock = l;
+	l->isilock = 1;
+	l->pl = pl;
+	l->_pc = getcallerpc();
+	l->p = up;
+	l->m = machp();
 }
 
 void
 iunlock(Lock *l)
 {
-	if(l != nil)
-		unlock(l);
+	Proc *up;
+	Mpl pl;
+
+	if(l == nil)
+		return;
+	up = externup();
+	pl = l->pl;
+	l->isilock = 0;
+	l->m = nil;
+	__atomic_store_n(&l->key, 0, __ATOMIC_RELEASE);
+	machp()->ilockdepth--;
+	if(up != nil)
+		up->lastilock = nil;
+	splx(pl);
 }
 
 void
@@ -366,6 +414,9 @@ forkreturn(void)
 	splhi();
 	mmuswitch(p);
 	arm32fprestore(&p->FPU);
+#ifdef ARM32FAULTDIAG
+	arm32setentry("forkreturn", ((Ureg*)p->dbgreg)->pc);
+#endif
 	arm32enterureg(p->dbgreg);
 }
 
@@ -378,9 +429,28 @@ sysrforkchild(Proc *child, Proc *parent)
 	if(parent->dbgreg == nil)
 		panic("arm32 fork: missing parent register frame");
 	top = STACKALIGN((usize)(child->kstack + KSTACK));
+#ifdef ARM32KSTACKOFF
+	top -= (ARM32KSTACKOFF);
+	top = STACKALIGN(top);
+#endif
 	r = (Ureg *)(top - sizeof(Ureg));
 	memmove(r, parent->dbgreg, sizeof(*r));
 	r->r0 = 0;
+#ifdef ARM32TESTKSTACK
+	{
+		Ureg *pu = parent->dbgreg;
+
+		if(r->pc != pu->pc || r->psr != pu->psr || r->sp != pu->sp)
+			panic("kstack: copy pc %#x/%#x psr %#x/%#x sp %#x/%#x",
+				r->pc, pu->pc, r->psr, pu->psr, r->sp, pu->sp);
+		{
+			static int nprint;
+			if(nprint++ < 4)
+				print("kstack: top %#p ureg %#p pc %#x psr %#x sp %#x\n",
+					top, r, r->pc, r->psr, r->sp);
+		}
+	}
+#endif
 	child->dbgreg = r;
 	arm32fpsave(&parent->FPU);
 	child->FPU = parent->FPU;

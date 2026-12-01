@@ -165,6 +165,29 @@ i2c_seq_read(I2cBus *b, unsigned char *v, int stop)
 	return 0;
 }
 
+/*
+ * Continue an event read: mms_i2c_read_next (melfas_mms400.c:111-147) is a
+ * plain I2C read with no register phase, continuing the packet buffer the
+ * first transfer started.  Reading to the end deasserts INT (M4HP: 0x5bf0
+ * / 0x375c).
+ */
+int
+i2c_seq_read_cont(I2cBus *b, int addr, unsigned char *v, int n)
+{
+	int i, rc;
+
+	if(n <= 0)
+		return 0;
+	if(i2c_seq_start(b, addr, 1) < 0)
+		return -1;
+	for(i = 0; i < n; i++){
+		rc = i2c_seq_read(b, &v[i], i == n - 1);
+		if(rc < 0)
+			return rc;
+	}
+	return 0;
+}
+
 int
 i2c_seq_reg_read(I2cBus *b, int addr, unsigned char r0, unsigned char r1,
 	unsigned char *v, int n)

@@ -86,8 +86,8 @@ SOURCES = [
 # they are built only for the switch that runs them, so a plain image has no
 # dead diag/probe text at all (not merely an unreferenced one).
 PROBE_SOURCES = {
-    "touchhw.c": ("ARM32TOUCHDIAG", "ARM32TESTGPIO"),
-    "touchhw_pure.c": ("ARM32TOUCHDIAG", "ARM32TESTGPIO"),
+    "touchhw.c": ("ARM32TOUCHDIAG", "ARM32TESTTOUCHPOLL", "ARM32TESTTOUCHIRQ"),
+    "touchhw_pure.c": ("ARM32TOUCHDIAG", "ARM32TESTTOUCHPOLL", "ARM32TESTTOUCHIRQ"),
     "usbprobe.c": ("ARM32USBPROBE",),
     "usbprobe_pure.c": ("ARM32USBPROBE",),
 }
@@ -305,6 +305,30 @@ def main() -> None:
         CFLAGS.append("-DARM32TESTGPIO=1")
     if os.environ.get("ARM32TESTPNPPKT") == "1":
         CFLAGS.append("-DARM32TESTPNPPKT=1")
+    if os.environ.get("ARM32DEBUG") == "1":
+        CFLAGS[:] = [f for f in CFLAGS if f != "-fno-stack-protector"]
+        CFLAGS.extend(["-fstack-protector-strong", "-fsanitize=undefined", "-fno-sanitize=function",
+                       "-fsanitize-recover=all", "-DARM32DEBUG=1"])
+    if os.environ.get("ARM32TESTUBSAN") == "1":
+        CFLAGS.append("-DARM32TESTUBSAN=1")
+    if os.environ.get("ARM32TESTSTACK") == "1":
+        CFLAGS.append("-DARM32TESTSTACK=1")
+    if os.environ.get("ARM32TESTPOOL") == "1":
+        CFLAGS.append("-DARM32TESTPOOL=1")
+    if os.environ.get("ARM32TESTKSTACK") == "1":
+        CFLAGS.append("-DARM32TESTKSTACK=1")
+    if os.environ.get("ARM32KSTACKOFF"):
+        CFLAGS.append("-DARM32KSTACKOFF=" + os.environ["ARM32KSTACKOFF"])
+    if os.environ.get("ARM32FAULTDIAG") == "1":
+        CFLAGS.append("-DARM32FAULTDIAG=1")
+    if os.environ.get("ARM32TESTTODJUMP") == "1":
+        CFLAGS.append("-DARM32TESTTODJUMP=1")
+    if os.environ.get("ARM32TESTTOUCHIRQ") == "1":
+        CFLAGS.append("-DARM32TESTTOUCHIRQ=1")
+    if os.environ.get("ARM32TESTCONS") == "1":
+        CFLAGS.append("-DARM32TESTCONS=1")
+    if os.environ.get("ARM32TESTTOUCHPOLL") == "1":
+        CFLAGS.append("-DARM32TESTTOUCHPOLL=1")
     guard = os.environ.get("ARM32TESTGUARD")
     if guard in ("1", "2"):
         CFLAGS.append(f"-DARM32TESTGUARD={guard}")
@@ -313,6 +337,8 @@ def main() -> None:
     # the kernel links at the bootloader's load address.
     ldscript = ARCH / "kernel.ld"
     sources = list(SOURCES)
+    if os.environ.get("ARM32DEBUG") == "1":
+        sources.extend(["ubsan.c", "stackprot.c"])
     for name, switches in PROBE_SOURCES.items():
         if any(os.environ.get(s) == "1" for s in switches):
             sources.append(name)

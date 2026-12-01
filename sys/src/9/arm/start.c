@@ -96,6 +96,53 @@ consoleuartinit(void)
 	addclock0link(consoleuartpoll, 20);
 }
 
+#ifdef ARM32TESTCONS
+/*
+ * Build-only: both a clock callback (timer interrupt, as the console input
+ * echo runs) and the boot process print at the same time.  ilock() is
+ * supposed to keep interrupts out of the console critical section; while it
+ * does not, the callback spins on the console lock the interrupted print
+ * holds and the machine freezes mid-line.
+ */
+static void
+consirqtick(void)
+{
+	print("irq-echo\n");
+}
+
+static void
+constest(void)
+{
+	u64 s, hz;
+
+	addclock0link(consirqtick, 5);
+	s = fastticks(&hz);
+	while(fastticks(&hz) - s < 3 * hz){
+		print("cons test line, a long line of text so the window is wide "
+			"enough to be hit by the clock: abcdefghijklmnopqrstuvwxyz\n");
+		microdelay(200);
+	}
+	print("cons: survived\n");
+}
+#endif
+
+#ifdef ARM32TESTSTACK
+/*
+ * A separate frame, so the canary check runs on return.  (In userprobe
+ * itself the check would never run: that function enters user mode and does
+ * not return.)
+ */
+static void __attribute__((noinline, no_sanitize("undefined")))
+stackseed(void)
+{
+	volatile int i = 8;
+	char buf[8];
+
+	buf[i] = 1;	/* seeded stack smash: first canary byte */
+	print("stack seed: %d\n", buf[0]);
+}
+#endif
+
 /*
  * Load the embedded ELF32 program into this process and enter user mode.
  * It is linked at 0x10000, gets a stack page at USTKTOP, calls an invalid
@@ -129,6 +176,9 @@ userprobe(void *arg)
 	 * plan as amd64/aarch64.
 	 */
 	devtabinit();
+#ifdef ARM32TESTCONS
+	constest();
+#endif
 #ifdef ARM32TOUCHDIAG
 	touchdiag();
 #endif
@@ -157,8 +207,16 @@ userprobe(void *arg)
 #ifdef ARM32USBPROBE
 	usbprobe();
 #endif
-#ifdef ARM32TESTGPIO
-	touchgpiowatch();
+#ifdef ARM32TESTTOUCHPOLL
+	touchpoll(0, 6);
+#endif
+#ifdef ARM32TESTTOUCHIRQ
+#ifndef ARM32TOUCHDIAG
+	/* Virt has no touch chip: force the same SPI 35 and show the GIC
+	 * dispatch reaching touchirq().  The GPIO accesses are caught by
+	 * the abort guard. */
+	touchirqtest();
+#endif
 #endif
 #ifdef ARM32TESTGUARD
 	hwguardtest();
@@ -173,6 +231,12 @@ userprobe(void *arg)
 	 * Run the bootstrap: it execs /boot/init from the root namespace,
 	 * so the whole exec path is exercised on every boot.
 	 */
+#ifdef ARM32TESTTODJUMP
+	/* The goyave fastticks jump is 2^32 AON ticks = 2^17 s; force the
+	 * tod offset and the counter the same way, once, before init. */
+	todtestjump(131072000000000LL);
+	arm32testfastjump((u64)131072 * arm32timerfreq());
+#endif
 	arm32mark(StUserprobe);
 	trace('K');
 	n = arm32bootelf_end - arm32bootelf_start;
@@ -201,6 +265,34 @@ userprobe(void *arg)
 	arm32mmuswitch(up->MMU.mmul1pa);
 	arm32mark(StEnteruser);
 	trace('L');
+#ifdef ARM32TESTUBSAN
+	{
+		volatile int a = 0x7fffffff;
+		int b;
+
+		b = a + 1;
+		print("ubsan seed: %d + 1 = %d\n", (int)a, b);
+	}
+#endif
+#ifdef ARM32TESTSTACK
+	stackseed();
+#endif
+#ifdef ARM32TESTPOOL
+	{
+		u8 *p;
+
+		p = malloc(32);
+		p[0] = 0x5a;
+		free(p);
+		print("pool seed: free byte %#x (want 0x55)\n", p[0]);
+		p = malloc(16);
+		free(p);
+		free(p);	/* seeded double free: the header guard panics */
+	}
+#endif
+#ifdef ARM32FAULTDIAG
+	arm32setentry("first user", entry);
+#endif
 	arm32enteruser(entry, sp);
 	diag("elf: returned from user mode\n");
 }

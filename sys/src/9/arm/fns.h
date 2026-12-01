@@ -87,6 +87,7 @@ u32 arm32timerprobeinterval(void);
 u32 arm32timerfreq(void);
 u64 arm32fastnow(void);
 void arm32clocktick(void);
+int _tas(int*);
 void arm32setportclock(int);
 int arm32portclock(void);
 void arm32kernelinit(void);
@@ -141,6 +142,20 @@ void arm32fprestore(PFPU *);
 void arm32syscall(Ureg *);
 void arm32pagefault(Ureg *, int);
 void arm32kernfault(u32, int);
+#ifdef ARM32FAULTDIAG
+void arm32setentry(char *, u32);
+#endif
+#ifdef ARM32TESTTODJUMP
+void todtestjump(i64);
+void arm32testfastjump(u64);
+#endif
+#ifdef ARM32TESTTOUCHIRQ
+int touchirqid(void);
+void touchirq(void);
+void touchirqtest(void);
+int touchirqcount(void);
+int touchpktcount(void);
+#endif
 int hwfault(u32);
 void usbprobe(void);
 #ifdef ARM32TESTPROF

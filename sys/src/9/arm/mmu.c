@@ -239,13 +239,21 @@ mmuput(usize va, Page *page, u32 attr)
 		flags = L2Device | ApUser;
 
 	l2[(va >> 12) & (L2Entries-1)] = (page->pa & ~(size-1)) | flags;
-	/* The table walker must see the entry: clean both tables to PoC.
-	 * For executable pages, clean D-cache to PoC and flush I-cache;
-	 * always flush TLB so CoW permission upgrades take effect immediately. */
-	if(!(attr & PTENOEXEC)){
+	/*
+	 * The page was filled through the kernel alias (KADDR).  The
+	 * Cortex-A7 D-cache is PIPT (Linux cacheid_init sets CACHEID_PIPT
+	 * for CTR L1Ip=3, arch/arm/kernel/setup.c:292-320), so one clean to
+	 * PoC covers every alias; for an executable PTE the vendor
+	 * __sync_icache_dcache does __flush_icache_all as well
+	 * (arch/arm/mm/flush.c:230-254).  The kernel tables must also reach
+	 * PoC; always flush the TLB.
+	 */
+	if(!(attr & PTEUNCACHED)){
+		/* A7 D-cache is PIPT: the KADDR(pa) clean covers every alias. */
 		arm32cacheclean(KADDR(page->pa), PGSZ);
-		arm32cacheflush();
 	}
+	if(!(attr & PTENOEXEC) && !(attr & PTEUNCACHED))
+		arm32cacheflush();
 	arm32cacheclean(l2, L2Bytes);
 	arm32cacheclean(l1, L1Bytes);
 	arm32tlbflush();

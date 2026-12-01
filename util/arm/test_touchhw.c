@@ -130,6 +130,7 @@ fwr(I2cBus *b, unsigned off, unsigned v)
 	} else if(v & FCmdRead){
 		f->phase = PRead;
 		f->rx = f->regs[f->reg16 & 0xff];
+		f->reg16++;	/* the chip's read pointer advances */
 	}
 }
 
@@ -182,6 +183,35 @@ main(void)
 		eq("i2c seq value", v, 0x5a);
 		eq("i2c seq lost writes", (unsigned)f.lost, 0);
 		eq("i2c seq commands", (unsigned)f.ncmd, 5);
+	}
+	/*
+	 * Continuation read: mms_i2c_read_next (melfas_mms400.c:111-147) is a
+	 * plain read after the packet's first transfer; it must continue at the
+	 * pointer the chip left, not restart at a register.
+	 */
+	{
+		Fake f;
+		I2cBus b;
+		unsigned char v, w[2] = {0, 0};
+		int rc;
+
+		memset(&f, 0, sizeof f);
+		f.regs[0x21] = 0x5a;
+		f.regs[0x22] = 0x5b;
+		f.regs[0x23] = 0x5c;
+		f.expect = 0x48;
+		b.rd = frd;
+		b.wr = fwr;
+		b.delay = fdelay;
+		b.aux = &f;
+		rc = i2c_seq_reg_read(&b, 0x48, 0x00, 0x21, &v, 1);
+		eq("i2c cont first rc", (unsigned)rc, 0);
+		eq("i2c cont first", v, 0x5a);
+		rc = i2c_seq_read_cont(&b, 0x48, w, 2);
+		eq("i2c cont rc", (unsigned)rc, 0);
+		eq("i2c cont 0", w[0], 0x5b);
+		eq("i2c cont 1", w[1], 0x5c);
+		eq("i2c cont lost writes", (unsigned)f.lost, 0);
 	}
 	/* A device that does not acknowledge must be reported, not read. */
 	{
