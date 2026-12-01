@@ -57,7 +57,8 @@ TARGET = re.compile(
     r"rect (-?\d+),(-?\d+) (\d+)x(\d+)")
 TEXTARGET = re.compile(
     r"draw quad tex target (0x[0-9a-f]+) pa (0x[0-9a-f]+) stride (\d+) "
-    r"rect (-?\d+),(-?\d+) (\d+)x(\d+) src (0x[0-9a-f]+)")
+    r"rect (-?\d+),(-?\d+) (\d+)x(\d+) src (0x[0-9a-f]+) "
+    r"tex (\d+),(\d+) (\d+)x(\d+)")
 BOUND = re.compile(
     r"draw quad bound px (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+) "
     r"tiles (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+)")
@@ -163,8 +164,10 @@ def parse(log):
                 int(m.group(1), 16), int(m.group(2), 16), int(m.group(3)),
                 int(m.group(4)), int(m.group(5)), int(m.group(6)),
                 int(m.group(7)), int(m.group(8), 16))
+            texrect = tuple(int(m.group(k)) for k in (9, 10, 11, 12))
             quads.append({"va": va, "pa": pa, "stride": stride,
-                          "rect": (x, y, w, h), "tex": True, "src": src})
+                          "rect": (x, y, w, h), "tex": True, "src": src,
+                          "texrect": texrect})
             continue
         m = TARGET.search(line)
         if m:
@@ -477,6 +480,15 @@ def check(q, i):
                     f"({wx:.5f},{wy:.5f})")
             if p0[2] != 0 or p0[3] != 0x3F800000:
                 bad(f"vertex {k} z/w {p0[2]:#x}/{p0[3]:#x} is not 0/1")
+            if q.get("tex"):
+                u0, v0, uw, vh = q["texrect"]
+                eu = (u0 + (vx - x) / w * uw) / 64.0
+                ev = (v0 + (vy - y) / h * vh) / 64.0
+                au, av = struct.unpack("<ff", struct.pack("<II", p0[4], p0[5]))
+                if (abs(au - eu) > 1e-6 or abs(av - ev) > 1e-6
+                        or p0[6] != 0 or p0[7] != 0x3F800000):
+                    bad(f"vertex {k} uv ({au:.6f},{av:.6f}) is not "
+                        f"({eu:.6f},{ev:.6f}) 0 1")
     ad = q.get("ad")
     if ad is not None:
         if ad[0] != 0xA008001 or ad[1] != 0x20 or ad[2] != 0xC0:
@@ -590,13 +602,16 @@ def check(q, i):
     if q.get("tex"):
         # The second attribute is (u, v, 0, 1); the fragment descriptor
         # is the same RGBA16F varying, so the buffer holds
-        # [u | v<<16, 0 | 1<<16] per vertex.
+        # [u | v<<16, 0 | 1<<16] per vertex.  The UVs come from the draw's
+        # source-texel rectangle, not just the full 0..1 box.
+        u0, v0, uw, vh = q["texrect"]
         verts = [(x, y), (x + w, y), (x, y + h),
                  (x + w, y), (x + w, y + h), (x, y + h)]
         vw = []
         for vx, vy in verts:
-            vw += [f16((vx - x) / w) | (f16((vy - y) / h) << 16),
-                   f16(1.0) << 16]
+            u = f16(((u0 + (vx - x) / w * uw) / 64.0))
+            v = f16(((v0 + (vy - y) / h * vh) / 64.0))
+            vw += [u | (v << 16), f16(1.0) << 16]
         vr = q.get("vary")
         if vr is not None:
             if vr[:12] != vw:
@@ -731,20 +746,37 @@ def check_tex(samples, quads):
     if len(texq) != len(samples):
         fails.append(f"{len(texq)} textured quad(s) but {len(samples)} "
                      "texture sample line(s)")
-    want = [0x00FF0000, 0x000000FF, 0x0000FF00, 0x00FFFFFF]
     names = ("TL", "TR", "BL", "BR")
     for s in samples:
-        if s["rect"] not in [q["rect"] for q in texq]:
+        quads_here = [q for q in texq if q["rect"] == s["rect"]]
+        if not quads_here:
             fails.append(f"texture sample rect {s['rect']} is not a "
                          "textured quad")
+            continue
+        u0, v0, uw, vh = quads_here[0]["texrect"]
+        # The four destination quarters sample the source rectangle at
+        # its own quarters; the nearest texel is floor(u * 64) clamped to
+        # the 64x64 texture.  The source is the blit's four quadrants:
+        # x < 32 and y < 32 red, y < 32 blue, y >= 32 green/white.
+        want = []
+        for fx, fy in ((0.25, 0.25), (0.75, 0.25),
+                       (0.25, 0.75), (0.75, 0.75)):
+            tx = min(63, max(0, int(u0 + fx * uw)))
+            ty = min(63, max(0, int(v0 + fy * vh)))
+            if ty < 32:
+                want.append(0x00FF0000 if tx < 32 else 0x000000FF)
+            else:
+                want.append(0x0000FF00 if tx < 32 else 0x00FFFFFF)
         for name, v, wv in zip(names, s["v"], want):
             if (v & 0xFFFFFF) != wv:
-                fails.append(f"texture {name} {v:#010x} is not {wv:#08x}")
+                fails.append(f"texture {name} {v:#010x} is not {wv:#08x} "
+                             f"for source rect {u0},{v0} {uw}x{vh}")
         if s["verdict"] != "ok":
             fails.append(f"texture sample {s['rect']} reported "
                          f"{s['verdict']}")
         notes.append(f"tex quad {s['rect'][0]},{s['rect'][1]} "
-                     f"{s['rect'][2]}x{s['rect'][3]}: "
+                     f"{s['rect'][2]}x{s['rect'][3]} src {u0},{v0} "
+                     f"{uw}x{vh}: "
                      + ", ".join(f"{n} {v:#08x}"
                                  for n, v in zip(names, s["v"])))
     return fails, notes
@@ -777,9 +809,8 @@ def run(log, expect_pass=True):
     return ok
 
 
-def tex_quad():
-    """The textured quad quadtest draws after the blended one."""
-    x, y, w = 900, 500, 128
+def tex_quad(x, y, w, srcx=0, srcy=0, srcw=64, srch=64):
+    """One textured quad: dest rect, source texel rect, its words."""
     x1, y1 = x + w - 1, y + w - 1
     tx, ty = x // TILE, y // TILE
     mx, my = x1 // TILE, y1 // TILE
@@ -793,16 +824,27 @@ def tex_quad():
     uv = []
     pos = []
     for vx, vy in verts:
-        u, v = (vx - x) / w, (vy - y) / w
+        u = (srcx + (vx - x) / w * srcw) / 64.0
+        v = (srcy + (vy - y) / w * srch) / 64.0
         attr += [fbits(2.0 * vx / FRAME_W - 1.0),
                  fbits(2.0 * vy / FRAME_H - 1.0), 0, one,
                  fbits(u), fbits(v), 0, one]
         uv += [f16(u) | (f16(v) << 16), f16(1.0) << 16]
         pos += [fbits(float(vx)), fbits(float(vy)),
                 fbits(0.5), fbits(1.0)]
+    col = []
+    for fx, fy in ((0.25, 0.25), (0.75, 0.25),
+                   (0.25, 0.75), (0.75, 0.75)):
+        txel = min(63, max(0, int(srcx + fx * srcw)))
+        tyel = min(63, max(0, int(srcy + fy * srch)))
+        if tyel < 32:
+            col.append(0xFF0000 if txel < 32 else 0x0000FF)
+        else:
+            col.append(0x00FF00 if txel < 32 else 0xFFFFFF)
     return [
         f"gpufs: draw quad tex target 0x20000000 pa 0x49400000 stride 7680 "
-        f"rect {x},{y} {w}x{w} src 0xb000000",
+        f"rect {x},{y} {w}x{w} src 0xb000000 "
+        f"tex {srcx},{srcy} {srcw}x{srch}",
         "gpufs: draw quad tex blend opaque",
         f"gpufs: draw quad bound px {x},{y}..{x1},{y1} "
         f"tiles {tx},{ty}..{mx},{my}",
@@ -838,8 +880,9 @@ def tex_quad():
         "0xa004000 0x0 0x0 0x0 surf 0xb000000 0x0 0x100 0x4000 "
         "samp 0x5ea99901 0x1fff0000 0x0 0x0 0x0 0x0 0x0 0x0",
         "gpufs: fbd texdraw tex=0xa004100 samp=0xa004200",
-        "gpufs: quadtest tex 900,500 128x128 -> TL 0xff0000 TR 0xff "
-        "BL 0xff00 BR 0xffffff ok",
+        f"gpufs: quadtest tex {x},{y} {w}x{w} -> "
+        f"TL 0x{col[0]:x} TR 0x{col[1]:x} "
+        f"BL 0x{col[2]:x} BR 0x{col[3]:x} ok",
     ]
 
 
@@ -941,7 +984,8 @@ def good_log():
                 f"gpufs: quadtest blend 0x{qcol:x} over 0x{dst:x} at "
                 f"{x + 32},200 -> 0x{want:x} 0x{want:x} 0x{want:x} "
                 f"expect 0x{want:x} ok")
-            lines += tex_quad()
+            lines += tex_quad(900, 500, 128)
+            lines += tex_quad(300, 600, 128, 27, 11, 10, 10)
     return "\n".join(lines) + "\n"
 
 
@@ -1016,6 +1060,10 @@ def main() -> int:
     # A flipped texture: the quadrant colours are swapped.
     flip = good.replace("TL 0xff0000 TR 0xff BL 0xff00 BR 0xffffff ok",
                         "TL 0xff00 TR 0xff BL 0xff0000 BR 0xffffff ok")
+    # The sub-rect draw claims the full source while its vertices and
+    # samples are still the 10x10 patch: the UVs and the readback both
+    # disagree with the named source rectangle.
+    badsrc = good.replace("tex 27,11 10x10", "tex 0,0 64x64")
     with tempfile.TemporaryDirectory() as d:
         Path(d, "good.log").write_text(good)
         Path(d, "bad.log").write_text(bad)
@@ -1023,6 +1071,7 @@ def main() -> int:
         Path(d, "nosrc.log").write_text(nosrc)
         Path(d, "notex.log").write_text(notex)
         Path(d, "flip.log").write_text(flip)
+        Path(d, "badsrc.log").write_text(badsrc)
         if not run(good, expect_pass=True):
             print("SELFTEST FAIL: the quad-bounded log was rejected")
             return 1
@@ -1042,6 +1091,10 @@ def main() -> int:
             return 1
         if not run(flip, expect_pass=False):
             print("SELFTEST FAIL: a flipped texture was accepted")
+            return 1
+        if not run(badsrc, expect_pass=False):
+            print("SELFTEST FAIL: a source rectangle that disagrees with "
+                  "the UVs was accepted")
             return 1
     print("SELFTEST PASS")
     return 0
