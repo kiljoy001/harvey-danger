@@ -30,6 +30,7 @@ union Header {
 	struct {
 		Header *next;
 		u32 size;
+		u32 tag;	/* caller/process tag; uses the header padding */
 	} s;
 	Align al;
 };
@@ -96,6 +97,126 @@ static char *qstatstr[QSmax] = {
 	[QSfreenext] = "freenext",
 	[QSfreeprev] = "freeprev",
 };
+
+static int qsnapreq;
+
+#ifdef QMALLOCDEBUG
+enum { QtraceN = 32 };
+typedef struct Qtrace Qtrace;
+struct Qtrace {
+	u32 pid;
+	char text[16];
+	void *p;
+	u32 size;
+	u8 op;		/* 0 malloc, 1 free */
+};
+static Qtrace qtrace[QtraceN];
+static int qtracei;
+enum { QliveN = 256 };
+static int qlive[QliveN];
+enum { QtagN = 1024 };
+typedef struct Qtag Qtag;
+struct Qtag {
+	u32 tag;
+	int live;
+	u64 bytes;
+};
+static Qtag qtags[QtagN];
+static Lock taglock;
+static int qliveprev[QliveN];
+static int qtagprev[QtagN];
+
+static void
+qtagadd(u32 tag, int delta, u64 bytes)
+{
+	int i, slot;
+
+	if(tag == 0)
+		return;
+	ilock(&taglock);
+	slot = (tag * 2654435761u) & (QtagN - 1);
+	for(i = 0; i < QtagN; i++){
+		if(qtags[slot].tag == tag){
+			qtags[slot].live += delta;
+			if((i64)qtags[slot].bytes + (i64)bytes < 0)
+				qtags[slot].bytes = 0;
+			else
+				qtags[slot].bytes += bytes;
+			if(qtags[slot].live < 0)
+				qtags[slot].live = 0;
+			break;
+		}
+		if(qtags[slot].tag == 0){
+			/* never reuse a slot: an entry that reached zero
+			 * stays put, so a later alloc/free for the same tag
+			 * always finds the same account. */
+			qtags[slot].tag = tag;
+			qtags[slot].live = delta < 0 ? 0 : delta;
+			qtags[slot].bytes = bytes > 0 ? bytes : 0;
+			break;
+		}
+		slot = (slot + 1) & (QtagN - 1);
+	}
+	iunlock(&taglock);
+}
+
+static void
+qtracelog(int op, void *p, u32 size)
+{
+	Proc *up = externup();
+	Qtrace *t = &qtrace[qtracei++ % QtraceN];
+
+	t->pid = up ? up->pid : 0;
+	t->text[0] = 0;
+	if(up && up->text)
+		strncpy(t->text, up->text, sizeof(t->text)-1);
+	t->p = p;
+	t->size = size;
+	t->op = op;
+}
+
+static void
+qtraceprint(void)
+{
+	int i;
+	Qtrace *t;
+
+	for(i = 0; i < QtraceN; i++){
+		t = &qtrace[(qtracei + i) % QtraceN];
+		if(t->pid == 0 && t->p == nil)
+			continue;
+		print("qtrace pid %d %s %s %#p %ud\n", t->pid, t->text,
+		      t->op ? "free" : "malloc", t->p, t->size);
+	}
+}
+#define QTRACE(op,p,size) qtracelog(op, p, size)
+#define QTRACEPRINT() qtraceprint()
+#else
+#define QTRACE(op,p,size)
+#define QTRACEPRINT()
+#endif
+
+/*
+ * Validate a free-list link before qmalloc dereferences it.  The
+ * qmalloc free list is a circular list of headers in the tail heap; a
+ * link outside that range is heap corruption, not a usable block.
+ */
+static void
+qchecklink(Header *p, Header *q)
+{
+	Proc *up;
+
+	if(p == &misclist || tailbase == nil)
+		return;
+	if(p >= tailbase && p < tailptr && ((usize)p & (sizeof(Header)-1)) == 0)
+		return;
+	up = externup();
+	print("qmalloc: bad free-list next %#p from %#p rover %#p base %#p tail %#p pid %d %s\n",
+	      p, q, rover, tailbase, tailptr, up ? up->pid : -1,
+	      up && up->text ? up->text : "?");
+	QTRACEPRINT();
+	panic("qmalloc: corrupt free list");
+}
 
 static Lock mainlock;
 
@@ -296,6 +417,7 @@ qmalloc(usize nbytes)
 		if((q = rover) != nil){
 			do {
 				p = q->s.next;
+				qchecklink(p, q);
 				if(p->s.size >= nunits){
 					if(p->s.size > nunits){
 						p->s.size -= nunits;
@@ -443,6 +565,120 @@ mallocreadfmt(char *s, char *e)
 	p = seprint(p, e, "total allocated %lu, %u remaining\n",
 		    (tailptr - tailbase) * sizeof(Header), tailnunits * sizeof(Header));
 
+#ifdef QMALLOCDEBUG
+	{
+		uchar printed[QliveN];
+		int best, k, j;
+		memset(printed, 0, sizeof printed);
+		for(k = 0; k < 5; k++){
+			best = -1;
+			for(j = 0; j < QliveN; j++)
+				if(!printed[j] && qlive[j] - qliveprev[j] > 0 &&
+				   (best < 0 || qlive[j] - qliveprev[j] > qlive[best] - qliveprev[best]))
+					best = j;
+			if(best < 0)
+				break;
+			printed[best] = 1;
+			p = seprint(p, e, "grow size %d bytes %d (%+d)\n",
+				    best * Unitsz, qlive[best], qlive[best] - qliveprev[best]);
+		}
+		memset(printed, 0, sizeof printed);
+		for(k = 0; k < 12; k++){
+			best = -1;
+			for(j = 0; j < QliveN; j++)
+				if(!printed[j] && qlive[j] > 0 &&
+				   (best < 0 || qlive[j] > qlive[best]))
+					best = j;
+			if(best < 0)
+				break;
+			printed[best] = 1;
+			p = seprint(p, e, "live %d units (%d bytes) %d\n",
+				    best, best * Unitsz, qlive[best]);
+		}
+	}
+	{
+		uchar printed[QtagN];
+		int best, k, j;
+		u64 tagbytes;
+		memset(printed, 0, sizeof printed);
+		for(k = 0; k < 12; k++){
+			best = -1;
+			for(j = 0; j < QtagN; j++)
+				if(!printed[j] && qtags[j].live > 0 &&
+				   (best < 0 || qtags[j].bytes > qtags[best].bytes))
+					best = j;
+			if(best < 0)
+				break;
+			printed[best] = 1;
+			p = seprint(p, e, "tag %#ux live %d bytes %llud",
+				    qtags[best].tag, qtags[best].live,
+				    qtags[best].bytes);
+			{
+				u32 t = qtags[best].tag;
+				int printable = ((t >> 24) & 0xff) >= 32 && ((t >> 24) & 0xff) < 127 &&
+					((t >> 16) & 0xff) >= 32 && ((t >> 16) & 0xff) < 127 &&
+					((t >> 8) & 0xff) >= 32 && ((t >> 8) & 0xff) < 127 &&
+					(t & 0xff) >= 32 && (t & 0xff) < 127;
+				if(printable)
+					p = seprint(p, e, " (%c%c%c%c)",
+						    (t >> 24) & 0xff, (t >> 16) & 0xff,
+						    (t >> 8) & 0xff, t & 0xff);
+			}
+			p = seprint(p, e, "\n");
+		}
+		tagbytes = 0;
+		for(j = 0; j < QtagN; j++)
+			if(qtags[j].live > 0)
+				tagbytes += qtags[j].bytes;
+		p = seprint(p, e, "tag total %llud bytes\n", tagbytes);
+
+		memset(printed, 0, sizeof printed);
+		for(k = 0; k < 8; k++){
+			best = -1;
+			for(j = 0; j < QtagN; j++)
+				if(!printed[j] && qtags[j].live - qtagprev[j] > 0 &&
+				   (best < 0 || qtags[j].live - qtagprev[j] > qtags[best].live - qtagprev[best]))
+					best = j;
+			if(best < 0)
+				break;
+			printed[best] = 1;
+			p = seprint(p, e, "grow tag %#ux %d (%+d) bytes %llud\n",
+				    qtags[best].tag, qtags[best].live,
+				    qtags[best].live - qtagprev[best], qtags[best].bytes);
+		}
+
+		memset(printed, 0, sizeof printed);
+		for(k = 0; k < 8; k++){
+			best = -1;
+			for(j = 0; j < QtagN; j++)
+				if(!printed[j] && qtags[j].live > 0 &&
+				   (best < 0 || qtags[j].live > qtags[best].live))
+					best = j;
+			if(best < 0)
+				break;
+			printed[best] = 1;
+			p = seprint(p, e, "cnt %#ux live %d bytes %llud\n",
+				    qtags[best].tag, qtags[best].live,
+				    qtags[best].bytes);
+		}
+		{
+			extern u32 namec_entries, namec_returns, namec_ok, namec_err, namec_closed;
+			extern u32 namec_fname, namec_felems, namec_foff;
+			p = seprint(p, e, "namec entries %ud returns %ud ok %ud err %ud closed %ud miss %ud\n",
+				    namec_entries, namec_returns, namec_ok, namec_err,
+				    namec_closed, namec_entries - namec_ok - namec_err);
+			p = seprint(p, e, "namec freed name %ud elems %ud off %ud\n",
+				    namec_fname, namec_felems, namec_foff);
+		}
+	}
+	if(qsnapreq){
+		int j;
+		for(j = 0; j < QliveN; j++)
+			qliveprev[j] = qlive[j];
+		for(j = 0; j < QtagN; j++)
+			qtagprev[j] = qtags[j].live;
+	}
+#endif /* QMALLOCDEBUG */
 	for(i = 0; i < nelem(qstats); i++){
 		if(qstats[i] == 0)
 			continue;
@@ -456,8 +692,10 @@ mallocreadsummary(Chan *c, void *a, i32 n, i32 offset)
 {
 	char *alloc;
 
+	qsnapreq = (offset == 0);
 	alloc = malloc(16 * READSTR);
 	mallocreadfmt(alloc, alloc + 16 * READSTR);
+	qsnapreq = 0;
 	n = readstr(offset, a, n, alloc);
 	free(alloc);
 
@@ -514,6 +752,16 @@ mallocsummary(void)
 void
 free(void *ap)
 {
+	QTRACE(1, ap, 0);
+	if(ap != nil){
+		Header *p = (Header *)ap - 1;
+		u32 u = p->s.size;
+#ifdef QMALLOCDEBUG
+		if(u < QliveN && qlive[u] > 0)
+			qlive[u]--;
+		qtagadd(p->s.tag, -1, -(u64)u * sizeof(Header));
+#endif
+	}
 	MLOCK;
 	qfreeinternal(ap);
 	MUNLOCK;
@@ -524,8 +772,18 @@ malloc(u32 size)
 {
 	void *v;
 
-	if((v = qmalloc(size)) != nil)
+	QTRACE(0, nil, size);
+	if((v = qmalloc(size)) != nil){
+		Header *p = (Header *)v - 1;
+		u32 u = p->s.size;
+#ifdef QMALLOCDEBUG
+		if(u < QliveN)
+			qlive[u]++;
+		p->s.tag = (u32)getcallerpc();
+		qtagadd(p->s.tag, 1, (u64)u * sizeof(Header));
+#endif
 		memset(v, 0, size);
+	}
 
 	return v;
 }
@@ -563,6 +821,7 @@ smalloc(u32 size)
 
 	while((v = mallocz(size, 1)) == nil)
 		tsleep(&up->sleep, return0, 0, 100);
+	setmalloctag(v, getcallerpc());
 	return v;
 }
 
@@ -649,6 +908,31 @@ realloc(void *ap, u32 size)
 void
 setmalloctag(void *v, u32 i)
 {
+	Header *p;
+
+	if(v == nil)
+		return;
+	p = (Header *)v - 1;
+#ifdef QMALLOCDEBUG
+	if(p->s.tag != 0)
+		qtagadd(p->s.tag, -1, -(u64)p->s.size * sizeof(Header));
+#endif
+	p->s.tag = i;
+#ifdef QMALLOCDEBUG
+	if(i != 0)
+		qtagadd(i, 1, (u64)p->s.size * sizeof(Header));
+#endif
+}
+
+u32
+getmalloctag(void *v)
+{
+	Header *p;
+
+	if(v == nil)
+		return 0;
+	p = (Header *)v - 1;
+	return p->s.tag;
 }
 
 void
