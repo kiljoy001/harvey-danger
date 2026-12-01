@@ -61,6 +61,19 @@ struct {
 
 static void todfix(void);
 
+#ifdef ARM32TESTTODJUMP
+void
+todtestjump(i64 ns)
+{
+	ilock(&tod.Lock);
+	tod.off += ns;
+	if(tod.lasttime < tod.off)
+		tod.lasttime = tod.off;
+	iunlock(&tod.Lock);
+	print("tod: forced offset jump %lld ns\n", ns);
+}
+#endif
+
 static Lock todinitlk;
 
 void

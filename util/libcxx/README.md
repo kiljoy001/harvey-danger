@@ -18,6 +18,34 @@ libc++ smoke test passed
 
 It is deliberately not a full libc++ port yet.
 
+## Rebuilding the archives
+
+The amd64 runtime archive is built by the 9vm tree:
+
+```sh
+python3 ../9vm/build_libcxx.py --plan9front --library-only
+```
+
+That writes `build/libcxx/lib/libc++.a` (Harvey) and
+`build/libcxx/lib/libc++.9front.a` (the same library with a pthread shim
+compiled with `-DPLAN9FRONT`, where a thread installs its stack before
+the rfork).  The amd64 toolchain links the 9front variant; `--library-only`
+skips the test programs, whose links need a prebuilt APEX matching the
+current headers.
+
+The arm64 archive and its unwinder are built by:
+
+```sh
+python3 util/arm64/build_libcxx.py
+python3 util/arm64/build_libunwind.py
+```
+
+Rebuild the archives whenever `compat.cpp`, `pthread.cpp` or the APEX
+headers change.  An archive carried forward from an older tree once
+shadowed APEX's `syscall()` with an ENOSYS stub (`compat.o` predated the
+removal of that stub), so abseil's futex and raw stderr writes never
+reached the kernel and V8's worker threads aborted.
+
 ## What the build does
 
 - copies the libc++ headers into `build/libcxx/include/c++/v1` (API version 1,

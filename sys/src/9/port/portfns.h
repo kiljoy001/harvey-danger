@@ -127,6 +127,9 @@ u64 fastticks(u64 *);
 u64 fastticks2ns(u64);
 u64 fastticks2us(u64);
 int fault(usize, usize, int);
+#if defined(__arm__)
+int elf32ldseg(Chan *, usize *, Ldseg **, char *, u32);
+#endif
 void fdclose(int, int);
 Chan *fdtochan(int, int, int, int);
 int findmount(Chan **, Mhead **, int, u32, Qid);
@@ -357,6 +360,7 @@ void ready(Proc *);
 i32 readzio(Kzio[], int, void *, i32);
 void reboot(void *, void *, i32);
 void rebootcmd(int, char **);
+extern void (*rebootcmd_hook)(int, char **);
 void relocateseg(Segment *, usize);
 void renameuser(char *, char *);
 void resched(char *);

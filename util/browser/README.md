@@ -27,11 +27,99 @@ A stage mounts its immediate upstream by name, so the namespace (and the
 | `sys/src/cmd/browser/textfs.c` | terminal stage: re-exports layoutfs as text |
 | `sys/src/cmd/browser/browsertest.c` | end-to-end pipeline self-test |
 
+## Transports
+
+`ringfs` accepts either a `#~` service name or a network address:
+
+- local stage: `browser.htmlfs` -> `#~!browser.htmlfs/listen`
+- remote stage: `il!host!port` -> `announce`/`listen`/`accept` in the
+  serving stage, `dial` + `mount` with the control fd in the consumer
+  (so 9P authentication works).  `tcp!` is accepted for the HTTP edge.
+
+A network name makes the serving stage announce the port itself; the
+controller's announce is a no-op for those names.  Local stages are
+unchanged and stay on `#~`.
+
+## Web stage
+
+`webfs.c` is the plain-HTTP input stage: write a URL to `url`, then read
+the body on `src` and the response code on `status`.  TLS, redirects and
+cookies are left to the full webfs server; htmlfs takes the body from
+`src` exactly as the controller writes it today.
+
+## JS engine
+
+`jsfs.c` uses `/js/d8` unless a vp98 job server is mounted at `/n/vp98`
+(or `/js/vp98` names one, e.g. `il!cpu!5640`).  With vp98 it clones a
+job, writes `src`, writes `run` to `ctl`, then reads `out`, `val` and
+`err` -- the same interface the browser will use when the engine runs on
+a CPU server.
+
+## Page channel
+
+The page talks to the browser over one duplex pipe, not a file server.
+The wire format is IL-shaped: an 18-byte big-endian header with a
+checksum, total length, type, spec, two reserved ports, sequence and
+ack, followed by the payload.  The type byte **is** the message letter
+(`c` create, `t` text, `a` attribute, `n` append, `P` present, `q`
+query, `Q` reply, `E` event, `K` ack, `S` sync, ...), so there is no
+second opcode.
+
+```
+sum  len  type spec  src  dst  id       ack
+2    2    1    1     2    2    4        4     header
+```
+
+The pipe is reliable, so IL's retransmission is not used.  Sequence
+and ack detect a truncated frame; credit (bytes consumed) is the flow
+control that keeps a producer from overrunning a slow layout pass.
+`K` is sent when there is no reverse traffic to piggyback the ack on.
+
+`sys/src/cmd/browser/dom.h` and `dom.c` are the C side; `dom.js` is the
+prototype prelude for vp98.  A page opens the bound channel once:
+
+```js
+h = fs.open("/dom", "r+");
+```
+
+`dompeer.c` is the browser-side conformance test.  Build it with
+`mk -f dompeer.mk` (or `6c dom.c; 6c dompeer.c; 6l -o dompeer dom.6
+dompeer.6`), then run `domtest.rc` on 9front.  It posts a pipe,
+`vp98 -B dompeer:dom` binds it into the page world, and the job sends a
+sync and a DOM batch; the peer verifies length, checksum, sequence,
+payloads, ack and credit, then sends a sync, a reply and an event back.
+
+A page that waits for events must not block the engine.  `h.pump()`
+starts one reader thread for the handle; it queues bytes and never
+calls V8.  `d.poll()` drains the queue with a zero timeout, so timers
+keep running while the channel is idle.  `domblock.js` and
+`domblock.rc` test the difference: a blocking read shows `ticks=0` and
+about 420 ms elapsed, while a pumped poll shows the 20 ms timer at
+tick 21 when the delayed event arrives, then closes the pump from a
+blocked read (`close ok`).
+
+The app worker tracks the handles each job opens, because a reset
+drops the JS context without running `close()`.  `reset` closes those
+handles before erasing the context; otherwise the old pump keeps
+reading the pipe and steals the next session's messages.
+`domreset.js` and `domreset.rc` run the same page twice with a reset in
+between: run 2 times out on a build without the cleanup and succeeds
+with it.  The peer sees two sessions.
+
+```sh
+rc domtest.rc /path/to/vp98
+```
+
+Both sides print `result PASS`.
+
 ## Build and test
 
 ```sh
 python3 util/browser/test-browser.py --build
 ```
+
+`build-browser.py` also builds `cs` (the connection server) so
+`dial("il!...")` works in the arm64 userland image.
 
 The test builds `build/arm64-browser/browsertest`, wraps it as init with
 `util/arm64/mkrun.py`, boots it under QEMU virt, and expects
@@ -121,15 +209,22 @@ until the controller publishes.
 * `gen` is a blocking stream.  `paintfs` is the first raster terminal; the
   next stages are `cssfs` (style before layout) and `jsfs` (a DOM/JS
   writer that bumps the generation stream).
-* `jsfs` runs `d8` as a normal child process.  The hang was never "d8 must
-  be init": the APEX `hello` child execs and is reaped, and `d8` prints its
-  result then wedges in `OnExit(isolate, true)` — V8's global dispose path
-  (`V8::Dispose` / `V8::DisposePlatform` / `isolate->Dispose`).
-  `patches/v8-exit-harvey.patch` changes normal exit to
-  `OnExit(isolate, false)`, which is what d8's own `quit()` does, so d8
-  exits cleanly and the parent reaps it.  `--single-threaded` does not
-  change the behaviour; the fault is the global dispose, not worker
-  threads.
+* `jsfs` runs `d8` as a normal child process.  The teardown hang was not an
+  exit-path bug in d8: `util/libcxx/compat.cpp`'s `posix_memalign` returned
+  an interior pointer for alignments above 16 and stored only the malloc
+  base at `p[-1]`.  `free()` (APEX's allocator) therefore read a bogus
+  `Bucket` header, so releasing the isolate block hung or faulted.  POSIX
+  requires a `posix_memalign` result to be freeable.
+  - Fix: `compat.cpp` stores a magic word plus the base 16 bytes before
+    the aligned pointer and starts the alignment window at `base+48`, so
+    the marker can never land on the 32-byte `Bucket` header; APEX
+    `free()` recovers the base when it sees the magic
+    (`util/libcxx/compat.cpp`, `apex/src/ap/plan9/malloc.c`).
+  - Regression probe: `util/browser/apexfree.cc` via
+    `python3 util/browser/test-browser.py apexfree 64 65536`.  It faulted
+    before the fix and reaches `apexfree freed` after it.
+  - `d8` now runs its normal `OnExit(isolate, true)` teardown; the
+    temporary exit patch was removed.
 * One full run showed an intermittent `fault fail, no segment ... pc 0x0`
   in a stage process; the same binary passed on re-run, so it looks like
   the kernel's demand-load race rather than an application fault.

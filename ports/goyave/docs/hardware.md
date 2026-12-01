@@ -21,79 +21,71 @@ node adds `init=/init root=/dev/ram0 rw`.
 
 ## Interrupt controller and timers
 
-| Block | Address | IRQ(s) | Compatible |
-|---|---|---|---|
-| GIC-400 (dist + CPU) | `0x12001000`, `0x12002000` | — | `arm,cortex-a15-gic` |
-| Timer block 0 | `0xf5204000` | 118 | `sprd,scx35-timer` |
-| Timer block 1 | `0xf51f4000` | 28 | |
-| Timer block 2 | `0xf5202000` | 29 | |
-| Timer block 3 | `0xf5292000` | 119 | |
-| Timer block 4 | `0xf5294000` | 121 | |
+> **Important (`SCI_IOMAP`)**: All `0xf5......` addresses in Spreadtrum's 3.10
+> DTS are static Linux virtual addresses (`SCI_IOMAP_BASE = 0xf5000000` in
+> `arch/arm/mach-sc/include/mach/__hardware-sc8830.h`). Bare-metal / Harvey
+> drivers must use the physical addresses (`SPRD_*_PHYS`) below.
 
-The DTS uses the Spreadtrum timer, not the ARM generic timer. A Harvey port
-can prefer the generic timer if `CNTFRQ`/`CNTVCT` are usable (Cortex-A7), but
-the downstream tree is the reference.
+| Block | Physical (`SPRD_*_PHYS`) | Linux VA (`SCI_IOMAP`) | GIC IRQ (SPI+32) | Notes |
+|---|---|---|---|---|
+| GIC-400 (dist + CPU) | `0x12001000`, `0x12002000` | `0xf5011000` | — | `arm,cortex-a15-gic` |
+| AON Timer (`GPTIMER0`) | `0x40050000` | `0xf51f4000` | 60 (SPI 28) | 32768 Hz (`T0` `+0x00`, `T1` `+0x20`) |
+| AON Wakeup INTC | `0x40200000` | `0xf51fc000` | — | bit 2 = timers |
+| `APTIMER0` | `0x40220000` | `0xf5202000` | 61 (SPI 29) | |
+| `SYSCNT` | `0x40230000` | `0xf5204000` | 150 (SPI 118) | 1 kHz ms counter |
+| `AONCKG` | `0x402d0000` | `0xf5242000` | — | AON clock config |
+| `AONAPB` | `0x402e0000` | `0xf5250000` | — | `EB0` `+0x00`, `RTC_EB` `+0x10` |
+| `APTIMER1/2` | `0x40330000` / `0x40340000` | `0xf5292000` / `0xf5294000` | 151 / 153 | |
+| `APBREG` | `0x71300000` | `0xf53b0000` | — | `APB_EB` `+0x00` |
+| `INTC0..3` | `0x71400000..0x71700000` | `0xf53c0000..` | — | WFI wakeup mirrors |
 
 ## Serial
 
-| Port | Address | IRQ | Clock |
-|---|---|---|---|
-| `uart0` | `0xf5360000` | 2 | `clk_uart0` |
-| **`uart1` (console)** | **`0xf5362000`** | **3** | `clk_uart1` |
-| `uart2` | `0xf5364000` | 4 | `clk_uart2` |
-| `uart3` | `0xf5366000` | 5 | `clk_uart3` |
+| Port | Physical | Linux VA | GIC IRQ | Clock |
+|---|---|---|---|---|
+| `uart0` | `0x70000000` | `0xf5360000` | 34 (SPI 2) | `clk_uart0` |
+| **`uart1` (console)** | **`0x70100000`** | `0xf5362000` | **35 (SPI 3)** | `clk_uart1` |
+| `uart2` | `0x70200000` | `0xf5364000` | 36 (SPI 4) | `clk_uart2` |
+| `uart3` | `0x70300000` | `0xf5366000` | 37 (SPI 5) | `clk_uart3` |
 
-Driver: `drivers/tty/serial/serial_sprd.c` — **not 8250-compatible**. It is
-a Spreadtrum UART with its own register layout; a Harvey driver is a small
-new driver, not a reused one. Baud for the console is 115200 8N1.
+Driver: `drivers/tty/serial/serial_sprd.c` — **not 8250-compatible**. Baud for the console is 115200 8N1.
 
 ## Storage
 
-| Block | Address | IRQ | Notes |
-|---|---|---|---|
-| eMMC (`sdhci3`) | `0xf511c000` | 60 | 8-bit, non-removable, `sprd,sdhci-shark` |
-| SD card (`sdhci0`) | `0xf5117000` | 57 | 4-bit, card detect GPIO 0x47 |
-| Wi-Fi SDIO (`sdhci1`) | `0xf5118000` | 58 | BCM4343, 4-bit |
+| Block | Physical | Linux VA | GIC IRQ | Notes |
+|---|---|---|---|---|
+| eMMC (`sdhci3`) | `0x20600000` | `0xf511c000` | 92 (SPI 60) | 8-bit, non-removable, `sprd,sdhci-shark` |
+| SD card (`sdhci0`) | `0x20300000` | `0xf5117000` | 89 (SPI 57) | 4-bit, card detect GPIO 0x47 |
+| Wi-Fi SDIO (`sdhci1`) | `0x20400000` | `0xf5118000` | 90 (SPI 58) | BCM4343, 4-bit |
 
-`sdhci-shark` is an SDHCI core with Spreadtrum clock/reset/pinmap bits. A
-generic SDHCI host driver plus the Spreadtrum glue is the shortest path.
-EDK2's `SprdSdhciDxe`/`SprdEmmcDxe` are reference register banging, but the
-EDK2 port reports eMMC and delay as not working.
+`sdhci-shark` is an SDHCI core with Spreadtrum clock/reset/pinmap bits.
 
 ## USB
 
-| Block | Address | IRQ | Notes |
-|---|---|---|---|
-| `usb` | `0xf5116000` | 55 | `sprd,usb`, DWC OTG core |
+| Block | Physical | Linux VA | GIC IRQ | Notes |
+|---|---|---|---|---|
+| `usb` | `0x20200000` | `0xf5116000` | 87 (SPI 55) | `sprd,usb`, DWC OTG core |
 
 Driver: `drivers/usb/gadget/dwc_otg/`, with a Spreadtrum wrapper. Not xHCI.
 
 ## Display
 
-| Block | Address | IRQ | Notes |
-|---|---|---|---|
-| `sprdfb` | `0xf5122000`, `0xf5146000` | 46, 48, 49 | `sprd,sprdfb` |
-| Framebuffer memory | `0x9eef4000` | — | `0x708000`, 1024×600 |
-| Panel | — | — | VX5B3D, DSI video mode |
-| Backlight | — | — | `gen-panel-backlight` |
-| DSI panel node | — | — | `sprd,sprdfb-i2c-panel` |
-
-Panel init is `arch/arm/boot/dts/sprd-dsi-panel-vx5b3d-WSVGA_video.dtsi`
-plus the panel code in `drivers/video/sprdfb/`. The bootloader programs the
-display for its logo, and EDK2's `SimpleFbDxe` can use the framebuffer, so a
-first Harvey framebuffer might work by inheriting the bootloader's setup
-before writing a full DSI driver.
+| Block | Physical | Linux VA | GIC IRQ | Notes |
+|---|---|---|---|---|
+| `sprdfb` (`LCDC`, `DSI`) | `0x20800000`, `0x21800000` | `0xf5122000`, `0xf5146000` | 78, 80, 81 | `sprd,sprdfb` |
+| Framebuffer memory | `0x9eef4000` | — | — | `0x708000`, 1024×600 |
+| Panel | — | — | — | VX5B3D, DSI video mode |
 
 ## I2C and input
 
-| Bus | Address | Devices |
-|---|---|---|
-| `i2c0` | `0xf536a000` | camera sensors (`0x3c`, `0x21`) |
-| `i2c1` | `0xf536c000` | **Melfas MMS-449 touch `0x48`** |
-| `i2c2` | `0xf5370000` | K2HH accelerometer `0x1d`, SX9500 `0x28` |
-| `i2c3` | `0xf5372000` | — |
-| `i2c_gpio6` | GPIO 159/160 | SMB328 charger `0x34` |
-| `i2c_gpio7` | GPIO 150/151 | SM5504 `0x14` |
+| Bus | Physical | Linux VA | Devices |
+|---|---|---|---|
+| `i2c0` | `0x70500000` | `0xf536a000` | camera sensors (`0x3c`, `0x21`) |
+| `i2c1` | `0x70600000` | `0xf536c000` | **Melfas MMS-449 touch `0x48`** |
+| `i2c2` | `0x70700000` | `0xf5370000` | K2HH accelerometer `0x1d`, SX9500 `0x28` |
+| `i2c3` | `0x70800000` | `0xf5372000` | — |
+| `i2c_gpio6` | GPIO 159/160 | — | SMB328 charger `0x34` |
+| `i2c_gpio7` | GPIO 150/151 | — | SM5504 `0x14` |
 
 Touch driver: `drivers/input/touchscreen/mms_ts.c` (Melfas MMS-449), with
 max 1024×600. Keypad: `sprd,sci-keypad` at `0xf5208000`, plus a GPIO home

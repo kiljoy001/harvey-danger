@@ -1,5 +1,12 @@
-#define LMAC_BISECT 1
-#define LMAC_CNT 1
+/*
+ * Bisect scaffolding from the last round is kept as opt-in only.
+ * LMAC_BISECT shared the blob's AC table (the blob's our_instances is
+ * a local symbol, so a hybrid build had to globalize it with objcopy);
+ * LMAC_CNT added counters that the blob does not have.  Both are off
+ * for the standalone object and for the host test.
+ */
+/* #define LMAC_BISECT 1 */
+/* #define LMAC_CNT 1 */
 /*
  * lmac.c - Clean-room ESP8266 LMAC (lmac.o replacement).
  * Full header comment in lmac.h. Transliterated from the
@@ -91,14 +98,22 @@ typedef struct LmacAc {
 #ifdef LMAC_BISECT
 extern LmacAc our_instances[];	/* bisect: blob's table, shared */
 #else
-static LmacAc our_instances[12];	/* blob: 8 slots; 8..11 absorb timeout writes */
+/*
+ * The blob's table is 8 slots (288 bytes).  The TX-timeout status word
+ * carries 12 AC bits (16..27), and the blob indexes our_instances[0..11]
+ * for them, writing past its own table into adjacent BSS.  We keep 12
+ * slots so those writes are defined; slots 0..7 are byte-identical to
+ * the blob, 8..11 start zeroed.  This is the one deliberate layout
+ * divergence; see re/B41-LMAC.md.
+ */
+static LmacAc our_instances[12];
 #endif
 uint8_t lmacConfMib[36];		/* blob COMMON */
+uint32_t lmac_dbg[16];			/* pp.c telemetry slot; blob has none */
 #ifdef LMAC_CNT
-uint32_t lmac_dbg[16];
 #define LCNT(n) (lmac_dbg[(n)]++)
 #else
-#define LCNT(n)
+#define LCNT(n) ((void)0)
 #endif
 static uint32_t s_lmac_check_tx_hang[4]; /* .bss, 16 B */
 static uint8_t s_set_11b_plcp;		/* .bss */
@@ -465,8 +480,8 @@ lmacTxFrame(void *node_, uint32_t acidx)
 		lmacSetTxFrame(ac);
 	}
 	MEMW();
-	backoff = ((((1u << (ac->cw & 0x1f)) - 1) & LREG(REG_RNG)) *
-		0x183) / 100;
+	backoff = (((((1u << (ac->cw & 0x1f)) - 1) & LREG(REG_RNG)) *
+		 0x183) / 100) & 0xffffu;	/* blob: extui a4,a2,0,16 */
 	ac->state = 1;
 	if ((node->ctrl[1] & 2) != 0 &&
 	    ((uint8_t *)node->frame)[0] == 8 &&
@@ -1006,6 +1021,7 @@ dbg_lmac_show(void)
 		node = *(PpNode **)(base + (q + 1) * 0x10 + 8);
 		for (; node != NULL; node = node->next)
 			printf("[%d]=%p\n", n++, (void *)node);
+		printf("\n");
 		printf("tid=%d con=%d ifidx=%d nonqos=%d active=%d\n",
 			base[q * 0x10 + 0x20], base[q * 0x10 + 0x21],
 			base[q * 0x10 + 0x22], base[q * 0x10 + 0x23],
@@ -1018,17 +1034,20 @@ dbg_lmac_show(void)
 		node = *(PpNode **)(base + i * 8 + 0x98);
 		for (; node != NULL; node = node->next)
 			printf("[%d]=%p\n", n++, (void *)node);
+		printf("\n");
 	}
 	printf("done q:\n");
 	n = 0;
 	node = *(PpNode **)(base + 0xa8);
 	for (; node != NULL; node = node->next)
 		printf("[%d]=%p\n", n++, (void *)node);
+	printf("\n");
 	printf("rx q:\n");
 	n = 0;
 	node = *(PpNode **)(base + 0xb0);
 	for (; node != NULL; node = node->next)
 		printf("[%d]=%p\n", n++, (void *)node);
+	printf("\n");
 	printf("txCBmap=0x%x\n", *(uint32_t *)(base + 0xb8));
 	printf("acs:\n");
 	dbg_display_acs();

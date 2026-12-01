@@ -111,6 +111,12 @@ sysrfork(Ar0 *ar0, ...)
 	}
 
 	p = newproc();
+#ifdef ARM32TESTKSTACK
+	/* Poison the child's kstack before the Ureg copy: any frame slot the
+	 * trap return reads without writing it shows 0xa5 instead of a
+	 * plausible pc/psr. */
+	memset(p->kstack, 0xa5, KSTACK);
+#endif
 
 	if(flag & RFCORE){
 		if(!waserror()){
@@ -432,7 +438,11 @@ execac(Ar0 *ar0, int flags, char *ufile, char **argv)
 		print("execac: execaout returned 0 segs!\n");
 		error(Ebadexec);
 	case -1:
+#if defined(__arm__)
+		nldseg = elf32ldseg(chan, &entry, &ldseg, cputype, PGSZ);
+#else
 		nldseg = elf64ldseg(chan, &entry, &ldseg, cputype, PGSZ);
+#endif
 		if(nldseg == 0){
 			print("execac: elf64ldseg returned 0 segs!\n");
 			error(Ebadexec);

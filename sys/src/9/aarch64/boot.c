@@ -430,7 +430,8 @@ bootarchive(void)
 		return 0;
 	count = le32(base+12);
 	total = le32(base+16);
-	if(count > 64 || total > arm64bootarchsize || 24 + count*48 > total)
+	/* the table in devroot.c holds Nbootfiles-1 files (128) */
+	if(count > 127 || total > arm64bootarchsize || 24 + count*48 > total)
 		return 0;
 	n = 0;
 	for(i = 0; i < count; i++){
@@ -752,7 +753,11 @@ arm64kernelstart(Fdtinfo *info)
 	addbootfile("mount9", (u8 *)arm64mount9elf, sizeof(arm64mount9elf));
 	addbootfile("netexport", (u8 *)arm64netexportelf, sizeof(arm64netexportelf));
 	addbootfile("disvm", (u8 *)arm64disvmelf, sizeof(arm64disvmelf));
+	if(sizeof(arm64d8elf) > 1)	/* build/arm64-v8/d8 */
+		addbootfile("d8", (u8 *)arm64d8elf, sizeof(arm64d8elf));
 	addbootfile("hello.dis", (u8 *)arm64hellodis, sizeof(arm64hellodis));
+	if(sizeof(arm64spawndis) > 1)	/* the Dis threading self-test */
+		addbootfile("spawn.dis", (u8 *)arm64spawndis, sizeof(arm64spawndis));
 	addbootfile("usbpower", (u8 *)arm64usbpowerelf, sizeof(arm64usbpowerelf));
 	addbootfile("rc", (u8 *)arm64rcelf, sizeof(arm64rcelf));
 	addbootfile("echo", (u8 *)arm64echoelf, sizeof(arm64echoelf));

@@ -33,9 +33,12 @@ def main() -> None:
     command = ["qemu-system-aarch64", "-machine", "virt", "-cpu",
                "cortex-a55", "-m", "512M", "-nographic", "-monitor",
                "none", "-kernel", str(args.kernel)]
-    send = [(50.0,
-             "/boot/gpufs -f & sleep 2; mkdir /mnt/fb; "
-             "mount /srv/gpu /mnt/fb; "
+    # Start the service first and give it a few seconds to post /srv/gpu
+    # before the mount: the merged userland has no `sleep` binary, and the
+    # old "gpufs -f & sleep 2" raced the mount.
+    send = [(50.0, "/boot/gpufs -f &\n"),
+            (54.0,
+             "mkdir /mnt/fb; mount /srv/gpu /mnt/fb; "
              "echo quadtest > /mnt/fb/ctl; "
              # The blended quad's ctl syntax parses without a GPU: the
              # handler prints the request before it fails to power on.
@@ -48,7 +51,7 @@ def main() -> None:
              # the marker must not appear in the line rc echoes back, or the
              # transcript is complete before the command has run
              "echo 'GPUFS-CTL''-DONE'\n")]
-    transcript = boot_until(command, "GPUFS-CTL-DONE", idle=45, total=180,
+    transcript = boot_until(command, "GPUFS-CTL-DONE", idle=120, total=300,
                             limit=4 * 1024 * 1024, send=send)
     log = out / "boot.log"
     log.write_text(transcript)

@@ -90,15 +90,88 @@ oslopri(void)
 {
 }
 
+/*
+ * Emu's threads are Harvey processes that share memory (rfork RFMEM):
+ * the kernel gives each one a private copy of the stack at the same
+ * address, so up (which lives in a stack variable, see disvm.c) is per
+ * thread.
+ *
+ * A blocked VM thread waits on a user-level semaphore of its own
+ * (semacquire/semrelease, which work between RFMEM processes) rather
+ * than on a rendezvous.  A rendezvous can only pair two callers of the
+ * same tag, so it cannot broadcast: when the last Dis prog exits,
+ * cleanexit must wake *every* thread, including one that is waiting to
+ * be handed the interpreter, or the process rc forked would stay alive
+ * and the prompt would never come back.
+ */
+enum {
+	Maxvmt = 64,
+};
+
+typedef struct Vmt Vmt;
+struct Vmt {
+	Proc	*p;
+	i32	sem;
+};
+
+static Vmt	vmtab[Maxvmt];
+static Lock	vmtlk;
+static int	vmexiting;
+
+static void	threadexit(void);
+
+static Vmt*
+vmtlookup(Proc *p)
+{
+	Vmt *t, *avail;
+	int i;
+
+	lock(&vmtlk);
+	avail = nil;
+	for(i = 0; i < Maxvmt; i++){
+		t = &vmtab[i];
+		if(t->p == p){
+			unlock(&vmtlk);
+			return t;
+		}
+		if(avail == nil && t->p == nil)
+			avail = t;
+	}
+	if(avail == nil){
+		unlock(&vmtlk);
+		panic("disvm: more than %d VM threads", Maxvmt);
+	}
+	avail->p = p;
+	unlock(&vmtlk);
+	return avail;
+}
+
 void
 osblock(void)
 {
+	Vmt *t;
+
+	t = vmtlookup(up);
+	semacquire(&t->sem, 1);
+	if(vmexiting)
+		threadexit();
 }
 
 void
 osready(Proc *p)
 {
-	USED(p);
+	Vmt *t;
+
+	if(p == nil)
+		return;
+	t = vmtlookup(p);
+	semrelease(&t->sem, 1);
+}
+
+static void
+threadexit(void)
+{
+	pexit(nil, 0);
 }
 
 void
@@ -115,36 +188,102 @@ oslongjmp(void *regs, osjmpbuf env, int val)
 }
 
 /*
- * This host has no threads: one Harvey process runs one VM, on the stack
- * that disinit() drives with vmachine().  release() asks for a second VM
- * thread when its queue is empty; running vmachine() here would re-enter the
- * VM from inside the interpreter and never return.  The request is dropped
- * and the caller carries on -- acquire() finds isched.idle set by release()
- * and returns, so the syscall finishes on the same stack.  A second Dis
- * thread would need a thread-backed kproc and a per-thread up.
+ * A kproc is one more Harvey process sharing this process's memory, so
+ * the VM's scheduler can run on another stack while a syscall blocks.
+ * The child gets the new Proc (and a private up, from disvm.c's stack
+ * variable), then runs the requested entry point.
  */
 void
 kproc(char *name, void (*fn)(void *), void *arg, int flags)
 {
-	USED(name);
-	USED(fn);
-	USED(arg);
-	USED(flags);
+	Proc *p;
+	Pgrp *pg;
+	Fgrp *fg;
+	Egrp *eg;
+	int pid;
+
+	p = newproc();
+	if(p == nil)
+		panic("kproc: no memory");
+
+	if(flags & KPDUPPG){
+		pg = up->env->pgrp;
+		incref(&pg->r);
+		p->env->pgrp = pg;
+	}
+	if(flags & KPDUPFDG){
+		fg = up->env->fgrp;
+		incref(&fg->r);
+		p->env->fgrp = fg;
+	}
+	if(flags & KPDUPENVG){
+		eg = up->env->egrp;
+		incref(&eg->r);
+		p->env->egrp = eg;
+	}
+	p->env->uid = up->env->uid;
+	p->env->gid = up->env->gid;
+	kstrdup(&p->env->user, up->env->user);
+	strncpy(p->text, name, sizeof p->text - 1);
+	p->func = fn;
+	p->arg = arg;
+
+	pid = rfork(RFPROC|RFMEM|RFNOWAIT);
+	if(pid < 0)
+		return;
+	if(pid == 0){
+		up = p;
+		up->pid = up->sigid = getpid();
+		strncpy(up->text, name, sizeof up->text - 1);
+		fn(arg);
+		pexit(name, 0);
+	}
 }
 
 void
 pexit(char *msg, int freep)
 {
-	USED(msg);
+	Proc *p;
+
 	USED(freep);
-	exits("pexit");
+	lock(&procs.l);
+	p = up;
+	if(p != nil){
+		if(p->prev != nil)
+			p->prev->next = p->next;
+		else
+			procs.head = p->next;
+		if(p->next != nil)
+			p->next->prev = p->prev;
+		else
+			procs.tail = p->prev;
+	}
+	unlock(&procs.l);
+	_exits(msg != nil ? msg : "");
 }
 
 void
 cleanexit(int x)
 {
+	Vmt *t;
+	int i;
+
 	USED(x);
-	exits(nil);
+	/*
+	 * The VM has no progs left.  Wake every thread so each leaves
+	 * through threadexit(): a kproc thread leaving ends only that
+	 * Harvey process, but the process rc forked is one of them, and
+	 * its exit is what brings the prompt back.
+	 */
+	lock(&vmtlk);
+	vmexiting = 1;
+	unlock(&vmtlk);
+	for(i = 0; i < Maxvmt; i++){
+		t = &vmtab[i];
+		if(t->p != nil)
+			semrelease(&t->sem, 1);
+	}
+	threadexit();
 }
 
 void

@@ -747,6 +747,37 @@ quadrants mean a v flip or a sampler index off by one (the checker names
 the quadrant); a `draw frag TIMEOUT` means the fragment job never
 completed, and the same log's tiler/frag lines say which job.
 
+## Presenting an arbitrary surface
+
+`blit` turns the full-screen textured path into a present operation:
+
+```text
+blit                     a 1920x1080 gradient, allocated by gpufs
+blit <pa> <width> <height>   a caller-supplied 4K-aligned DMA surface
+```
+
+The source is mapped at `SrcVa` (0xb000000), and the texture descriptor is
+retargeted at submit time: surface pointer, row and surface stride, and the
+`width - 1` / `height - 1` fields.  The fragment shader still samples with
+`gl_FragCoord`, so the source is scaled across the panel; a 1920x1080
+source is a 1:1 copy.  The source is cleaned before submit, and the job's
+`JS_CONFIG` invalidates on completion.
+
+```text
+gpufs: ctl blit src 0x0 1920 x 1080
+gpufs: draw target scanout 0x20000000 stride 7680 full
+gpufs: draw blit src 0xd0011000 1920 x 1080 va 0xb000000
+gpufs: draw tiler PASS raw 0x2 js 0x0(ok) as 0x0 addr 0x0
+gpufs: draw frag PASS raw 0x1 js 0x0(ok) as 0x0 addr 0x0
+peek 0       0xff000000
+peek 4147200 0xff007f00
+peek 8294384 0xfffeff00
+```
+
+That is the display-present half of the GPU stack: the display service can
+hand `gpufs` the physical address of its composited surface and let the GPU
+write the scanout.
+
 ## The off-screen submit surface
 
 The first half of the submit interface: the same tested quad chain, but the
@@ -835,18 +866,19 @@ surface into the VOP's IOMMU at `PresentIova` (`0x20000000`, the same
 mapping path `fbmap()` uses for `FbIova`) and reprograms the fields
 `window()` already owns:
 
-- `Smart0YrgbMst` (`0x1c14`, the RGB master address) — the same register
-  the vendor VOP2 driver writes for a plane's Y/RGB address;
-- `Smart0Region0Ctrl` (`0x1c10`, bit 0) — the window enable, cleared while
-  the address changes and set after the commit;
-- `VopCfgDone` (`0x000`, `0x8001`) — global and VP0 config done, as
-  `window()` commits the initial scanout.
+| access | vendor / TRM source | RE finding |
+|---|---|---|
+| `Smart0Region0Ctrl` `0x1c10`, bit 0 | `rockchip_drm_vop2.h:295` (`RK3568_SMART_REGION0_CTRL` = `0x10` from the Smart0 base); `rockchip_drm_vop2.c:2069` `vop2_win_enable`, `:6932` `vop2_plane_atomic_update` | bit 0 is the window enable, 0 = off, 1 = on.  Written 0 while the address changes and 1 after the config-done write; the register is staged and takes effect at the frame sync, not immediately |
+| `Smart0YrgbMst` `0x1c14` | `rockchip_drm_vop2.h:296` (`RK3568_SMART_REGION0_YRGB_MST` = `0x14`); `rockchip_drm_vop2.c:6932` sets `yrgb_mst` in the plane update | 32-bit RGB master address, the VOP-IOMMU IOVA; no enable or flag bits in this word.  Written with `PresentIova` (`0x20000000`) while the window is disabled |
+| `VopCfgDone` `0x000` | `rockchip_drm_vop2.h:199` (`RK3568_REG_CFG_DONE` = `0x000`), `:356` (`RK3568_VOP2_GLB_CFG_DONE_EN` = bit 15); `rockchip_drm_vop2.c:1834`, `:1840` | write `0x8001` = global enable (bit 15) | VP0 (bit 0), the same value `window()` uses at init.  The vendor ORs in pending VP done bits because a later write can overwrite an earlier one; our write is VP0-only.  A VP bit clears when that frame takes effect (`:1618`, `vop2_wait_for_fs_by_done_bit_status` `:1628`) — that is the hardware frame-sync acknowledgment |
+| VOP IOMMU (not a VOP register) | `sys/src/9/aarch64/rkiommu.h:62-63`; `vop2.c:fbmap` | map the surface PA at `PresentIova` (`0x20000000`), unmapping the previous mapping first; the window reads through the VOP IOMMU, the same path the boot framebuffer uses at `FbIova` (`0x10000000`) |
 
-No other timing, format or layer field changes: the surface has the
-display's geometry, stride and XRGB8888 format, so the window descriptor is
-the proven one.  The VOP reads the surface through its IOMMU, not through
-the GPU's, so the handoff is an IOMMU PTE change plus the three fields
-above.
+The Smart0 block base `0x1c00` is the TRM's VOP2 Smart0 register block
+(RK3568 TRM Part 2, VOP2 chapter, register map); the vendor header gives
+the offsets from it.  No other timing, format or layer field changes: the
+surface has the display's geometry, stride and XRGB8888 format, so the
+window descriptor is the proven one.  The VOP reads the surface through its
+own IOMMU, not through the GPU's.
 
 The fence is reported in two places.  The GPU side is already synchronous:
 `submitat` waits for the tiler and fragment jobs and `JS_CONFIG` ends each
@@ -888,16 +920,15 @@ refers to the presented surface.
 
 ## What is next
 
-1. **A real submit interface.**  `clear` is a debug verb.  The display
-   service needs a buffered submission path: a shared surface, a job that
-   fills/copies it, and a fence to wait on before the CPU path touches the
-   same pixels.  `JS_CONFIG` already asks for end-of-job cache clean and
-   invalidate, so completion means the pixels are in DRAM.
-   The shared surface (mode 11) passed run 23, and the display handoff
-   (`present`) is implemented with the VOP IOMMU remap and the
-   display-sequence fence described above; a VBLANK fence needs the VOP
-   frame interrupt.
-2. **GPU-backed display surfaces.**  Have `o9display` allocate its
+1. **A real submit interface.**  `clear`, `blit` and the quad verbs are
+   debug verbs.  The display service needs a buffered submission path: a
+   shared surface, a job that fills/copies it, a fence to wait on before
+   the CPU path touches the same pixels, and a queue rather than one
+   synchronous submit.  `JS_CONFIG` already asks for end-of-job cache clean
+   and invalidate, so completion means the pixels are in DRAM.
+   The shared surface (mode 11) and the display handoff (`present`, with
+   the VOP IOMMU remap and the display-sequence fence) are implemented; a
+   submit queue and a VBLANK fence (the VOP frame interrupt) remain.
    composited surface from the same DMA pool the GPU can map, blit with the
    GPU, and keep the CPU memdraw path as the fallback when submission fails.
 3. ~~**An arbitrary-rect blit.**~~  Done by the textured quad: the quad's

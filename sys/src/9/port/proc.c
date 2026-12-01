@@ -156,7 +156,7 @@ schedinit(void) /* never returns */
 			break;
 		case Moribund:
 			up->state = Dead;
-			stopac();
+			stopac(up);
 			edfstop(up);
 			if(up->edf)
 				free(up->edf);
@@ -1224,7 +1224,7 @@ addbroken(Proc *p)
 	broken.p[broken.n++] = p;
 	qunlock(&broken.QLock);
 
-	stopac();
+	stopac(up);
 	edfstop(up);
 	p->state = Broken;
 	p->psstate = 0;
@@ -1421,7 +1421,7 @@ pexit(char *exitstr, int freemem)
 	lock(&procalloc.l);
 	lock(&pga.l);
 
-	stopac();
+	stopac(up);
 	//stopnixproc();
 	edfstop(up);
 	up->state = Moribund;
@@ -1569,7 +1569,9 @@ procflushseg(Segment *s)
 		return;
 
 	/* Ask the other CPUs to flush now instead of at the next clock. */
+#if defined(__aarch64__)
 	arm64ipi();
+#endif
 
 	/*
 	 *  wait for all processors to take a clock interrupt
@@ -1732,7 +1734,7 @@ procctl(Proc *p)
 		if(p != up)
 			panic("procctl: stopac: p != up");
 		spllo();
-		stopac();
+		stopac(up);
 		return;
 	}
 }

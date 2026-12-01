@@ -36,3 +36,28 @@ single_gcc_toolchain("harvey_arm64") {
     v8_current_cpu = "arm64"
   }
 }
+
+# Harvey/AMD64 target toolchain: the 9front APEX runtime (libap), libc++,
+# and the linker script the kernel's ELF loader accepts.
+single_gcc_toolchain("harvey_amd64") {
+  cc = "$_harvey/util/amd64/x86_64-clang"
+  cxx = "$_harvey/util/amd64/x86_64-clang++"
+  ar = "llvm-ar"
+  ld = "$_harvey/util/amd64/x86_64-clang++"
+  nm = "llvm-nm"
+  readelf = "llvm-readelf"
+
+  extra_cppflags = "-Wno-unknown-warning-option -Wno-shorten-64-to-32 " +
+                   "-Wno-implicit-fallthrough -Wno-invalid-noreturn " +
+                   "-Wno-unused-const-variable -Wno-ctad-maybe-unsupported -Wno-unused-function " +
+                   "-D__harvey__"
+
+  toolchain_args = {
+    current_cpu = "x64"
+    current_os = "linux"
+    is_clang = true
+    use_custom_libcxx = false
+    use_sysroot = false
+    v8_current_cpu = "x64"
+  }
+}

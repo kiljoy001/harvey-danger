@@ -36,8 +36,14 @@
 		"mem": "256M",
 		"devices": [
 			"usb@fcc00000",
+			"usb@fd800000",
+			"usb@fd840000",
+			"usb@fd880000",
+			"usb@fd8c0000",
 			"usb2phy@fe8a0000",
-			"syscon@fdca0000"
+			"usb2phy@fe8b0000",
+			"syscon@fdca0000",
+			"syscon@fdca8000"
 		],
 		"dtb": "lkl-usb.dtb",
 		"setup": "usb"
