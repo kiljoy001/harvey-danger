@@ -542,6 +542,33 @@ draw 7  ->  0xffbf8040 at the sampled pixel
 draw 8  ->  TL 0xffff0000  TR 0xff0000ff  BL 0xff00ff00  BR 0xffffffff
 ```
 
+## Blending: a quad over a destination
+
+The same descriptor, with `internal.mode = FIXED_FUNCTION` and the equation
+`A + B*C`, expresses source-over.  Mesa's packer
+(`pan_blend_to_fixed_function_equation` in `pan_blend.c`) chooses `A = Dest`,
+`B = Src - Dest`, `C = Src Alpha`, which is `D + (S - D)*Sa = S*Sa +
+D*(1 - Sa)`; `Load Destination` (bit 0) must be set so the tile carries `D`.
+Packed with `pan_pack` from `v7.xml`, the 16-byte descriptor is:
+
+```text
+blend 00000201 f0503503 0000005a 000ed000
+```
+
+Word 0 is load-destination plus enable, word 1 is the RGB and alpha
+functions (0x503 each) and colour mask 0xf, word 2 is fixed-function mode,
+four components and alpha-one-store, and word 3 keeps the RGBA8/F16
+conversion.  `quadtest` draws red at alpha 0x80 over blue and requires the
+scanout to read `0x80007f` (two counts of rounding are allowed; the varying
+carries alpha as fp16).  `gpufs` writes the destination into the per-draw
+render-target clear and into the scanout under the quad, so the tile is the
+destination whether the hardware starts from the clear or loads the image,
+and the ctl form is
+
+```text
+echo quad <x> <y> <w> <h> <colour> [<colour>] blend [<dst>] > /srv/gpu/ctl
+```
+
 ## What is next
 
 1. **A real submit interface.**  `clear` is a debug verb.  The display

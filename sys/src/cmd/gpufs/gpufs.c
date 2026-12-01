@@ -345,6 +345,15 @@ model(u32 id)
 static int fbonly;		/* -f: serve fbdump without a GPU */
 static int quadx, quady, quadw = 64, quadh = 64;
 static u32 quadc0 = 0xff0000ff, quadc1 = 0xff0000ff;
+/*
+ * A blended quad writes src*Sa + dst*(1-Sa) instead of src (v7.xml:590-599
+ * BLEND, 520-534 the equation, 574-582 fixed-function).  The destination is
+ * the per-draw render-target clear, which the tilebuffer starts from, and
+ * quadtest also paints it into the scanout so the tile is blue whether the
+ * hardware starts from the clear or loads the image.
+ */
+static int quadblend;
+static u32 quaddst;
 
 static char *
 statustext(Gpu *g, char *buf, int nbuf)
@@ -1611,20 +1620,50 @@ gpudraw(Gpu *g, int mode)
 				print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
 				      FbVa, fi.pa, fi.stride, quadx, quady,
 				      quadw, quadh);
+				print("gpufs: draw quad blend %s src %#ux",
+				      quadblend ? "alpha" : "opaque", quadc0);
+				if(quadblend)
+					print(" dst %#ux", quaddst);
+				print("\n");
 				/*
 				 * The tiler bins a 64x64 quad at the 2048px
 				 * hierarchy level (the 32px level is too
 				 * small), so the fragment job's 16px bound
 				 * has no polygon and only applies the
-				 * render-target clear to its tiles.  Make
-				 * that clear the per-draw colour constant:
-				 * the quad then shows quadc0, and the bound
-				 * plus scissor keep it to the rect.
+				 * render-target clear to its tiles unless
+				 * the varying pass draws it.  The clear is
+				 * the tilebuffer's initial colour: black for
+				 * an opaque quad (the shader writes the
+				 * quad colour), the destination for a
+				 * blended one.
 				 */
-				d[0xB0/4 + 0] = 0;
-				d[0xB0/4 + 1] = 0;
-				d[0xB0/4 + 2] = 0;
-				d[0xB0/4 + 3] = 0;
+				{
+					u32 clr = quadblend ? quaddst : 0;
+
+					d[0xB0/4 + 0] = clr;
+					d[0xB0/4 + 1] = clr;
+					d[0xB0/4 + 2] = clr;
+					d[0xB0/4 + 3] = clr;
+				}
+				if(quadblend){
+					/*
+					 * src-alpha / one-minus-src-alpha,
+					 * packed from v7.xml:497-534 and
+					 * 574-599: A=Dest, B=Src-Minus-
+					 * Dest, C=Src-Alpha gives
+					 * D + (S - D)*Sa = S*Sa + D*(1-Sa).
+					 * Load destination is what makes the
+					 * tile carry D; the opaque capture's
+					 * words have it clear.  pan_blend.c
+					 * packs the same equation.
+					 */
+					u32 *bl = (u32 *)(pool + 0x9280);
+
+					bl[0] = 0x201;		/* load dest, enable */
+					bl[1] = 0xf0503503;	/* RGB/alpha fn, mask 15 */
+					bl[2] = 0x5a;		/* fixed fn, 4 comps */
+					bl[3] = 0xed000;	/* R8G8B8A8 <- F16 */
+				}
 				/*
 				 * Cull both faces in the tiler's draw (DRAW
 				 * bits 6/7, v7.xml:655-657; panvk sets them
@@ -2125,6 +2164,42 @@ fbword(u64 off, u32 *v)
 	return 0;
 }
 
+/*
+ * The blend the fixed-function descriptor describes, in the same integer
+ * arithmetic the 8-bit conversion rounds with: src*Sa + dst*(1-Sa).
+ */
+static u32
+blendover(u32 src, u32 dst)
+{
+	u32 sa, out;
+	int sh;
+
+	sa = (src >> 24) & 0xff;
+	out = 0;
+	for(sh = 16; sh >= 0; sh -= 8){
+		u32 sc, dc;
+
+		sc = (src >> sh) & 0xff;
+		dc = (dst >> sh) & 0xff;
+		out |= ((sc*sa + dc*(255 - sa) + 127)/255) << sh;
+	}
+	return out;
+}
+
+/* The three colour channels within tol of each other; X is not compared. */
+static int
+near(u32 a, u32 b, int tol)
+{
+	int sh, d;
+
+	for(sh = 16; sh >= 0; sh -= 8){
+		d = (int)((a >> sh) & 0xff) - (int)((b >> sh) & 0xff);
+		if(d > tol || d < -tol)
+			return 0;
+	}
+	return 1;
+}
+
 static void
 quadtest(Gpu *g)
 {
@@ -2145,7 +2220,7 @@ quadtest(Gpu *g)
 	};
 	Fbinfo fi;
 	int i, ok, x, y;
-	u32 v, v0, v1, c;
+	u32 v, v0, v1, c, want;
 
 	if(fbinfo(&fi) < 0){
 		print("gpufs: quadtest: no scanout buffer\n");
@@ -2157,6 +2232,47 @@ quadtest(Gpu *g)
 	gpuclr(g, 0xff000000, 1920, 1080, 0, 0, 0, 0, 0);
 
 	ok = 1;
+	/*
+	 * A blended quad before the opaque ones, over a blue destination:
+	 * red at half alpha must read back as 0x80007f (within rounding).
+	 * Both the per-draw clear and the scanout under the quad carry the
+	 * destination, so the tile is blue whether the blend starts from the
+	 * clear colour or loads the image (see the BLEND descriptor's Load
+	 * Destination, v7.xml:591).
+	 */
+	x = 1800;
+	y = 200;
+	quadx = x - 32;
+	quady = y - 32;
+	quadw = quadh = 64;
+	quadc0 = quadc1 = 0x80ff0000;	/* red, 50% alpha */
+	quadblend = 1;
+	quaddst = 0xff0000ff;		/* blue */
+	want = blendover(quadc0, quaddst);
+	print("gpufs: quadtest blend background %#ux\n", quaddst);
+	gpuclr(g, quaddst, 1920, 1080, 0, 0, 0, 0, 0);
+	gpudraw(g, 9);
+	quadblend = 0;
+	if(fbword((u64)y*fi.stride + (u64)x*4, &v) < 0 ||
+	   fbword((u64)(y - 16)*fi.stride + (u64)(x - 16)*4, &v0) < 0 ||
+	   fbword((u64)(y + 16)*fi.stride + (u64)(x + 16)*4, &v1) < 0){
+		print("gpufs: quadtest blend: read %d,%d: %r\n", x, y);
+		ok = 0;
+	}else{
+		print("gpufs: quadtest blend %#ux over %#ux at %d,%d -> %#ux %#ux %#ux expect %#ux %s\n",
+		      quadc0, quaddst, x, y, v0, v, v1, want,
+		      near(v0, want, 2) && near(v, want, 2) &&
+		      near(v1, want, 2) ? "ok" : "WRONG");
+		if(!(near(v0, want, 2) && near(v, want, 2) &&
+		     near(v1, want, 2)))
+			ok = 0;
+	}
+	/*
+	 * The picture at the end is the four opaque quads on black, as the
+	 * PNG check expects, so the blend's background does not survive.
+	 */
+	print("gpufs: quadtest clear black\n");
+	gpuclr(g, 0xff000000, 1920, 1080, 0, 0, 0, 0, 0);
 	for(i = 0; i < (int)nelem(t); i++){
 		x = 200 + i*400;
 		y = 200;
@@ -2664,7 +2780,8 @@ static void
 fswrite(Req *r, void *aux)
 {
 	Gpu *g;
-	char cmd[32];
+	/* "quad <x> <y> <w> <h> <c> [c] [blend [dst]]" needs more than 32. */
+	char cmd[128];
 	int n;
 
 	g = aux;
@@ -2884,27 +3001,40 @@ fswrite(Req *r, void *aux)
 		qunlock(&g->lk);
 		return;
 	}
-	/* "quad" alone, or "quad <x> <y> <w> <h> <c> [c]": not a prefix, so a
-	 * later command cannot be hidden behind it. */
+	/* "quad" alone, or "quad <x> <y> <w> <h> <c> [c] [blend [dst]]": not a
+	 * prefix, so a later command cannot be hidden behind it. */
 	if(strcmp(cmd, "quad") == 0 || strncmp(cmd, "quad ", 5) == 0){
-		char *q;
+		char *q, *t;
 
 		quadx = quady = 0;
 		quadw = quadh = 64;
 		quadc0 = quadc1 = 0xff0000ff;
+		quadblend = 0;
+		quaddst = 0;
 		if(cmd[4] == ' '){
 			quadx = strtoul(cmd + 5, &q, 0);
 			quady = strtoul(q, &q, 0);
 			quadw = strtoul(q, &q, 0);
 			quadh = strtoul(q, &q, 0);
 			quadc0 = strtoul(q, &q, 0);
-			if(*q != 0)
+			quadc1 = quadc0;
+			for(t = q; *t == ' '; t++)
+				;
+			if(strncmp(t, "blend", 5) == 0 &&
+			   (t[5] == 0 || t[5] == ' ')){
+				quadblend = 1;
+				for(t += 5; *t == ' '; t++)
+					;
+				if(*t != 0)
+					quaddst = strtoul(t, &q, 0);
+			}else if(*q != 0)
 				quadc1 = strtoul(q, &q, 0);
-			else
-				quadc1 = quadc0;
 		}
-		print("gpufs: ctl quad %d,%d %ud x %ud %#ux -> %#ux\n",
+		print("gpufs: ctl quad %d,%d %ud x %ud %#ux -> %#ux",
 		      quadx, quady, quadw, quadh, quadc0, quadc1);
+		if(quadblend)
+			print(" blend over %#ux", quaddst);
+		print("\n");
 		if(g->powered || pmuon(g) == 0){
 			gpudraw(g, 9);
 			r->ofcall.count = r->ifcall.count;
