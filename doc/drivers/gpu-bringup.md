@@ -644,14 +644,20 @@ fixture: the checker must name the truncated position buffer and the zeroed
 varying buffer.  The same clean was added for the debug local buffer in
 `gpuclr`.
 
+Run 22 (image `fcc8c802…`) passed: all seven quads (blend, the two
+textured draws and the four solids), `fbd dma clean` on every draw,
+`HARVEY-ARM64 GPU QUAD PASS`, and `test_gpufs_fbd.py` reports `PASS: 7
+quad(s), 0 problem(s)`.  The log is `util/arm64/testdata/quad-fbd-hw22.log`.
+
 ### Board run: the textured quad
 
-Image `fcc8c802…` is the one to stage: the textured and source-rectangle
-draws plus the cached-chunk clean.  (`225c9c99…` is the textured-quad-only
-build and `aa4579aa…` is the source-rectangle build run 21 showed the
-regression on; both have the missing clean.)  The logs differ in the number
-of textured draws and the `tex` suffix on the target line, and
-`test_gpufs_fbd.py` accepts all three formats.
+Image `fcc8c802…` is the one that was staged and passed run 22: the
+textured and source-rectangle draws plus the cached-chunk clean.
+(`225c9c99…` is the textured-quad-only build and `aa4579aa…` is the
+source-rectangle build run 21 showed the regression on; both have the
+missing clean.)  The logs differ in the number of textured draws and the
+`tex` suffix on the target line, and `test_gpufs_fbd.py` accepts all three
+formats.
 
 At the shell:
 

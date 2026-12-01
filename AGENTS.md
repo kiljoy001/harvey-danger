@@ -383,9 +383,12 @@ true when written: check the code and `git log` before relying on them.
   prints `fbd dma clean pool=… heap=… var=… pos=…`; the checker validates
   that line when present, and `testdata/quad-fbd-hw21-bad.log` is the
   negative fixture (truncated positions + zeroed varying must be named).
-  The board procedure and expected lines are in
-  `doc/drivers/gpu-bringup.md`.  The next item (a real submit interface)
-  needs the display service and a fence, so it has no host-only step.
+  Board run 22 (image `fcc8c802`) passed: seven quads, `fbd dma clean` on
+  every draw, `test_gpufs_fbd.py` `PASS: 7 quad(s), 0 problem(s)`
+  (`testdata/quad-fbd-hw22.log`).  The board procedure and expected lines
+  are in `doc/drivers/gpu-bringup.md`.  The next item (a real submit
+  interface) needs the display service and a fence, so it has no host-only
+  step.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The
