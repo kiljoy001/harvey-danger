@@ -76,11 +76,25 @@ rebootdl_hang_seq(RebootOp *ops, int max, unsigned cnt)
 
 	if(ops == 0)
 		return -1;
+	/* The full vendor magic: INFORM2 (sec-reboot.c:93), INFORM3
+	 * (:105-106), ANA_RST_STATUS (watchdog.c:47-49). */
+	n = addop(ops, max, n, RebootOpRaw, RebootRegInform2, RebootInform2);
 	n = addop(ops, max, n, RebootOpRaw, RebootRegInform3,
 		rebootdl_magic(RebootDownload));
+	n = addop(ops, max, n, RebootOpRaw, RebootRegAnaRstStatus,
+		RebootHwrstNormal);
+	/* Stop the AP and CA7 watchdogs; the stock kernel feeds all three
+	 * (FEED_ALL_WDG, watchdog.h:127-133), but our kick only feeds the
+	 * chip.  DISABLE_ALL_WDG clears AP CNT|RST and CA7 CNT|RST|INT
+	 * (watchdog.h:146-151); the controls are direct MMIO
+	 * (glb.c:69-78), unlike the ADI chip WDG. */
+	n = addop(ops, max, n, RebootOpMmioClear, RebootRegApWdgCtrl,
+		RebootApWdgStop);
+	n = addop(ops, max, n, RebootOpMmioClear, RebootRegCa7WdgCtrl,
+		RebootCa7WdgStop);
 	if(n < 0)
 		return -1;
-	/* The watchdog ops go after the magic; append by shifting the base. */
+	/* The chip watchdog ops go after the magic; append by shifting. */
 	{
 		RebootOp w[16];
 		int i, m;

@@ -139,6 +139,8 @@ rebootdl_regaddr(int reg)
 	case RebootRegWdgLoadLow:	return Wdg + WdgLoadLow;
 	case RebootRegWdgIntRaw:	return Wdg + WdgIntRaw;
 	case RebootRegWdgLock:		return Wdg + WdgLock;
+	case RebootRegApWdgCtrl:	return RebootApWdgCtrl;
+	case RebootRegCa7WdgCtrl:	return RebootCa7WdgCtrl;
 	}
 	return 0;
 }
@@ -165,6 +167,9 @@ rebootdl_runop(RebootOp *op)
 			microdelay(1);
 		}
 		return -1;
+	case RebootOpMmioClear:
+		mmwr(a, mmrd(a) & ~op->val);
+		return 0;
 	}
 	return -1;
 }

@@ -53,6 +53,7 @@ enum {
 	RebootOpSet = 0,	/* read-modify-write OR */
 	RebootOpRaw = 1,	/* 32-bit store of the 16-bit value */
 	RebootOpPoll = 2,	/* read until (value & val) == 0 */
+	RebootOpMmioClear = 3,	/* direct MMIO read/AND ~val/write */
 };
 
 enum {
@@ -66,6 +67,8 @@ enum {
 	RebootRegWdgLoadLow,
 	RebootRegWdgIntRaw,
 	RebootRegWdgLock,
+	RebootRegApWdgCtrl,
+	RebootRegCa7WdgCtrl,
 };
 
 enum {
@@ -76,6 +79,10 @@ enum {
 	RebootWdgRstEn	 = 1 << 3,
 	RebootWdgLdBsy	 = 1 << 4,	/* watchdog.h:115 */
 	RebootHwrstNormal = 0x40,	/* watchdog.h:219 */
+	RebootApWdgCtrl = 0x40290008,	/* SPRD_WDG_PHYS + 0x08 */
+	RebootCa7WdgCtrl = 0x40320008,	/* SPRD_CA7WDG_PHYS + 0x08 */
+	RebootApWdgStop = (1 << 1) | (1 << 3),	/* CNT_EN|RST_EN */
+	RebootCa7WdgStop = (1 << 1) | (1 << 3) | (1 << 0), /* +INT_EN */
 };
 
 typedef struct RebootOp RebootOp;
