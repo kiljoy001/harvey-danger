@@ -248,8 +248,9 @@ arm32rebootnormal(void)
 void
 arm32rebootcmd(int argc, char **argv)
 {
-	if(argc > 0 && argv != nil && argv[0] != nil &&
-	   strcmp(argv[0], "download") == 0)
+	const char *cmd = argc > 0 && argv != nil ? argv[0] : nil;
+
+	if(rebootdl_mode(cmd) == RebootDownload)
 		arm32rebootdownload();
 	arm32rebootnormal();
 }

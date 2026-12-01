@@ -171,10 +171,11 @@ countdown for a proof flash.
   the timer interrupt.  Normal running keeps kicking; a hang stops the
   kicks and the watchdog resets to Odin.  A normal `reboot` clears the
   magic first.  The sequence is the host-tested table below.
-- **Command**: port `rebootcmd` gets a hook; the arm32 hook handles
-  `download` (and plain `reboot` clears the magic).  This makes
-  `echo reboot download > '#c/reboot'` work, and the USB console can call
-  the same hook later.
+- **Command**: port `rebootcmd` gets a hook; the arm32 hook uses
+  `rebootdl_mode()` (host-tested) to map `download` to the download path
+  and plain `reboot`/nil to a normal reset that clears the magic.  This
+  makes `echo reboot download > '#c/reboot'` work, and the USB console can
+  call the same hook later.
 - **Proof image**: `ARM32TESTREBOOTDL=1` (build-only) auto-calls the
   command after a 15 s printed countdown.
 

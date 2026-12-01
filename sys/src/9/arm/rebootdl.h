@@ -21,6 +21,13 @@ enum {
 /* SPRD_INFORM3 value: prefix | mode (the download path is mode 1). */
 unsigned rebootdl_magic(unsigned mode);
 
+/*
+ * Parse the console/rc reboot argument: nil, "" or "reboot" -> RebootNone;
+ * "download" -> RebootDownload; anything else -> -1.  The '#c/reboot'
+ * command path is devcons.c:1333-1352 -> rebootcmd.c:56-62.
+ */
+int rebootdl_mode(const char *cmd);
+
 /* The vendor formula, copied exactly (watchdog.c:59). */
 unsigned rebootdl_wdgcount(unsigned ms);
 

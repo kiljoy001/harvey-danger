@@ -121,3 +121,23 @@ rebootdl_reboot_seq(RebootOp *ops, int max, unsigned mode)
 	}
 	return n;
 }
+
+static int
+streq(const char *a, const char *b)
+{
+	while(*a != 0 && *a == *b){
+		a++;
+		b++;
+	}
+	return *a == *b;
+}
+
+int
+rebootdl_mode(const char *cmd)
+{
+	if(cmd == 0 || cmd[0] == 0 || streq(cmd, "reboot"))
+		return RebootNone;
+	if(streq(cmd, "download"))
+		return RebootDownload;
+	return -1;
+}

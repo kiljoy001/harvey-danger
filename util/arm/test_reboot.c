@@ -80,6 +80,14 @@ main(void)
 			(unsigned)-1);
 	}
 
+	/* Console/rc command parser, host-testable part. */
+	check("cmd download", (unsigned)rebootdl_mode("download"),
+		RebootDownload);
+	check("cmd reboot", (unsigned)rebootdl_mode("reboot"), RebootNone);
+	check("cmd nil", (unsigned)rebootdl_mode(0), RebootNone);
+	check("cmd empty", (unsigned)rebootdl_mode(""), RebootNone);
+	check("cmd unknown", (unsigned)rebootdl_mode("foo"), (unsigned)-1);
+
 	if(fails)
 		printf("%d reboot case(s) FAILED\n", fails);
 	else
