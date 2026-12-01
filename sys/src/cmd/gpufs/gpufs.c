@@ -355,6 +355,13 @@ static u32 quadc0 = 0xff0000ff, quadc1 = 0xff0000ff;
  */
 static int quadblend;
 static u32 quaddst;
+/*
+ * The source rectangle the textured quad maps onto its screen rect, in
+ * normalized texture coordinates.  The ctl and quadtest take texels out of
+ * the 64x64 source and divide by 64; this is what makes the quad a blit of
+ * an arbitrary source rectangle, not just the whole texture.
+ */
+static float quadu0, quadv0, quadu1 = 1, quadv1 = 1;
 
 static char *
 statustext(Gpu *g, char *buf, int nbuf)
@@ -1154,12 +1161,14 @@ quadverts(void *p, int tex)
 			q[2] = xyz[i*4+2];
 			q[3] = xyz[i*4+3];
 			if(tex){
-				/* The texture's 0..1 box over the quad, with v
-				 * increasing down the screen: the blit's
-				 * proven orientation (its uv is FragCoord
-				 * over the frame). */
-				q[4] = (sx[i] - quadx) / quadw;
-				q[5] = (sy[i] - quady) / quadh;
+				/* The texture's source rectangle over the quad,
+				 * with v increasing down the screen: the
+				 * blit's proven orientation (its uv is
+				 * FragCoord over the frame). */
+				q[4] = quadu0 + (sx[i] - quadx) / quadw *
+				       (quadu1 - quadu0);
+				q[5] = quadv0 + (sy[i] - quady) / quadh *
+				       (quadv1 - quadv0);
 				q[6] = 0;
 				q[7] = 1;
 			}else if(i == 0 || i == 1 || i == 3){
@@ -1665,9 +1674,12 @@ gpudraw(Gpu *g, int mode)
 				u32 tx = (u32)(quadx >> TileShift);
 
 				if(mode == 10){
-					print("gpufs: draw quad tex target %#llux pa %#llux stride %ud rect %d,%d %udx%ud src %#llux\n",
+					print("gpufs: draw quad tex target %#llux pa %#llux stride %ud rect %d,%d %udx%ud src %#llux tex %d,%d %udx%ud\n",
 					      FbVa, fi.pa, fi.stride, quadx, quady,
-					      quadw, quadh, SrcVa);
+					      quadw, quadh, SrcVa,
+					      (int)(quadu0*64), (int)(quadv0*64),
+					      (int)(quadu1*64) - (int)(quadu0*64),
+					      (int)(quadv1*64) - (int)(quadv0*64));
 					print("gpufs: draw quad tex blend opaque\n");
 				}else{
 					print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
@@ -2283,6 +2295,72 @@ near(u32 a, u32 b, int tol)
 	return 1;
 }
 
+/*
+ * The colour of a texel of the 64x64 four-quadrant source the blit samples:
+ * x < 32 and y < 32 red, y < 32 blue, y >= 32 green, else white.
+ */
+static u32
+texquadcol(int tx, int ty)
+{
+	if(ty < 32)
+		return tx < 32 ? 0x00ff0000 : 0x000000ff;
+	return tx < 32 ? 0x0000ff00 : 0x00ffffff;
+}
+
+/*
+ * Draw the source rectangle (u0,v0)+(uw,vh) texels of the 64x64 texture
+ * into a w x w screen rectangle at x,y, read the four destination quarters
+ * back and compare them with the source texels they sample.  This is the
+ * arbitrary-rect blit: the destination rect comes from the quad geometry,
+ * the source rect from the per-vertex UVs.
+ */
+static void
+textest(Gpu *g, Fbinfo *fi, int x, int y, int w,
+        int u0, int v0, int uw, int vh, int *ok)
+{
+	int qx[4], qy[4], k;
+	u32 got[4], expect[4], v;
+
+	quadx = x;
+	quady = y;
+	quadw = quadh = w;
+	quadu0 = u0 / 64.0;
+	quadv0 = v0 / 64.0;
+	quadu1 = (u0 + uw) / 64.0;
+	quadv1 = (v0 + vh) / 64.0;
+	gpudraw(g, 10);
+	qx[0] = x + w/4;	qy[0] = y + w/4;	/* TL */
+	qx[1] = x + 3*w/4;	qy[1] = y + w/4;	/* TR */
+	qx[2] = x + w/4;	qy[2] = y + 3*w/4;	/* BL */
+	qx[3] = x + 3*w/4;	qy[3] = y + 3*w/4;	/* BR */
+	for(k = 0; k < 4; k++){
+		double fx = (k == 1 || k == 3) ? 0.75 : 0.25;
+		double fy = (k >= 2) ? 0.75 : 0.25;
+
+		expect[k] = texquadcol((int)(u0 + fx*uw),
+		                       (int)(v0 + fy*vh));
+		if(fbword((u64)qy[k]*fi->stride + (u64)qx[k]*4, &v) < 0){
+			print("gpufs: quadtest tex: read %d,%d: %r\n",
+			      qx[k], qy[k]);
+			got[k] = 0;
+			*ok = 0;
+			continue;
+		}
+		got[k] = v;
+	}
+	print("gpufs: quadtest tex %d,%d %udx%ud -> TL %#ux TR %#ux BL %#ux BR %#ux %s\n",
+	      x, y, w, w, got[0], got[1], got[2], got[3],
+	      (got[0] & 0xffffff) == expect[0] &&
+	      (got[1] & 0xffffff) == expect[1] &&
+	      (got[2] & 0xffffff) == expect[2] &&
+	      (got[3] & 0xffffff) == expect[3] ? "ok" : "WRONG");
+	if((got[0] & 0xffffff) != expect[0] ||
+	   (got[1] & 0xffffff) != expect[1] ||
+	   (got[2] & 0xffffff) != expect[2] ||
+	   (got[3] & 0xffffff) != expect[3])
+		*ok = 0;
+}
+
 static void
 quadtest(Gpu *g)
 {
@@ -2352,49 +2430,21 @@ quadtest(Gpu *g)
 	}
 	/*
 	 * Milestone B: the textured quad.  The quad geometry from mode 9
-	 * with the blit's 64x64 four-quadrant source, mapped 0..1 across a
+	 * with the blit's 64x64 four-quadrant source mapped across a
 	 * 128x128 rect.  Its four quadrant centres must read what the blit
-	 * has always shown: TL red, TR blue, BL green, BR white.  A flipped
-	 * v or a wrong sampler index swaps them, so this is the sampler's
-	 * own orientation check.
+	 * has always shown: TL red, TR blue, BL green, BR white.
 	 */
-	x = 900;
-	y = 500;
-	quadx = x;
-	quady = y;
-	quadw = quadh = 128;
-	gpudraw(g, 10);
-	{
-		int qx[4], qy[4], k;
-		u32 got[4];
-		u32 expect[4] = { 0x00ff0000, 0x000000ff, 0x0000ff00,
-		                  0x00ffffff };
-
-		qx[0] = x + quadw/4;	qy[0] = y + quadh/4;	/* TL */
-		qx[1] = x + 3*quadw/4;	qy[1] = y + quadh/4;	/* TR */
-		qx[2] = x + quadw/4;	qy[2] = y + 3*quadh/4;	/* BL */
-		qx[3] = x + 3*quadw/4;	qy[3] = y + 3*quadh/4;	/* BR */
-		for(k = 0; k < 4; k++){
-			if(fbword((u64)qy[k]*fi.stride + (u64)qx[k]*4,
-			          &got[k]) < 0){
-				print("gpufs: quadtest tex: read %d,%d: %r\n",
-				      qx[k], qy[k]);
-				got[k] = 0;
-				ok = 0;
-			}
-		}
-		print("gpufs: quadtest tex %d,%d %udx%ud -> TL %#ux TR %#ux BL %#ux BR %#ux %s\n",
-		      x, y, quadw, quadh, got[0], got[1], got[2], got[3],
-		      (got[0] & 0xffffff) == expect[0] &&
-		      (got[1] & 0xffffff) == expect[1] &&
-		      (got[2] & 0xffffff) == expect[2] &&
-		      (got[3] & 0xffffff) == expect[3] ? "ok" : "WRONG");
-		if((got[0] & 0xffffff) != expect[0] ||
-		   (got[1] & 0xffffff) != expect[1] ||
-		   (got[2] & 0xffffff) != expect[2] ||
-		   (got[3] & 0xffffff) != expect[3])
-			ok = 0;
-	}
+	textest(g, &fi, 900, 500, 128, 0, 0, 64, 64, &ok);
+	/*
+	 * Milestone C: an arbitrary source rectangle.  A 10x10 patch across
+	 * the red/blue boundary (texels 27,11..37,21) drawn into the same
+	 * size rect: the quarters must be red, blue, red, blue.  Ignoring
+	 * the UVs (full 0..1) would give red, blue, green, white instead,
+	 * and a wrong origin is red everywhere.
+	 */
+	textest(g, &fi, 300, 600, 128, 27, 11, 10, 10, &ok);
+	quadu0 = quadv0 = 0;
+	quadu1 = quadv1 = 1;
 	/*
 	 * The picture at the end is the four opaque quads on black, as the
 	 * PNG check expects, so the blend's background does not survive.
@@ -3129,10 +3179,13 @@ fswrite(Req *r, void *aux)
 		qunlock(&g->lk);
 		return;
 	}
-	/* "quadtex" alone, or "quadtex <x> <y> <w> <h>": the textured quad
-	 * from mode 10, with the 64x64 source the blit samples. */
+	/* "quadtex" alone, or "quadtex <x> <y> <w> <h> [<u0> <v0> <u1> <v1>]":
+	 * the textured quad from mode 10.  The optional four numbers are the
+	 * source rectangle in texels of the 64x64 texture the blit samples;
+	 * without them the whole texture is used. */
 	if(strcmp(cmd, "quadtex") == 0 || strncmp(cmd, "quadtex ", 8) == 0){
-		char *q;
+		char *q, *t;
+		u32 u0 = 0, v0 = 0, u1 = 64, v1 = 64;
 
 		quadx = 900;
 		quady = 500;
@@ -3142,9 +3195,21 @@ fswrite(Req *r, void *aux)
 			quady = strtoul(q, &q, 0);
 			quadw = strtoul(q, &q, 0);
 			quadh = strtoul(q, &q, 0);
+			for(t = q; *t == ' '; t++)
+				;
+			if(*t != 0){
+				u0 = strtoul(t, &t, 0);
+				v0 = strtoul(t, &t, 0);
+				u1 = strtoul(t, &t, 0);
+				v1 = strtoul(t, &t, 0);
+			}
 		}
-		print("gpufs: ctl quadtex %d,%d %ud x %ud\n",
-		      quadx, quady, quadw, quadh);
+		quadu0 = u0 / 64.0;
+		quadv0 = v0 / 64.0;
+		quadu1 = u1 / 64.0;
+		quadv1 = v1 / 64.0;
+		print("gpufs: ctl quadtex %d,%d %ud x %ud src %ud,%ud %udx%ud\n",
+		      quadx, quady, quadw, quadh, u0, v0, u1 - u0, v1 - v0);
 		if(g->powered || pmuon(g) == 0){
 			gpudraw(g, 10);
 			r->ofcall.count = r->ifcall.count;
