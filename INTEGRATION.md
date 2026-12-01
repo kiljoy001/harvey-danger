@@ -205,3 +205,25 @@ conflicts and resolution, gate result.)
   build OK; QEMU virt `USERLAND PASS`, `RC START`, `RC-OK done`; goyave
   build OK; all eight host tests PASS; arm64 libc/emu/kernel build OK
   (image 20639037 bytes); `test_gpufs_fbd.py` exit 0.
+* **Step 2: `vmm-hypervisor`.**  Tip at merge time `a0c954ab1`; merge
+  `4a5890845` ("merge vmm-hypervisor into integration").  Conflicts:
+  `util/arm64/build_kernel.py` (kept the dtb-pdma
+  `ARM64_TEST_USERENTRY_WINDOW` switch and added the vmm `9ring/include`
+  path) and `util/arm64/build_o9_services.py` (took the vmm source list,
+  including `o9c/test/host_randombytes.c`, which exists in the
+  `objective-9c` checkout).  The merge introduces the `9ring` git
+  submodule (`216d0a2`, `.gitmodules` added by the branch); it was
+  initialised from the local `~/Repo/9ring` checkout with
+  `protocol.file.allow=always` and `submodule.9ring.url` overridden, so
+  no network fetch was needed.
+  First gate run failed: the shared `port/proc.c` from vmm `35a637226`
+  calls `stopac(up)` while the arm32 arch still declared `stopac(void)`
+  (`sys/src/9/arm/fns.h`, `platform.c`), and the arm64 build could not
+  see the 9ring headers until the submodule was initialised.  Fixed
+  forward in `776df8833` ("arm32: stopac takes the dying process,
+  matching the shared sched"), which matches the amd64/aarch64
+  signatures.
+  Final gate: arm32 libc/userland/virt build OK; QEMU virt `USERLAND
+  PASS`, `RC START`, `RC-OK done`; goyave build OK; all eight host tests
+  PASS; arm64 libc/emu/kernel build OK (image 20641677 bytes);
+  `test_gpufs_fbd.py` exit 0.
