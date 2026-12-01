@@ -88,6 +88,10 @@ main(void)
 	check("cmd empty", (unsigned)rebootdl_mode(""), RebootNone);
 	check("cmd unknown", (unsigned)rebootdl_mode("foo"), (unsigned)-1);
 
+	/* Automatic arms are on unless ARM32NODOWNLOAD is compiled in. */
+	check("auto default", rebootdl_autoenabled(0), 1);
+	check("auto disabled", rebootdl_autoenabled(1), 0);
+
 	if(fails)
 		printf("%d reboot case(s) FAILED\n", fails);
 	else

@@ -28,6 +28,13 @@ unsigned rebootdl_magic(unsigned mode);
  */
 int rebootdl_mode(const char *cmd);
 
+/*
+ * Automatic arming (panic/fault + hang watchdog).  Default 1 on goyave;
+ * ARM32NODOWNLOAD compiles it to 0, leaving the explicit '#c/reboot
+ * download' command available.  Pure so the policy is host-tested.
+ */
+int rebootdl_autoenabled(int nodownload);
+
 /* The vendor formula, copied exactly (watchdog.c:59). */
 unsigned rebootdl_wdgcount(unsigned ms);
 

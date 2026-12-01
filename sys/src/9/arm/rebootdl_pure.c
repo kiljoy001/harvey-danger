@@ -141,3 +141,9 @@ rebootdl_mode(const char *cmd)
 		return RebootDownload;
 	return -1;
 }
+
+int
+rebootdl_autoenabled(int nodownload)
+{
+	return nodownload ? 0 : 1;
+}

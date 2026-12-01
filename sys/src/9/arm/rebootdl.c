@@ -63,6 +63,7 @@ enum {
 };
 
 int arm32rebootready;
+int arm32rebootauto;
 
 static int rebootdl_armed;
 static int rebootdl_ticks;
@@ -198,6 +199,11 @@ arm32rebootinit(void)
 	mmwr(AonApbEb0, mmrd(AonApbEb0) | AdiEb);
 	microdelay(10);
 	rebootcmd_hook = arm32rebootcmd;	/* port/rebootcmd.c */
+#ifdef ARM32NODOWNLOAD
+	arm32rebootauto = rebootdl_autoenabled(1);
+#else
+	arm32rebootauto = rebootdl_autoenabled(0);
+#endif
 	arm32rebootready = 1;
 }
 
