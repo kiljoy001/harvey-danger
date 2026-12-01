@@ -26,6 +26,13 @@ static bool spv_has_texture;
 static bool quadmode;
 
 /*
+ * Textured quad mode (-t): the quad's geometry and the blit's sampler.  The
+ * second attribute carries (u, v, 0, 1) instead of a colour; the fragment
+ * samples the 64x64 RGBA8 texture through the same descriptor the blit uses.
+ */
+static bool texmode;
+
+/*
  * On Bifrost (arch <= 7) the RENDERER_STATE descriptor *is* the shader
  * program descriptor: the blob pointer, register allocation, preload and
  * the message pair all live in it, and the job slot picks the stage.  So a
@@ -864,8 +871,9 @@ main(int argc, char **argv)
 {
    glsl_type_singleton_init_or_ref();
 
-   if(argc > 1 && strcmp(argv[1], "-q") == 0){
+   if(argc > 1 && (strcmp(argv[1], "-q") == 0 || strcmp(argv[1], "-t") == 0)){
       quadmode = true;
+      texmode = strcmp(argv[1], "-t") == 0;
       argc--;
       argv++;
    }
@@ -876,29 +884,35 @@ main(int argc, char **argv)
    }
    if(argc == 3){
       nir_shader *fsn = spv_shader(argv[1], MESA_SHADER_FRAGMENT);
-      dump(quadmode ? "fillfrag" : "blitfrag", fsn, NULL);
+      dump(texmode ? "texfrag" : quadmode ? "fillfrag" : "blitfrag",
+           fsn, NULL);
 
       nir_shader *vsn = spv_shader(argv[2], MESA_SHADER_VERTEX);
       struct pan_varying_layout vl = {0};
       pan_varying_collect_formats(&vl, vsn, 0x74021000ull, true, false);
       pan_build_varying_layout_compact(&vl, vsn, 0x74021000ull);
-      dump(quadmode ? "fillvert" : "blitvert", vsn, &vl);
+      dump(texmode ? "texvert" : quadmode ? "fillvert" : "blitvert",
+           vsn, &vl);
       if(quadmode){
          /* The same layout and job blobs, with the quad's counts. */
          emit_layout(0xa008000, 0xa019000, 0xd000000);
          emit_framebuffer(0xa004000, 0xa0094c0, 0xa000000);
          emit_blend();
          emit_test_data();
+         if(texmode)
+            emit_texture(64, 64);
          /* The job headers carry the index count, so they change too. */
          {
             struct mali_draw_packed fd, vd;
             memset(&fd, 0, sizeof fd);
             memset(&vd, 0, sizeof vd);
             /* The fragment reads the generic varying: give it the
-             * descriptor table and the buffer table (the vertex's). */
+             * descriptor table and the buffer table (the vertex's), and in
+             * textured mode the texture and sampler. */
             pack_draw(&fd, 0xa009240, 0, 0, 0xa0092a0, 0xa002080,
-                      0xa009120, 0xa009100, 0xa009220, 0, 0, 0xa009200,
-                      0xa019000);
+                      0xa009120, 0xa009100, 0xa009220, 0,
+                      texmode ? 0xa004100 : 0, texmode ? 0xa004200 : 0,
+                      0xa009200);
             pack_draw(&vd, 0xa002000, 0xa009140, 0xa009160, 0xa0092a0,
                       0xa002040, 0, 0xa009100, 0xa0091c0, 0xa0091d0, 0,
                       0xa009180, 0);

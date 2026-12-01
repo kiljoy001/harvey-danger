@@ -110,3 +110,36 @@ Three things had to be added on top:
 
 `blit.vert`/`blit.frag` are the first pair: a full-screen triangle and a
 sampling fragment shader driven by `gl_FragCoord`.
+
+## Textured quad (`-t`)
+
+`tex.vert`/`tex.frag` combine the fill geometry with the blit sampler:
+attribute 0 is the position, attribute 1 is `(u, v, 0, 1)`, and the
+fragment samples the same 64x64 RGBA8 linear texture the blit uses.  The UV
+varying is `mediump`, so the layout is the fill's RGBA16F descriptor
+(`0x37c00000`, buffer 0, eight bytes per vertex) unchanged.
+
+The compiler folds the fetch into a **VAR_TEX message preload** when the
+coordinate is a varying: the fragment binary has no `TEX` instruction, the
+shader starts by collecting the preloaded registers, and the renderer state
+carries the message.  In the generated `texfrag.rsd` that is
+
+- word 2 `0x00010001` — one sampler, one texture (the draw's pointers), and
+- word 15 `0x8002` — VAR_TEX, varying 0, texture 0, zero LOD, F32.
+
+So a textured draw must point the draw descriptor's Textures/Samplers at the
+texture and sampler arrays, which `-t` does (`0xa004100`/`0xa004200`), and
+the surface at the texture data.
+
+Build and pack:
+
+```sh
+glslc -fshader-stage=frag tex.frag -o tex.frag.spv
+glslc -fshader-stage=vert tex.vert -o tex.vert.spv
+gpucc -t tex.frag.spv tex.vert.spv      # texfrag/texvert, tex/surf/samp
+./mkpack.py --tex shaderpack_tex.h
+```
+
+`fill.vert`/`tex.vert` carry explicit output locations so `glslc` (Vulkan
+semantics) accepts them; the resulting fill binaries are byte-identical to
+the committed pack.
