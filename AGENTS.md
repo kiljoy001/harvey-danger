@@ -388,10 +388,22 @@ true when written: check the code and `git log` before relying on them.
   (`testdata/quad-fbd-hw22.log`).  Mode 11 (`echo surface [<w> <h>]`)
   renders the same quad into a cached DMA surface (base `SurfVa`, stride
   `w*4`) and reads the quadrants back; the checker validates the surface
-  target, bases/stride/size, clean/invalidate pair and colours.  The board
-  procedure for run 23 and expected lines are in
-  `doc/drivers/gpu-bringup.md`; the fence/display handoff still needs the
-  board.
+  target, bases/stride/size, clean/invalidate pair and colours.  Board run
+  23 (image `1aaa9122`) passed both: quadtest (seven quads, GPU QUAD PASS)
+  and `surface 128 128` (TL 0xffff0000 TR 0xff0000ff BL 0xff00ff00
+  BR 0xffffffff ok); logs `testdata/quad-fbd-hw23.log` and
+  `quad-fbd-hw23-surf.log`; the bisect image `831269c0` also passed
+  quadtest.  Two earlier attempts on the same image wedged after typing
+  immediately at the prompt and were not reproduced after a ~10 s settle;
+  open boot/console-timing risk.  Mode `present` renders a scanout-sized
+  surface and hands it to the VOP: `vop2present()` ping-pongs the VOP-IOMMU
+  view (`PresentIova0`/`PresentIova1`), stages `Smart0YrgbMst` and
+  `Smart0Region0Ctrl=1` in one update, writes a single `VopCfgDone`
+  (`0x8001`), waits for the VP0 done bit to clear, and only then unmaps the
+  old slot; gpufs prints `sync=ok` and the software `frame` sequence.  The
+  order is gate-tested by `util/arm64/test_vop_present.py` (the old
+  disable/commit/enable order is rejected); see
+  `doc/drivers/gpu-bringup.md`.  Board run 24 exercises it.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The
@@ -553,9 +565,10 @@ true when written: check the code and `git log` before relying on them.
   the device reads it, invalidate after the device writes it and before the
   CPU reads it.  gpufs's position/varying chunks missed the clean and run 21
   lost the IDVS output; the audit in `doc/drivers/gpu-bringup.md` lists the
-  chunks.  `mapgpu` keeps one level-3 table chunk per VA (freeing it only
-  when the size class changes), so repeated draws do not leak segments;
-  the QEMU ctl test's `dmatest` runs the draw's six mappings 24 times.
+  chunks.  `mapgpu` installs a fresh level-3 table per map and retires the
+  previous generations (two live per VA), so repeated draws neither leak
+  segments nor rewrite a live table; the QEMU ctl test's `dmatest` runs the
+  draw's six mappings 24 times.
 - Claim a device before mapping it or waiting on it, and keep the claim
   file open (`drvclaim`/`drvmap` in `drvkit` do this).
 - Program devices only with physical addresses from your own chunks: the

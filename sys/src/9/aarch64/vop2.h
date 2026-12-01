@@ -32,6 +32,7 @@ struct Vopfb {
 extern Vopfb vopfb;
 
 int vop2init(Fdtinfo *);
+int vop2present(u64, u64);
 int dw_hdmi_start(u64, Vmode *);
 
 #endif

@@ -2012,9 +2012,10 @@ gpudraw(Gpu *g, int mode)
 typedef struct Ptab Ptab;
 struct Ptab {
 	u64	va;		/* 2 MiB aligned range base */
-	int	n;		/* level-3 tables in the chunk */
-	u64	pa;		/* chunk physical address */
-	void	*cpu;		/* chunk mapping */
+	int	n;		/* level-3 tables in each chunk */
+	u64	pa;		/* chunk installed by the last map */
+	u64	oldpa;		/* chunk installed by the map before; freed next */
+	void	*cpu;		/* mapping of pa */
 };
 enum { Maxptab = 8 };
 static Ptab ptab[Maxptab];
@@ -2023,9 +2024,9 @@ static int nptab;
 static int
 mapgpu(Gpu *g, u64 va, u64 pa, u64 size)
 {
-	u64 tabs_pa, off;
+	u64 newpa, off;
 	u64 *l3;
-	void *tabs_cpu;
+	void *newcpu;
 	int i, j, n, l2;
 	Ptab *pt;
 
@@ -2041,41 +2042,56 @@ mapgpu(Gpu *g, u64 va, u64 pa, u64 size)
 			pt = &ptab[i];
 			break;
 		}
-	if(pt != nil && pt->n != n){
-		/* The size class changed: drop the old chunk and its PTEs. */
-		for(j = 0; j < pt->n; j++)
-			g->pt2[l2 + j] = 0;
-		drvdmafree(pt->pa, (u64)pt->n*4096);
-		*pt = ptab[--nptab];
-		pt = nil;
-	}
 	if(pt == nil){
 		if(nptab == Maxptab)
 			return -1;
-		tabs_cpu = drvdma(&g->d, 4096*n, 4096, &tabs_pa);
-		if(tabs_cpu == nil)
-			return -1;
 		pt = &ptab[nptab++];
+		memset(pt, 0, sizeof *pt);
 		pt->va = va;
-		pt->n = n;
-		pt->pa = tabs_pa;
-		pt->cpu = tabs_cpu;
 	}
-	tabs_pa = pt->pa;
-	tabs_cpu = pt->cpu;
+	if(pt->n != n){
+		/* The size class changed: drop both generations and their
+		 * PTEs before installing a table of the new size. */
+		for(j = 0; j < pt->n; j++)
+			g->pt2[l2 + j] = 0;
+		if(pt->oldpa != 0)
+			drvdmafree(pt->oldpa, (u64)pt->n*4096);
+		if(pt->pa != 0)
+			drvdmafree(pt->pa, (u64)pt->n*4096);
+		pt->pa = pt->oldpa = 0;
+		pt->cpu = nil;
+		pt->n = n;
+	}
+	/* Build the replacement table before touching the live PTE. */
+	newcpu = drvdma(&g->d, 4096*n, 4096, &newpa);
+	if(newcpu == nil)
+		return -1;
 	for(i = 0; i < n; i++){
-		l3 = (u64 *)((u8 *)tabs_cpu + i*4096);
+		l3 = (u64 *)((u8 *)newcpu + i*4096);
 		memset(l3, 0, 4096);
-		g->pt2[l2 + i] = tablepte(tabs_pa + i*4096);
+		g->pt2[l2 + i] = tablepte(newpa + i*4096);
 		for(j = 0; j < 512; j++){
 			off = (u64)i*2*1024*1024 + (u64)j*4096;
 			if(off >= size)
 				break;
 			l3[j] = pagepte(pa + off);
 		}
-		drvdmacache(DrvClean, tabs_pa + i*4096, 4096);
+		drvdmacache(DrvClean, newpa + i*4096, 4096);
 	}
 	drvdmacache(DrvClean, g->l2pa, 4096);
+	/*
+	 * The PTEs now point at the new table.  Retire the generation
+	 * before the previous one: it was replaced a map ago, after that
+	 * map's MMU update and the job that used it, so nothing can still
+	 * walk it.  The immediately previous table stays as the second
+	 * generation, so a walk either side of the update always finds a
+	 * valid table; at most two chunks are live per VA.
+	 */
+	if(pt->oldpa != 0)
+		drvdmafree(pt->oldpa, (u64)n*4096);
+	pt->oldpa = pt->pa;
+	pt->pa = newpa;
+	pt->cpu = newcpu;
 	return 0;
 }
 
@@ -2608,6 +2624,102 @@ surftest(Gpu *g, int w, int h)
 	     (got[3] & 0xffffff) == 0x00ffffff;
 	print("gpufs: quadtest surf %dx%d -> TL %#ux TR %#ux BL %#ux BR %#ux %s\n",
 	      w, h, got[0], got[1], got[2], got[3], ok ? "ok" : "WRONG");
+}
+
+/*
+ * Milestone E: the display handoff.  Render the textured quad into a
+ * scanout-sized surface, read the quadrants back as a final GPU check,
+ * then hand the surface to the VOP: /dev/display/ctl "fb <pa>" remaps the
+ * VOP's IOMMU view (vop2present) and bumps the display sequence, which
+ * /dev/display/events reports.  The GPU submit is synchronous, so both
+ * jobs have completed and the JS end-of-job cache flush has put the pixels
+ * in DRAM before the handoff; the display sequence before/after is the
+ * fence that the VOP took the new buffer.
+ */
+static void
+presenttest(Gpu *g)
+{
+	char buf[64];
+	Fbinfo fi;
+	int fd, n, before, after;
+
+	if(fbinfo(&fi) < 0 || fi.width < 64 || fi.height < 64 ||
+	   fi.stride != (int)(fi.width * 4)){
+		print("gpufs: present: no usable scanout geometry\n");
+		return;
+	}
+	if(surfensure(g, fi.width, fi.height) < 0){
+		print("gpufs: present: no surface: %r\n");
+		return;
+	}
+	quadx = 0;
+	quady = 0;
+	quadw = fi.width;
+	quadh = fi.height;
+	quadu0 = quadv0 = 0;
+	quadu1 = quadv1 = 1;
+	quadblend = 0;
+	memset(g->surfbuf, 0, g->surflen);
+	drvdmacache(DrvClean, g->surfpa, g->surflen);
+	gpudraw(g, 11);
+	/* The submits waited; make sure the GPU's pixels are in DRAM, then
+	 * read them back through the CPU as the scanout test does. */
+	drvdmacache(DrvClean, g->surfpa, g->surflen);
+	{
+		u32 got[4], v;
+		int qx[4], qy[4], k, ok;
+
+		qx[0] = fi.width/4;	qy[0] = fi.height/4;
+		qx[1] = 3*fi.width/4;	qy[1] = fi.height/4;
+		qx[2] = fi.width/4;	qy[2] = 3*fi.height/4;
+		qx[3] = 3*fi.width/4;	qy[3] = 3*fi.height/4;
+		drvdmacache(DrvInval, g->surfpa, g->surflen);
+		for(k = 0; k < 4; k++){
+			memmove(&v, (u8 *)g->surfbuf +
+			        (u64)qy[k]*(fi.width*4) +
+			        (u64)qx[k]*4, 4);
+			got[k] = v;
+		}
+		ok = (got[0] & 0xffffff) == 0x00ff0000 &&
+		     (got[1] & 0xffffff) == 0x000000ff &&
+		     (got[2] & 0xffffff) == 0x0000ff00 &&
+		     (got[3] & 0xffffff) == 0x00ffffff;
+		print("gpufs: quadtest surf %dx%d -> TL %#ux TR %#ux BL %#ux BR %#ux %s\n",
+		      fi.width, fi.height, got[0], got[1], got[2], got[3],
+		      ok ? "ok" : "WRONG");
+	}
+	fd = open("/dev/display/events", OREAD);
+	if(fd < 0){
+		print("gpufs: present: no display events: %r\n");
+		return;
+	}
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[n > 0 ? n : 0] = 0;
+	before = n > 0 ? atoi(buf + 6) : -1;
+	fd = open("/dev/display/ctl", OWRITE);
+	if(fd < 0){
+		print("gpufs: present: no display ctl: %r\n");
+		return;
+	}
+	n = fprint(fd, "fb %#llux\n", g->surfpa);
+	close(fd);
+	if(n < 0){
+		print("gpufs: present pa=%#llux sync=timeout WRONG: %r\n",
+		      g->surfpa);
+		return;
+	}
+	fd = open("/dev/display/events", OREAD);
+	if(fd < 0){
+		print("gpufs: present: no display events: %r\n");
+		return;
+	}
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[n > 0 ? n : 0] = 0;
+	after = n > 0 ? atoi(buf + 6) : -1;
+	print("gpufs: present pa=%#llux frame=%d->%d sync=ok %s\n",
+	      g->surfpa, before, after, after > before ? "ok" : "WRONG");
 }
 
 static void
@@ -3493,6 +3605,19 @@ fswrite(Req *r, void *aux)
 		print("gpufs: ctl quadtest\n");
 		if(fbonly || g->powered || pmuon(g) == 0){
 			quadtest(g);
+			r->ofcall.count = r->ifcall.count;
+			respond(r, nil);
+		}else
+			respond(r, g->why);
+		qunlock(&g->lk);
+		return;
+	}
+	/* "present": render the textured quad into a scanout-sized surface
+	 * and hand that surface to the display. */
+	if(strcmp(cmd, "present") == 0){
+		print("gpufs: ctl present\n");
+		if(g->powered || pmuon(g) == 0){
+			presenttest(g);
 			r->ofcall.count = r->ifcall.count;
 			respond(r, nil);
 		}else

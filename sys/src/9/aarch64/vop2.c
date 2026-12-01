@@ -32,6 +32,8 @@ enum {
 	FbStride	= FbWidth * 4,
 	FbSize		= FbHeight * FbStride,
 	FbIova		= 0x10000000ULL,
+	PresentIova0	= 0x20000000ULL,	/* presented buffers' VOP views, ping-pong */
+	PresentIova1	= 0x30000000ULL,
 
 	/* VOP2 system registers */
 	VopCfgDone	= 0x000,
@@ -88,6 +90,9 @@ static volatile u32 *pmucru;
 static volatile u32 *pmu;
 static volatile u32 *grf;
 static volatile u32 *vop;
+static Rkiommu *vopmmu;		/* the VOP's IOMMU, for present */
+static int presentcur = -1;	/* -1 = boot FbIova, else 0/1 ping-pong slot */
+static int presentmapped[2];
 
 Vopfb vopfb;
 
@@ -542,6 +547,89 @@ displayprobe(Rkiommu *mmu, u64 fb)
 }
 #endif
 
+/*
+ * Point the Smart0 window at another scanout-sized buffer.  The window
+ * geometry, format and stride are unchanged; only the framebuffer address
+ * moves.  The fields are the ones window() programs (vop2.c/vop2.h, from
+ * the vendor VOP2 driver and the RK3566 TRM): Smart0YrgbMst (0x1c14) is
+ * the RGB master address, Smart0Region0Ctrl (0x1c10) bit 0 enables the
+ * window while the address changes, and VopCfgDone (0x000) commits it.
+ * The address is a VOP-IOMMU IOVA, mapped here exactly as fbmap() maps
+ * the boot framebuffer at FbIova.
+ */
+int
+vop2present(u64 pa, u64 size)
+{
+	u64 iova;
+	int i, next, done;
+
+	if(vopfb.size == 0 || vopmmu == nil || pa == 0 || size != FbSize)
+		return -1;
+	/*
+	 * Ping-pong the VOP-IOMMU view: the window may still be scanning
+	 * the other slot, so map the new surface at the alternate IOVA and
+	 * only unmap the old one after the frame that uses the new address
+	 * has been scanned.  Unmapping the live slot first would fault the
+	 * VOP's scanout fetch.
+	 */
+	next = presentcur == 0 ? 1 : 0;
+	iova = next ? PresentIova1 : PresentIova0;
+	if(presentmapped[next]){
+		if(rkiommuunmap(vopmmu, iova, FbSize) < 0)
+			return -1;
+		presentmapped[next] = 0;
+	}
+	if(rkiommumap(vopmmu, iova, pa, FbSize, 1) < 0)
+		return -1;
+	presentmapped[next] = 1;
+	/*
+	 * One staged update, like the vendor plane update: the RGB master
+	 * address and the window enable go into the same update and a
+	 * single VP0 config done commits them.  The window is never
+	 * disabled around the commit -- that would commit a disabled
+	 * window, because every register here is shadowed until cfg done.
+	 */
+	vopwr(Smart0YrgbMst, (u32)iova);
+	vopwr(Smart0Region0Ctrl, 1);
+	vopwr(VopCfgDone, 0x8001);
+	/*
+	 * Config done is also staged: VP0's bit stays set until the frame
+	 * it applies to has been scanned (the vendor's
+	 * vop2_wait_for_fs_by_done_bit_status).  Wait for it to clear, with
+	 * a bounded timeout; the old IOVA is only dropped after this.
+	 */
+	microdelay(100);
+	done = 0;
+	for(i = 0; i < 1000; i++){
+		if((voprd(VopCfgDone) & 1) == 0){
+			done = 1;
+			break;
+		}
+		microdelay(100);
+	}
+	if(!done){
+		/* The commit was written but has not been acknowledged; keep
+		 * both mappings (the old may still be scanned) and treat
+		 * the new slot as current so the next present alternates. */
+		presentcur = next;
+		print("vop2: present iova %#llx pa %#llx timeout\n", iova, pa);
+		return -2;
+	}
+	if(presentcur >= 0){
+		int old = presentcur;
+
+		if(rkiommuunmap(vopmmu, old ? PresentIova1 : PresentIova0,
+		    FbSize) == 0)
+			presentmapped[old] = 0;
+	}
+	presentcur = next;
+	vopfb.pa = pa;
+	vopfb.size = size;
+	vopfb.seq++;
+	print("vop2: present iova %#llx pa %#llx sync\n", iova, pa);
+	return 0;
+}
+
 int
 vop2init(Fdtinfo *info)
 {
@@ -557,6 +645,7 @@ vop2init(Fdtinfo *info)
 		print("vop2: no VOP IOMMU\n");
 		return -1;
 	}
+	vopmmu = mmu;
 
 	cru = (volatile u32 *)CruBase;
 	pmucru = (volatile u32 *)PmucruBase;
