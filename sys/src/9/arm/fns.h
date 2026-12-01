@@ -165,6 +165,9 @@ void usbprobe(void);
 void proftest(void);
 #endif
 int pnpqueue(char *, u8 *, int);
+#ifdef ARM32USBGADGET
+void usbgadgetstart(void);
+#endif
 void arm32rebootinit(void);
 void arm32rebootdownload(void);
 void arm32rebootnormal(void);
