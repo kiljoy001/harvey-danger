@@ -13,12 +13,15 @@ Status: WORKING SYSTEM, flashed and verified many times
 (board is normally restored to stock AT between rounds;
 restore procedure in backup/BACKUP.md). Our substrate OS
 boots on the chip today - see "What boots today" below.
-The remaining closed code is the Wi-Fi driver layer. Six of the ten
-objects in `libpp.a` are clean-room and linked in the blob's place
-(`esf_buf`, `if_hwctrl`, `pm`, `pp`, `rate_control`, `trc`); `lmac` is
-written and under bisect; `wdev` is the last one. Every replacement
-carries a host test, and the `re/B*.md` reports are the blow-by-blow
-record.
+Every real object in `libpp.a` is now clean-room and wired into the
+link (`esf_buf`, `if_hwctrl`, `lmac`, `pm`, `pp`, `rate_control`,
+`trc`, `wdev`, plus the two helper objects `pp_esf`/`pp_lldesc`);
+the ninth archive member, `mac_frame.o`, is empty (B23).  `lmac` and `wdev` are the last two:
+both compile for the LX106 and pass their host tests, but the board is
+not attached, so their on-hardware proof is the pending device round
+(the tests are listed in `re/B41-LMAC.md` and `re/B42-WDEV.md`).
+Every replacement carries a host test, and the `re/B*.md` reports are
+the blow-by-blow record.
 
 ## Provenance
 
