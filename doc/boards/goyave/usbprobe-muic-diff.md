@@ -70,3 +70,38 @@ GHWCFG2/3/4 line followed by a 15 s pause so the panel keeps it.
 host test drives a fake slave (ACK at 0x14, none elsewhere) and a stuck
 SDA line.  The PHY tune value is already pinned by `usbpower_seq` and its
 host test; the probe uses the same constant.
+
+## 5. Vendor root cause: vddsim2 pin-power group
+
+The MUIC pins are group 4 (pins 128..159) of the `sprd,pinctrl`
+power-domain map:
+
+| Evidence | Vendor citation |
+|---|---|
+| SDA/SCL/IRQ pins 150/151/149 | `arch/arm/mach-sc/include/mach/__board-goyave3g.h:30-32` |
+| i2c-gpio bus alias `i2c_gpio7`, node `i2c_gpio@2` (bus 7) | `stockk/dt/stock.dts:37,2430-2443` |
+| pin power domains, 8 entries over 32-pin groups | `stockk/dt/stock.dts:1700-1706` (`pwr_domain`, `ctrl_desc`) |
+| group 4 -> `vddsim2`, ctrl reg `0x10` bit 4 | `ctrl_desc = <0x10 0x04 0x01 ...>`; `pin_switch.c:415-450` |
+| notifier: high voltage (> threshold) clears bit 4, low sets it | `pin_switch.c:312-345` |
+| `pinmap_set` = `writel(value, SPRD_PIN_BASE + reg)`; base from `reg = <0xf5224000>` (physical `0x40284000`) | `pin_switch.c:135-147,405-412` |
+| `vddsim2` PD `0x40038814` bit 3, V `0x4003882c` bits 15:8, default 1.8 V | `vendor-touch/dts/sc2723-regulators.dtsi:251-260` |
+| the touch driver enables vddsim2 and sets 3.3 V | `touchhw.c:114-115,258-276` |
+
+So pins 150/151 are powered by **vddsim2**, and the pad-voltage select is
+`0x40284010` bit 4 (3.3 V is the high-voltage branch, bit clear).  The
+USB probe enables the GPIO block clock but **never enables vddsim2 or the
+pin switch**; the touch diagnostic is what powers that rail.  An
+unpowered bus explains every `err -1` and the idle pins still to be
+photographed.
+
+Other candidates, resolved:
+
+| Candidate | Evidence | Verdict |
+|---|---|---|
+| MUIC power/enable GPIO | DTS has only `sm5504,irq-gpio` 149 (`stock.dts:2442`); no enable/reset GPIO | none; the rail is vddsim2 |
+| Address 0x14 vs 0x25 | DTS `reg = <0x14>` (`stock.dts:2441`); driver id `"sm5504"` (`vendor-usb/drivers/mfd/sm5504.c:1310-1314`); the only `0x14` in the driver is register `MANUAL_SW2` | **0x14 confirmed; no 0x25 evidence in the vendor tree** |
+| i2c-gpio bus number | alias `i2c_gpio7` = bus 7; the probe bit-bangs the same pins directly | pins match; bus number unused |
+
+**Fix:** before the MUIC reads, clear `vddsim2` PD bit 3, set the 3.3 V
+trim (`0xd2` in bits 15:8), clear `0x40284010` bit 4, settle 50 ms, then
+run the existing idle/recovery/scan/read sequence.

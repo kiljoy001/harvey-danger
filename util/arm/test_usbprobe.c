@@ -343,6 +343,24 @@ main(void)
 		}
 	}
 
+	/* MUIC pin power: vddsim2 PD/voltage + pin-switch 3.3 V select. */
+	{
+		MuicPowerOp o[8];
+		int n;
+
+		n = usbmuic_power_seq(o, 8);
+		eq("muicpow n", n, 5);
+		eq("muicpow pd op", o[0].op, MuicPowClear);
+		eq("muicpow pd off", o[0].off, 0x14);
+		eq("muicpow pd val", o[0].val, 1 << 3);
+		eq("muicpow v clr", o[1].val, 0xff00);
+		eq("muicpow v set", o[2].val, 0xd200);
+		eq("muicpow pin", o[3].bank, MuicBankPin);
+		eq("muicpow pin off", o[3].off, 0x10);
+		eq("muicpow pin bit", o[3].val, 1 << 4);
+		eq("muicpow delay", o[4].val, 50000);
+	}
+
 	if(fails)
 		printf("%d usb probe case(s) FAILED\n", fails);
 	else

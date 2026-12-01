@@ -593,3 +593,38 @@ usb_smbus_scan(UsbBus *b, unsigned char *found, int max)
 	}
 	return n;
 }
+
+/*
+ * MUIC power before any read: pins 150/151 are group 4 of the sprd,pinctrl
+ * map = vddsim2 (stock.dts:1700-1706; pin_switch.c:415-450).  PD bit 3
+ * at 0x40038814, voltage bits 15:8 at 0x4003882c; 3.3 V trim 0xd2.  The
+ * pin-switch register 0x40284010 bit 4 selects the high-voltage (3.3 V)
+ * branch by clearing it (pin_switch.c:331-345).
+ */
+static int
+muicadd(MuicPowerOp *ops, int max, int n, int op, int bank, unsigned off,
+	unsigned val)
+{
+	if(n < 0 || n >= max)
+		return -1;
+	ops[n].op = op;
+	ops[n].bank = bank;
+	ops[n].off = off;
+	ops[n].val = val;
+	return n + 1;
+}
+
+int
+usbmuic_power_seq(MuicPowerOp *ops, int max)
+{
+	int n = 0;
+
+	if(ops == 0)
+		return -1;
+	n = muicadd(ops, max, n, MuicPowClear, MuicBankAna, 0x14, 1 << 3);
+	n = muicadd(ops, max, n, MuicPowClear, MuicBankAna, 0x2c, 0xff00);
+	n = muicadd(ops, max, n, MuicPowSet, MuicBankAna, 0x2c, 0xd200);
+	n = muicadd(ops, max, n, MuicPowClear, MuicBankPin, 0x10, 1 << 4);
+	n = muicadd(ops, max, n, MuicPowDelay, 0, 0, 50000);
+	return n;
+}
