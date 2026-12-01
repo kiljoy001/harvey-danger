@@ -6,7 +6,6 @@ typedef struct Sys_FileIO Sys_FileIO;
 typedef struct Draw_Chans Draw_Chans;
 typedef struct Draw_Point Draw_Point;
 typedef struct Draw_Rect Draw_Rect;
-typedef struct Draw_Path Draw_Path;
 typedef struct Draw_Image Draw_Image;
 typedef struct Draw_Display Draw_Display;
 typedef struct Draw_Font Draw_Font;
@@ -14,19 +13,37 @@ typedef struct Draw_Screen Draw_Screen;
 typedef struct Draw_Pointer Draw_Pointer;
 typedef struct Draw_Context Draw_Context;
 typedef struct Draw_Wmcontext Draw_Wmcontext;
+typedef struct Prefab_Style Prefab_Style;
+typedef struct Prefab_Environ Prefab_Environ;
+typedef struct Prefab_Layout Prefab_Layout;
+typedef struct Prefab_Element Prefab_Element;
+typedef struct Prefab_Compound Prefab_Compound;
 typedef struct Tk_Toplevel Tk_Toplevel;
 typedef struct IPints_IPint IPints_IPint;
+typedef struct Crypt_DigestState Crypt_DigestState;
+typedef struct Crypt_AESstate Crypt_AESstate;
+typedef struct Crypt_DESstate Crypt_DESstate;
+typedef struct Crypt_IDEAstate Crypt_IDEAstate;
+typedef struct Crypt_RC4state Crypt_RC4state;
+typedef struct Crypt_BFstate Crypt_BFstate;
+typedef struct Crypt_PK Crypt_PK;
+typedef struct Crypt_SK Crypt_SK;
+typedef struct Crypt_PKsig Crypt_PKsig;
 typedef struct Loader_Inst Loader_Inst;
 typedef struct Loader_Typedesc Loader_Typedesc;
 typedef struct Loader_Link Loader_Link;
 typedef struct Loader_Niladt Loader_Niladt;
+typedef struct Freetype_Matrix Freetype_Matrix;
+typedef struct Freetype_Vector Freetype_Vector;
+typedef struct Freetype_Face Freetype_Face;
+typedef struct Freetype_Glyph Freetype_Glyph;
 struct Sys_Qid
 {
 	LONG	path;
 	WORD	vers;
 	WORD	qtype;
 };
-#define Sys_Qid_size 24
+#define Sys_Qid_size 16
 #define Sys_Qid_map {0}
 struct Sys_Dir
 {
@@ -38,17 +55,18 @@ struct Sys_Dir
 	WORD	mode;
 	WORD	atime;
 	WORD	mtime;
+	uchar	_pad44[4];
 	LONG	length;
 	WORD	dtype;
 	WORD	dev;
 };
-#define Sys_Dir_size 104
+#define Sys_Dir_size 64
 #define Sys_Dir_map {0xf0,}
 struct Sys_FD
 {
 	WORD	fd;
 };
-#define Sys_FD_size 8
+#define Sys_FD_size 4
 #define Sys_FD_map {0}
 struct Sys_Connection
 {
@@ -56,13 +74,13 @@ struct Sys_Connection
 	Sys_FD*	cfd;
 	String*	dir;
 };
-#define Sys_Connection_size 24
+#define Sys_Connection_size 12
 #define Sys_Connection_map {0xe0,}
 typedef struct{ Array* t0; String* t1; } Sys_Rread;
-#define Sys_Rread_size 16
+#define Sys_Rread_size 8
 #define Sys_Rread_map {0xc0,}
 typedef struct{ WORD t0; String* t1; } Sys_Rwrite;
-#define Sys_Rwrite_size 16
+#define Sys_Rwrite_size 8
 #define Sys_Rwrite_map {0x40,}
 struct Sys_FileIO
 {
@@ -70,42 +88,33 @@ struct Sys_FileIO
 	Channel*	write;
 };
 typedef struct{ WORD t0; WORD t1; WORD t2; Channel* t3; } Sys_FileIO_read;
-#define Sys_FileIO_read_size 32
+#define Sys_FileIO_read_size 16
 #define Sys_FileIO_read_map {0x10,}
 typedef struct{ WORD t0; Array* t1; WORD t2; Channel* t3; } Sys_FileIO_write;
-#define Sys_FileIO_write_size 32
+#define Sys_FileIO_write_size 16
 #define Sys_FileIO_write_map {0x50,}
-#define Sys_FileIO_size 16
+#define Sys_FileIO_size 8
 #define Sys_FileIO_map {0xc0,}
 struct Draw_Chans
 {
 	WORD	desc;
 };
-#define Draw_Chans_size 8
+#define Draw_Chans_size 4
 #define Draw_Chans_map {0}
 struct Draw_Point
 {
 	WORD	x;
 	WORD	y;
 };
-#define Draw_Point_size 16
+#define Draw_Point_size 8
 #define Draw_Point_map {0}
 struct Draw_Rect
 {
 	Draw_Point	min;
 	Draw_Point	max;
 };
-#define Draw_Rect_size 32
+#define Draw_Rect_size 16
 #define Draw_Rect_map {0}
-struct Draw_Path
-{
-	Array*	data;
-	WORD	n;
-	WORD	x;
-	WORD	y;
-};
-#define Draw_Path_size 32
-#define Draw_Path_map {0x80,}
 struct Draw_Image
 {
 	Draw_Rect	r;
@@ -117,7 +126,7 @@ struct Draw_Image
 	Draw_Screen*	screen;
 	String*	iname;
 };
-#define Draw_Image_size 112
+#define Draw_Image_size 56
 #define Draw_Image_map {0x0,0x1c,}
 struct Draw_Display
 {
@@ -127,7 +136,7 @@ struct Draw_Display
 	Draw_Image*	opaque;
 	Draw_Image*	transparent;
 };
-#define Draw_Display_size 40
+#define Draw_Display_size 20
 #define Draw_Display_map {0xf8,}
 struct Draw_Font
 {
@@ -136,7 +145,7 @@ struct Draw_Font
 	WORD	ascent;
 	Draw_Display*	display;
 };
-#define Draw_Font_size 32
+#define Draw_Font_size 16
 #define Draw_Font_map {0x90,}
 struct Draw_Screen
 {
@@ -145,7 +154,7 @@ struct Draw_Screen
 	Draw_Image*	fill;
 	Draw_Display*	display;
 };
-#define Draw_Screen_size 32
+#define Draw_Screen_size 16
 #define Draw_Screen_map {0x70,}
 struct Draw_Pointer
 {
@@ -153,7 +162,7 @@ struct Draw_Pointer
 	Draw_Point	xy;
 	WORD	msec;
 };
-#define Draw_Pointer_size 32
+#define Draw_Pointer_size 16
 #define Draw_Pointer_map {0}
 struct Draw_Context
 {
@@ -162,9 +171,9 @@ struct Draw_Context
 	Channel*	wm;
 };
 typedef struct{ String* t0; Channel* t1; } Draw_Context_wm;
-#define Draw_Context_wm_size 16
+#define Draw_Context_wm_size 8
 #define Draw_Context_wm_map {0xc0,}
-#define Draw_Context_size 24
+#define Draw_Context_size 12
 #define Draw_Context_map {0xe0,}
 struct Draw_Wmcontext
 {
@@ -177,22 +186,76 @@ struct Draw_Wmcontext
 	Draw_Context*	ctxt;
 };
 typedef WORD Draw_Wmcontext_kbd;
-#define Draw_Wmcontext_kbd_size 8
+#define Draw_Wmcontext_kbd_size 4
 #define Draw_Wmcontext_kbd_map {0}
 typedef Draw_Pointer* Draw_Wmcontext_ptr;
-#define Draw_Wmcontext_ptr_size 8
+#define Draw_Wmcontext_ptr_size 4
 #define Draw_Wmcontext_ptr_map {0x80,}
 typedef String* Draw_Wmcontext_ctl;
-#define Draw_Wmcontext_ctl_size 8
+#define Draw_Wmcontext_ctl_size 4
 #define Draw_Wmcontext_ctl_map {0x80,}
 typedef String* Draw_Wmcontext_wctl;
-#define Draw_Wmcontext_wctl_size 8
+#define Draw_Wmcontext_wctl_size 4
 #define Draw_Wmcontext_wctl_map {0x80,}
 typedef Draw_Image* Draw_Wmcontext_images;
-#define Draw_Wmcontext_images_size 8
+#define Draw_Wmcontext_images_size 4
 #define Draw_Wmcontext_images_map {0x80,}
-#define Draw_Wmcontext_size 56
+#define Draw_Wmcontext_size 28
 #define Draw_Wmcontext_map {0xfe,}
+struct Prefab_Style
+{
+	Draw_Font*	titlefont;
+	Draw_Font*	textfont;
+	Draw_Image*	elemcolor;
+	Draw_Image*	edgecolor;
+	Draw_Image*	titlecolor;
+	Draw_Image*	textcolor;
+	Draw_Image*	highlightcolor;
+};
+#define Prefab_Style_size 28
+#define Prefab_Style_map {0xfe,}
+struct Prefab_Environ
+{
+	Draw_Screen*	screen;
+	Prefab_Style*	style;
+};
+#define Prefab_Environ_size 8
+#define Prefab_Environ_map {0xc0,}
+struct Prefab_Layout
+{
+	Draw_Font*	font;
+	Draw_Image*	color;
+	String*	text;
+	Draw_Image*	icon;
+	Draw_Image*	mask;
+	String*	tag;
+};
+#define Prefab_Layout_size 24
+#define Prefab_Layout_map {0xfc,}
+struct Prefab_Element
+{
+	WORD	kind;
+	Draw_Rect	r;
+	Prefab_Environ*	environ;
+	String*	tag;
+	List*	kids;
+	String*	str;
+	Draw_Image*	mask;
+	Draw_Image*	image;
+	Draw_Font*	font;
+};
+#define Prefab_Element_size 48
+#define Prefab_Element_map {0x7,0xf0,}
+struct Prefab_Compound
+{
+	Draw_Image*	image;
+	Prefab_Environ*	environ;
+	Draw_Rect	r;
+	Prefab_Element*	title;
+	Prefab_Element*	contents;
+};
+#define Prefab_Compound_size 32
+#define Prefab_Compound_map {0xc3,}
 struct Tk_Toplevel
 {
 	Draw_Display*	display;
@@ -202,33 +265,157 @@ struct Tk_Toplevel
 	Draw_Rect	screenr;
 };
 typedef String* Tk_Toplevel_wreq;
-#define Tk_Toplevel_wreq_size 8
+#define Tk_Toplevel_wreq_size 4
 #define Tk_Toplevel_wreq_map {0x80,}
-#define Tk_Toplevel_size 64
+#define Tk_Toplevel_size 32
 #define Tk_Toplevel_map {0xf0,}
 struct IPints_IPint
 {
 	WORD	x;
 };
-#define IPints_IPint_size 8
+#define IPints_IPint_size 4
 #define IPints_IPint_map {0}
+struct Crypt_DigestState
+{
+	WORD	x;
+};
+#define Crypt_DigestState_size 4
+#define Crypt_DigestState_map {0}
+struct Crypt_AESstate
+{
+	WORD	x;
+};
+#define Crypt_AESstate_size 4
+#define Crypt_AESstate_map {0}
+struct Crypt_DESstate
+{
+	WORD	x;
+};
+#define Crypt_DESstate_size 4
+#define Crypt_DESstate_map {0}
+struct Crypt_IDEAstate
+{
+	WORD	x;
+};
+#define Crypt_IDEAstate_size 4
+#define Crypt_IDEAstate_map {0}
+struct Crypt_RC4state
+{
+	WORD	x;
+};
+#define Crypt_RC4state_size 4
+#define Crypt_RC4state_map {0}
+struct Crypt_BFstate
+{
+	WORD	x;
+};
+#define Crypt_BFstate_size 4
+#define Crypt_BFstate_map {0}
+#define Crypt_PK_RSA 0
+#define Crypt_PK_Elgamal 1
+#define Crypt_PK_DSA 2
+struct Crypt_PK
+{
+	int	pick;
+	union{
+		struct{
+			IPints_IPint*	n;
+			IPints_IPint*	ek;
+		} RSA;
+		struct{
+			IPints_IPint*	p;
+			IPints_IPint*	alpha;
+			IPints_IPint*	key;
+		} Elgamal;
+		struct{
+			IPints_IPint*	p;
+			IPints_IPint*	q;
+			IPints_IPint*	alpha;
+			IPints_IPint*	key;
+		} DSA;
+	} u;
+};
+#define Crypt_PK_RSA_size 12
+#define Crypt_PK_RSA_map {0x60,}
+#define Crypt_PK_Elgamal_size 16
+#define Crypt_PK_Elgamal_map {0x70,}
+#define Crypt_PK_DSA_size 20
+#define Crypt_PK_DSA_map {0x78,}
+#define Crypt_SK_RSA 0
+#define Crypt_SK_Elgamal 1
+#define Crypt_SK_DSA 2
+struct Crypt_SK
+{
+	int	pick;
+	union{
+		struct{
+			Crypt_PK*	pk;
+			IPints_IPint*	dk;
+			IPints_IPint*	p;
+			IPints_IPint*	q;
+			IPints_IPint*	kp;
+			IPints_IPint*	kq;
+			IPints_IPint*	c2;
+		} RSA;
+		struct{
+			Crypt_PK*	pk;
+			IPints_IPint*	secret;
+		} Elgamal;
+		struct{
+			Crypt_PK*	pk;
+			IPints_IPint*	secret;
+		} DSA;
+	} u;
+};
+#define Crypt_SK_RSA_size 32
+#define Crypt_SK_RSA_map {0x7f,}
+#define Crypt_SK_Elgamal_size 12
+#define Crypt_SK_Elgamal_map {0x60,}
+#define Crypt_SK_DSA_size 12
+#define Crypt_SK_DSA_map {0x60,}
+#define Crypt_PKsig_RSA 0
+#define Crypt_PKsig_Elgamal 1
+#define Crypt_PKsig_DSA 2
+struct Crypt_PKsig
+{
+	int	pick;
+	union{
+		struct{
+			IPints_IPint*	n;
+		} RSA;
+		struct{
+			IPints_IPint*	r;
+			IPints_IPint*	s;
+		} Elgamal;
+		struct{
+			IPints_IPint*	r;
+			IPints_IPint*	s;
+		} DSA;
+	} u;
+};
+#define Crypt_PKsig_RSA_size 8
+#define Crypt_PKsig_RSA_map {0x40,}
+#define Crypt_PKsig_Elgamal_size 12
+#define Crypt_PKsig_Elgamal_map {0x60,}
+#define Crypt_PKsig_DSA_size 12
+#define Crypt_PKsig_DSA_map {0x60,}
 struct Loader_Inst
 {
 	BYTE	op;
 	BYTE	addr;
-	uchar	_pad2[6];
+	uchar	_pad2[2];
 	WORD	src;
 	WORD	mid;
 	WORD	dst;
 };
-#define Loader_Inst_size 32
+#define Loader_Inst_size 16
 #define Loader_Inst_map {0}
 struct Loader_Typedesc
 {
 	WORD	size;
 	Array*	map;
 };
-#define Loader_Typedesc_size 16
+#define Loader_Typedesc_size 8
 #define Loader_Typedesc_map {0x40,}
 struct Loader_Link
 {
@@ -237,22 +424,61 @@ struct Loader_Link
 	WORD	pc;
 	WORD	tdesc;
 };
-#define Loader_Link_size 32
+#define Loader_Link_size 16
 #define Loader_Link_map {0x80,}
 struct Loader_Niladt
 {
 	char	dummy[1];
-	uchar	_pad1[7];
+	uchar	_pad1[3];
 };
-#define Loader_Niladt_size 8
+#define Loader_Niladt_size 4
 #define Loader_Niladt_map {0}
+struct Freetype_Matrix
+{
+	WORD	a;
+	WORD	b;
+	WORD	c;
+	WORD	d;
+};
+#define Freetype_Matrix_size 16
+#define Freetype_Matrix_map {0}
+struct Freetype_Vector
+{
+	WORD	dx;
+	WORD	dy;
+};
+#define Freetype_Vector_size 8
+#define Freetype_Vector_map {0}
+struct Freetype_Face
+{
+	WORD	nfaces;
+	WORD	index;
+	WORD	style;
+	WORD	height;
+	WORD	ascent;
+	String*	familyname;
+	String*	stylename;
+};
+#define Freetype_Face_size 28
+#define Freetype_Face_map {0x6,}
+struct Freetype_Glyph
+{
+	WORD	top;
+	WORD	left;
+	WORD	height;
+	WORD	width;
+	Draw_Point	advance;
+	Array*	bitmap;
+};
+#define Freetype_Glyph_size 28
+#define Freetype_Glyph_map {0x2,}
 void Sys_announce(void*);
 typedef struct F_Sys_announce F_Sys_announce;
 struct F_Sys_announce
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; Sys_Connection t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	addr;
 };
 void Sys_aprint(void*);
@@ -261,7 +487,7 @@ struct F_Sys_aprint
 {
 	WORD	regs[NREG-1];
 	Array**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
 	WORD	vargs;
 };
@@ -271,7 +497,7 @@ struct F_Sys_bind
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
 	String*	on;
 	WORD	flags;
@@ -282,7 +508,7 @@ struct F_Sys_byte2char
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; WORD t1; WORD t2; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	buf;
 	WORD	n;
 };
@@ -292,7 +518,7 @@ struct F_Sys_char2byte
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	c;
 	Array*	buf;
 	WORD	n;
@@ -303,7 +529,7 @@ struct F_Sys_chdir
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	path;
 };
 void Sys_create(void*);
@@ -312,7 +538,7 @@ struct F_Sys_create
 {
 	WORD	regs[NREG-1];
 	Sys_FD**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
 	WORD	mode;
 	WORD	perm;
@@ -323,7 +549,7 @@ struct F_Sys_dial
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; Sys_Connection t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	addr;
 	String*	local;
 };
@@ -333,7 +559,7 @@ struct F_Sys_dirread
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; Array* t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 };
 void Sys_dup(void*);
@@ -342,7 +568,7 @@ struct F_Sys_dup
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	old;
 	WORD	new;
 };
@@ -352,7 +578,7 @@ struct F_Sys_export
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	c;
 	String*	dir;
 	WORD	flag;
@@ -363,7 +589,7 @@ struct F_Sys_fauth
 {
 	WORD	regs[NREG-1];
 	Sys_FD**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 	String*	aname;
 };
@@ -373,7 +599,7 @@ struct F_Sys_fd2path
 {
 	WORD	regs[NREG-1];
 	String**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 };
 void Sys_fildes(void*);
@@ -382,7 +608,7 @@ struct F_Sys_fildes
 {
 	WORD	regs[NREG-1];
 	Sys_FD**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	fd;
 };
 void Sys_file2chan(void*);
@@ -391,7 +617,7 @@ struct F_Sys_file2chan
 {
 	WORD	regs[NREG-1];
 	Sys_FileIO**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	dir;
 	String*	file;
 };
@@ -401,7 +627,7 @@ struct F_Sys_fprint
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 	String*	s;
 	WORD	vargs;
@@ -411,8 +637,8 @@ typedef struct F_Sys_fstat F_Sys_fstat;
 struct F_Sys_fstat
 {
 	WORD	regs[NREG-1];
-	struct{ WORD t0; Sys_Dir t1; }*	ret;
-	uchar	temps[24];
+	struct{ WORD t0; uchar	_pad4[4]; Sys_Dir t1; }*	ret;
+	uchar	temps[12];
 	Sys_FD*	fd;
 };
 void Sys_fversion(void*);
@@ -421,7 +647,7 @@ struct F_Sys_fversion
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; String* t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 	WORD	msize;
 	String*	version;
@@ -432,8 +658,9 @@ struct F_Sys_fwstat
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
+	uchar	_pad36[4];
 	Sys_Dir	d;
 };
 void Sys_iounit(void*);
@@ -442,7 +669,7 @@ struct F_Sys_iounit
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 };
 void Sys_listen(void*);
@@ -451,7 +678,7 @@ struct F_Sys_listen
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; Sys_Connection t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_Connection	c;
 };
 void Sys_millisec(void*);
@@ -460,7 +687,7 @@ struct F_Sys_millisec
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 };
 void Sys_mount(void*);
 typedef struct F_Sys_mount F_Sys_mount;
@@ -468,7 +695,7 @@ struct F_Sys_mount
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 	Sys_FD*	afd;
 	String*	on;
@@ -481,7 +708,7 @@ struct F_Sys_open
 {
 	WORD	regs[NREG-1];
 	Sys_FD**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
 	WORD	mode;
 };
@@ -491,7 +718,7 @@ struct F_Sys_pctl
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	flags;
 	List*	movefd;
 };
@@ -501,7 +728,7 @@ struct F_Sys_pipe
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	fds;
 };
 void Sys_pread(void*);
@@ -510,10 +737,11 @@ struct F_Sys_pread
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 	Array*	buf;
 	WORD	n;
+	uchar	_pad44[4];
 	LONG	off;
 };
 void Sys_print(void*);
@@ -522,7 +750,7 @@ struct F_Sys_print
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
 	WORD	vargs;
 };
@@ -532,10 +760,11 @@ struct F_Sys_pwrite
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 	Array*	buf;
 	WORD	n;
+	uchar	_pad44[4];
 	LONG	off;
 };
 void Sys_read(void*);
@@ -544,7 +773,7 @@ struct F_Sys_read
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 	Array*	buf;
 	WORD	n;
@@ -555,7 +784,7 @@ struct F_Sys_readn
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 	Array*	buf;
 	WORD	n;
@@ -566,7 +795,7 @@ struct F_Sys_remove
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
 };
 void Sys_seek(void*);
@@ -575,8 +804,9 @@ struct F_Sys_seek
 {
 	WORD	regs[NREG-1];
 	LONG*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
+	uchar	_pad36[4];
 	LONG	off;
 	WORD	start;
 };
@@ -586,7 +816,7 @@ struct F_Sys_sleep
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	period;
 };
 void Sys_sprint(void*);
@@ -595,7 +825,7 @@ struct F_Sys_sprint
 {
 	WORD	regs[NREG-1];
 	String**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
 	WORD	vargs;
 };
@@ -604,8 +834,8 @@ typedef struct F_Sys_stat F_Sys_stat;
 struct F_Sys_stat
 {
 	WORD	regs[NREG-1];
-	struct{ WORD t0; Sys_Dir t1; }*	ret;
-	uchar	temps[24];
+	struct{ WORD t0; uchar	_pad4[4]; Sys_Dir t1; }*	ret;
+	uchar	temps[12];
 	String*	s;
 };
 void Sys_stream(void*);
@@ -614,7 +844,7 @@ struct F_Sys_stream
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	src;
 	Sys_FD*	dst;
 	WORD	bufsiz;
@@ -625,7 +855,7 @@ struct F_Sys_tokenize
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; List* t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
 	String*	delim;
 };
@@ -635,7 +865,7 @@ struct F_Sys_unmount
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s1;
 	String*	s2;
 };
@@ -645,7 +875,7 @@ struct F_Sys_utfbytes
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	buf;
 	WORD	n;
 };
@@ -655,7 +885,7 @@ struct F_Sys_werrstr
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
 };
 void Sys_write(void*);
@@ -664,7 +894,7 @@ struct F_Sys_write
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Sys_FD*	fd;
 	Array*	buf;
 	WORD	n;
@@ -675,8 +905,9 @@ struct F_Sys_wstat
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
+	uchar	_pad36[4];
 	Sys_Dir	d;
 };
 #define Sys_PATH "$Sys"
@@ -709,7 +940,6 @@ struct F_Sys_wstat
 #define Sys_MBEFORE 1
 #define Sys_MAFTER 2
 #define Sys_MCREATE 4
-#define Sys_MREADONLY 8
 #define Sys_MCACHE 16
 #define Sys_NEWFD 1
 #define Sys_FORKFD 2
@@ -721,17 +951,17 @@ struct F_Sys_wstat
 #define Sys_FORKENV 128
 #define Sys_EXPWAIT 0
 #define Sys_EXPASYNC 1
-#define Sys_EXPREADONLY 2
 #define Sys_UTFmax 4
 #define Sys_UTFerror 65533
 #define Sys_Runemax 1114111
+#define Sys_Runemask 2097151
 void Rect_Xrect(void*);
 typedef struct F_Rect_Xrect F_Rect_Xrect;
 struct F_Rect_Xrect
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 	Draw_Rect	s;
 };
@@ -741,7 +971,7 @@ struct F_Point_add
 {
 	WORD	regs[NREG-1];
 	Draw_Point*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Point	p;
 	Draw_Point	q;
 };
@@ -751,7 +981,7 @@ struct F_Rect_addpt
 {
 	WORD	regs[NREG-1];
 	Draw_Rect*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 	Draw_Point	p;
 };
@@ -761,7 +991,7 @@ struct F_Display_allocate
 {
 	WORD	regs[NREG-1];
 	Draw_Display**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	dev;
 };
 void Screen_allocate(void*);
@@ -770,7 +1000,7 @@ struct F_Screen_allocate
 {
 	WORD	regs[NREG-1];
 	Draw_Screen**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	image;
 	Draw_Image*	fill;
 	WORD	public;
@@ -781,7 +1011,7 @@ struct F_Image_arc
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	c;
 	WORD	a;
@@ -798,7 +1028,7 @@ struct F_Image_arcop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	c;
 	WORD	a;
@@ -816,7 +1046,7 @@ struct F_Image_arrow
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	a;
 	WORD	b;
 	WORD	c;
@@ -827,7 +1057,7 @@ struct F_Font_bbox
 {
 	WORD	regs[NREG-1];
 	Draw_Rect*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Font*	f;
 	String*	str;
 };
@@ -837,7 +1067,7 @@ struct F_Image_bezier
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	a;
 	Draw_Point	b;
@@ -855,7 +1085,7 @@ struct F_Image_bezierop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	a;
 	Draw_Point	b;
@@ -874,7 +1104,7 @@ struct F_Image_bezspline
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Array*	p;
 	WORD	end0;
@@ -889,7 +1119,7 @@ struct F_Image_bezsplineop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Array*	p;
 	WORD	end0;
@@ -905,7 +1135,7 @@ struct F_Image_border
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Rect	r;
 	WORD	i;
@@ -918,7 +1148,7 @@ struct F_Image_bottom
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	win;
 };
 void Screen_bottom(void*);
@@ -927,7 +1157,7 @@ struct F_Screen_bottom
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Screen*	screen;
 	Array*	wins;
 };
@@ -937,7 +1167,7 @@ struct F_Font_build
 {
 	WORD	regs[NREG-1];
 	Draw_Font**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	String*	name;
 	String*	desc;
@@ -948,7 +1178,7 @@ struct F_Draw_bytesperline
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 	WORD	d;
 };
@@ -958,7 +1188,7 @@ struct F_Rect_canon
 {
 	WORD	regs[NREG-1];
 	Draw_Rect*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 };
 void Rect_clip(void*);
@@ -967,18 +1197,9 @@ struct F_Rect_clip
 {
 	WORD	regs[NREG-1];
 	struct{ Draw_Rect t0; WORD t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 	Draw_Rect	s;
-};
-void Path_close(void*);
-typedef struct F_Path_close F_Path_close;
-struct F_Path_close
-{
-	WORD	regs[NREG-1];
-	Draw_Path**	ret;
-	uchar	temps[24];
-	Draw_Path*	p;
 };
 void Display_cmap2rgb(void*);
 typedef struct F_Display_cmap2rgb F_Display_cmap2rgb;
@@ -986,7 +1207,7 @@ struct F_Display_cmap2rgb
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; WORD t1; WORD t2; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	WORD	c;
 };
@@ -996,7 +1217,7 @@ struct F_Display_cmap2rgba
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	WORD	c;
 };
@@ -1006,7 +1227,7 @@ struct F_Display_color
 {
 	WORD	regs[NREG-1];
 	Draw_Image**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	WORD	color;
 };
@@ -1016,7 +1237,7 @@ struct F_Display_colormix
 {
 	WORD	regs[NREG-1];
 	Draw_Image**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	WORD	c1;
 	WORD	c2;
@@ -1027,7 +1248,7 @@ struct F_Rect_combine
 {
 	WORD	regs[NREG-1];
 	Draw_Rect*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 	Draw_Rect	s;
 };
@@ -1037,24 +1258,9 @@ struct F_Rect_contains
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 	Draw_Point	p;
-};
-void Path_curveto(void*);
-typedef struct F_Path_curveto F_Path_curveto;
-struct F_Path_curveto
-{
-	WORD	regs[NREG-1];
-	Draw_Path**	ret;
-	uchar	temps[24];
-	Draw_Path*	p;
-	REAL	x1;
-	REAL	y1;
-	REAL	x2;
-	REAL	y2;
-	REAL	x;
-	REAL	y;
 };
 void Chans_depth(void*);
 typedef struct F_Chans_depth F_Chans_depth;
@@ -1062,7 +1268,7 @@ struct F_Chans_depth
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Chans	c;
 };
 void Point_div(void*);
@@ -1071,7 +1277,7 @@ struct F_Point_div
 {
 	WORD	regs[NREG-1];
 	Draw_Point*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Point	p;
 	WORD	i;
 };
@@ -1081,7 +1287,7 @@ struct F_Image_draw
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Rect	r;
 	Draw_Image*	src;
@@ -1094,7 +1300,7 @@ struct F_Image_drawop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Rect	r;
 	Draw_Image*	src;
@@ -1108,7 +1314,7 @@ struct F_Rect_dx
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 };
 void Rect_dy(void*);
@@ -1117,21 +1323,8 @@ struct F_Rect_dy
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
-};
-void Path_ellipse(void*);
-typedef struct F_Path_ellipse F_Path_ellipse;
-struct F_Path_ellipse
-{
-	WORD	regs[NREG-1];
-	Draw_Path**	ret;
-	uchar	temps[24];
-	Draw_Path*	p;
-	REAL	cx;
-	REAL	cy;
-	REAL	a;
-	REAL	b;
 };
 void Image_ellipse(void*);
 typedef struct F_Image_ellipse F_Image_ellipse;
@@ -1139,7 +1332,7 @@ struct F_Image_ellipse
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	c;
 	WORD	a;
@@ -1154,7 +1347,7 @@ struct F_Image_ellipseop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	c;
 	WORD	a;
@@ -1170,7 +1363,7 @@ struct F_Chans_eq
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Chans	c;
 	Draw_Chans	d;
 };
@@ -1180,7 +1373,7 @@ struct F_Point_eq
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Point	p;
 	Draw_Point	q;
 };
@@ -1190,7 +1383,7 @@ struct F_Rect_eq
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 	Draw_Rect	s;
 };
@@ -1200,7 +1393,7 @@ struct F_Image_fillarc
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	c;
 	WORD	a;
@@ -1216,7 +1409,7 @@ struct F_Image_fillarcop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	c;
 	WORD	a;
@@ -1233,7 +1426,7 @@ struct F_Image_fillbezier
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	a;
 	Draw_Point	b;
@@ -1249,7 +1442,7 @@ struct F_Image_fillbezierop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	a;
 	Draw_Point	b;
@@ -1266,7 +1459,7 @@ struct F_Image_fillbezspline
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Array*	p;
 	WORD	wind;
@@ -1279,7 +1472,7 @@ struct F_Image_fillbezsplineop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Array*	p;
 	WORD	wind;
@@ -1293,7 +1486,7 @@ struct F_Image_fillellipse
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	c;
 	WORD	a;
@@ -1307,38 +1500,11 @@ struct F_Image_fillellipseop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	c;
 	WORD	a;
 	WORD	b;
-	Draw_Image*	src;
-	Draw_Point	sp;
-	WORD	op;
-};
-void Image_fillpath(void*);
-typedef struct F_Image_fillpath F_Image_fillpath;
-struct F_Image_fillpath
-{
-	WORD	regs[NREG-1];
-	WORD	noret;
-	uchar	temps[24];
-	Draw_Image*	dst;
-	Draw_Path*	p;
-	WORD	wind;
-	Draw_Image*	src;
-	Draw_Point	sp;
-};
-void Image_fillpathop(void*);
-typedef struct F_Image_fillpathop F_Image_fillpathop;
-struct F_Image_fillpathop
-{
-	WORD	regs[NREG-1];
-	WORD	noret;
-	uchar	temps[24];
-	Draw_Image*	dst;
-	Draw_Path*	p;
-	WORD	wind;
 	Draw_Image*	src;
 	Draw_Point	sp;
 	WORD	op;
@@ -1349,7 +1515,7 @@ struct F_Image_fillpoly
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Array*	p;
 	WORD	wind;
@@ -1362,7 +1528,7 @@ struct F_Image_fillpolyop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Array*	p;
 	WORD	wind;
@@ -1376,7 +1542,7 @@ struct F_Image_flush
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	win;
 	WORD	func;
 };
@@ -1386,7 +1552,7 @@ struct F_Image_gendraw
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Rect	r;
 	Draw_Image*	src;
@@ -1400,7 +1566,7 @@ struct F_Image_gendrawop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Rect	r;
 	Draw_Image*	src;
@@ -1415,7 +1581,7 @@ struct F_Display_getwindow
 {
 	WORD	regs[NREG-1];
 	struct{ Draw_Screen* t0; Draw_Image* t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	String*	winname;
 	Draw_Screen*	screen;
@@ -1428,7 +1594,7 @@ struct F_Draw_icossin
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; WORD t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	deg;
 };
 void Draw_icossin2(void*);
@@ -1437,7 +1603,7 @@ struct F_Draw_icossin2
 {
 	WORD	regs[NREG-1];
 	struct{ WORD t0; WORD t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Point	p;
 };
 void Point_in(void*);
@@ -1446,7 +1612,7 @@ struct F_Point_in
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Point	p;
 	Draw_Rect	r;
 };
@@ -1456,7 +1622,7 @@ struct F_Rect_inrect
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 	Draw_Rect	s;
 };
@@ -1466,7 +1632,7 @@ struct F_Rect_inset
 {
 	WORD	regs[NREG-1];
 	Draw_Rect*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 	WORD	n;
 };
@@ -1476,7 +1642,7 @@ struct F_Image_line
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	p0;
 	Draw_Point	p1;
@@ -1492,7 +1658,7 @@ struct F_Image_lineop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	p0;
 	Draw_Point	p1;
@@ -1503,36 +1669,14 @@ struct F_Image_lineop
 	Draw_Point	sp;
 	WORD	op;
 };
-void Path_lineto(void*);
-typedef struct F_Path_lineto F_Path_lineto;
-struct F_Path_lineto
-{
-	WORD	regs[NREG-1];
-	Draw_Path**	ret;
-	uchar	temps[24];
-	Draw_Path*	p;
-	REAL	x;
-	REAL	y;
-};
 void Chans_mk(void*);
 typedef struct F_Chans_mk F_Chans_mk;
 struct F_Chans_mk
 {
 	WORD	regs[NREG-1];
 	Draw_Chans*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
-};
-void Path_moveto(void*);
-typedef struct F_Path_moveto F_Path_moveto;
-struct F_Path_moveto
-{
-	WORD	regs[NREG-1];
-	Draw_Path**	ret;
-	uchar	temps[24];
-	Draw_Path*	p;
-	REAL	x;
-	REAL	y;
 };
 void Point_mul(void*);
 typedef struct F_Point_mul F_Point_mul;
@@ -1540,7 +1684,7 @@ struct F_Point_mul
 {
 	WORD	regs[NREG-1];
 	Draw_Point*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Point	p;
 	WORD	i;
 };
@@ -1550,7 +1694,7 @@ struct F_Image_name
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	src;
 	String*	name;
 	WORD	in;
@@ -1561,17 +1705,9 @@ struct F_Display_namedimage
 {
 	WORD	regs[NREG-1];
 	Draw_Image**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	String*	name;
-};
-void Path_new(void*);
-typedef struct F_Path_new F_Path_new;
-struct F_Path_new
-{
-	WORD	regs[NREG-1];
-	Draw_Path**	ret;
-	uchar	temps[24];
 };
 void Display_newimage(void*);
 typedef struct F_Display_newimage F_Display_newimage;
@@ -1579,7 +1715,7 @@ struct F_Display_newimage
 {
 	WORD	regs[NREG-1];
 	Draw_Image**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	Draw_Rect	r;
 	Draw_Chans	chans;
@@ -1592,7 +1728,7 @@ struct F_Screen_newwindow
 {
 	WORD	regs[NREG-1];
 	Draw_Image**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Screen*	screen;
 	Draw_Rect	r;
 	WORD	backing;
@@ -1604,7 +1740,7 @@ struct F_Display_open
 {
 	WORD	regs[NREG-1];
 	Draw_Image**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	String*	name;
 };
@@ -1614,7 +1750,7 @@ struct F_Font_open
 {
 	WORD	regs[NREG-1];
 	Draw_Font**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	String*	name;
 };
@@ -1624,7 +1760,7 @@ struct F_Image_origin
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	win;
 	Draw_Point	log;
 	Draw_Point	scr;
@@ -1635,7 +1771,7 @@ struct F_Image_poly
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Array*	p;
 	WORD	end0;
@@ -1650,7 +1786,7 @@ struct F_Image_polyop
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Array*	p;
 	WORD	end0;
@@ -1666,22 +1802,9 @@ struct F_Display_publicscreen
 {
 	WORD	regs[NREG-1];
 	Draw_Screen**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	WORD	id;
-};
-void Path_quadto(void*);
-typedef struct F_Path_quadto F_Path_quadto;
-struct F_Path_quadto
-{
-	WORD	regs[NREG-1];
-	Draw_Path**	ret;
-	uchar	temps[24];
-	Draw_Path*	p;
-	REAL	x1;
-	REAL	y1;
-	REAL	x;
-	REAL	y;
 };
 void Display_readimage(void*);
 typedef struct F_Display_readimage F_Display_readimage;
@@ -1689,7 +1812,7 @@ struct F_Display_readimage
 {
 	WORD	regs[NREG-1];
 	Draw_Image**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	Sys_FD*	fd;
 };
@@ -1699,7 +1822,7 @@ struct F_Image_readpixels
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	src;
 	Draw_Rect	r;
 	Array*	data;
@@ -1710,7 +1833,7 @@ struct F_Display_rgb
 {
 	WORD	regs[NREG-1];
 	Draw_Image**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	WORD	r;
 	WORD	g;
@@ -1722,7 +1845,7 @@ struct F_Display_rgb2cmap
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	WORD	r;
 	WORD	g;
@@ -1734,7 +1857,7 @@ struct F_Draw_setalpha
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	c;
 	WORD	a;
 };
@@ -1744,7 +1867,7 @@ struct F_Rect_size
 {
 	WORD	regs[NREG-1];
 	Draw_Point*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 };
 void Display_startrefresh(void*);
@@ -1753,39 +1876,8 @@ struct F_Display_startrefresh
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
-};
-void Image_strokepath(void*);
-typedef struct F_Image_strokepath F_Image_strokepath;
-struct F_Image_strokepath
-{
-	WORD	regs[NREG-1];
-	WORD	noret;
-	uchar	temps[24];
-	Draw_Image*	dst;
-	Draw_Path*	p;
-	REAL	width;
-	WORD	cap;
-	WORD	join;
-	Draw_Image*	src;
-	Draw_Point	sp;
-};
-void Image_strokepathop(void*);
-typedef struct F_Image_strokepathop F_Image_strokepathop;
-struct F_Image_strokepathop
-{
-	WORD	regs[NREG-1];
-	WORD	noret;
-	uchar	temps[24];
-	Draw_Image*	dst;
-	Draw_Path*	p;
-	REAL	width;
-	WORD	cap;
-	WORD	join;
-	Draw_Image*	src;
-	Draw_Point	sp;
-	WORD	op;
 };
 void Point_sub(void*);
 typedef struct F_Point_sub F_Point_sub;
@@ -1793,7 +1885,7 @@ struct F_Point_sub
 {
 	WORD	regs[NREG-1];
 	Draw_Point*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Point	p;
 	Draw_Point	q;
 };
@@ -1803,7 +1895,7 @@ struct F_Rect_subpt
 {
 	WORD	regs[NREG-1];
 	Draw_Rect*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Rect	r;
 	Draw_Point	p;
 };
@@ -1813,7 +1905,7 @@ struct F_Chans_text
 {
 	WORD	regs[NREG-1];
 	String**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Chans	c;
 };
 void Image_text(void*);
@@ -1822,7 +1914,7 @@ struct F_Image_text
 {
 	WORD	regs[NREG-1];
 	Draw_Point*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	p;
 	Draw_Image*	src;
@@ -1836,7 +1928,7 @@ struct F_Image_textbg
 {
 	WORD	regs[NREG-1];
 	Draw_Point*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	p;
 	Draw_Image*	src;
@@ -1852,7 +1944,7 @@ struct F_Image_textbgop
 {
 	WORD	regs[NREG-1];
 	Draw_Point*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	p;
 	Draw_Image*	src;
@@ -1869,7 +1961,7 @@ struct F_Image_textop
 {
 	WORD	regs[NREG-1];
 	Draw_Point*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Point	p;
 	Draw_Image*	src;
@@ -1884,7 +1976,7 @@ struct F_Image_top
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	win;
 };
 void Screen_top(void*);
@@ -1893,7 +1985,7 @@ struct F_Screen_top
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Screen*	screen;
 	Array*	wins;
 };
@@ -1903,7 +1995,7 @@ struct F_Font_width
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Font*	f;
 	String*	str;
 };
@@ -1913,7 +2005,7 @@ struct F_Display_writeimage
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	Sys_FD*	fd;
 	Draw_Image*	i;
@@ -1924,7 +2016,7 @@ struct F_Image_writepixels
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Image*	dst;
 	Draw_Rect	r;
 	Array*	data;
@@ -1962,12 +2054,6 @@ struct F_Image_writepixels
 #define Draw_Endsquare 0
 #define Draw_Enddisc 1
 #define Draw_Endarrow 2
-#define Draw_Capbutt 0
-#define Draw_Capround 1
-#define Draw_Capsquare 2
-#define Draw_Joinmiter 0
-#define Draw_Joinround 1
-#define Draw_Joinbevel 2
 #define Draw_Flushoff 0
 #define Draw_Flushon 1
 #define Draw_Flushnow 2
@@ -1993,13 +2079,272 @@ struct F_Image_writepixels
 #define Draw_CAlpha 4
 #define Draw_CMap 5
 #define Draw_CIgnore 6
+void Element_adjust(void*);
+typedef struct F_Element_adjust F_Element_adjust;
+struct F_Element_adjust
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Prefab_Element*	elem;
+	WORD	equal;
+	WORD	dir;
+};
+void Element_append(void*);
+typedef struct F_Element_append F_Element_append;
+struct F_Element_append
+{
+	WORD	regs[NREG-1];
+	WORD*	ret;
+	uchar	temps[12];
+	Prefab_Element*	elist;
+	Prefab_Element*	elem;
+};
+void Compound_box(void*);
+typedef struct F_Compound_box F_Compound_box;
+struct F_Compound_box
+{
+	WORD	regs[NREG-1];
+	Prefab_Compound**	ret;
+	uchar	temps[12];
+	Prefab_Environ*	env;
+	Draw_Point	p;
+	Prefab_Element*	title;
+	Prefab_Element*	elist;
+};
+void Element_clip(void*);
+typedef struct F_Element_clip F_Element_clip;
+struct F_Element_clip
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Prefab_Element*	elem;
+	Draw_Rect	r;
+};
+void Compound_draw(void*);
+typedef struct F_Compound_draw F_Compound_draw;
+struct F_Compound_draw
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Prefab_Compound*	comp;
+};
+void Element_elist(void*);
+typedef struct F_Element_elist F_Element_elist;
+struct F_Element_elist
+{
+	WORD	regs[NREG-1];
+	Prefab_Element**	ret;
+	uchar	temps[12];
+	Prefab_Environ*	env;
+	Prefab_Element*	elem;
+	WORD	kind;
+};
+void Compound_highlight(void*);
+typedef struct F_Compound_highlight F_Compound_highlight;
+struct F_Compound_highlight
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Prefab_Compound*	comp;
+	Prefab_Element*	elem;
+	WORD	on;
+};
+void Element_icon(void*);
+typedef struct F_Element_icon F_Element_icon;
+struct F_Element_icon
+{
+	WORD	regs[NREG-1];
+	Prefab_Element**	ret;
+	uchar	temps[12];
+	Prefab_Environ*	env;
+	Draw_Rect	r;
+	Draw_Image*	icon;
+	Draw_Image*	mask;
+};
+void Compound_iconbox(void*);
+typedef struct F_Compound_iconbox F_Compound_iconbox;
+struct F_Compound_iconbox
+{
+	WORD	regs[NREG-1];
+	Prefab_Compound**	ret;
+	uchar	temps[12];
+	Prefab_Environ*	env;
+	Draw_Point	p;
+	String*	title;
+	Draw_Image*	icon;
+	Draw_Image*	mask;
+};
+void Element_layout(void*);
+typedef struct F_Element_layout F_Element_layout;
+struct F_Element_layout
+{
+	WORD	regs[NREG-1];
+	Prefab_Element**	ret;
+	uchar	temps[12];
+	Prefab_Environ*	env;
+	List*	lay;
+	Draw_Rect	r;
+	WORD	kind;
+};
+void Compound_layoutbox(void*);
+typedef struct F_Compound_layoutbox F_Compound_layoutbox;
+struct F_Compound_layoutbox
+{
+	WORD	regs[NREG-1];
+	Prefab_Compound**	ret;
+	uchar	temps[12];
+	Prefab_Environ*	env;
+	Draw_Rect	r;
+	String*	title;
+	List*	lay;
+};
+void Compound_redraw(void*);
+typedef struct F_Compound_redraw F_Compound_redraw;
+struct F_Compound_redraw
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Prefab_Compound*	comp;
+	Draw_Rect	r;
+};
+void Element_scroll(void*);
+typedef struct F_Element_scroll F_Element_scroll;
+struct F_Element_scroll
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Prefab_Element*	elem;
+	Draw_Point	d;
+};
+void Compound_scroll(void*);
+typedef struct F_Compound_scroll F_Compound_scroll;
+struct F_Compound_scroll
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Prefab_Compound*	comp;
+	Prefab_Element*	elem;
+	Draw_Point	d;
+};
+void Compound_select(void*);
+typedef struct F_Compound_select F_Compound_select;
+struct F_Compound_select
+{
+	WORD	regs[NREG-1];
+	struct{ WORD t0; WORD t1; Prefab_Element* t2; }*	ret;
+	uchar	temps[12];
+	Prefab_Compound*	comp;
+	Prefab_Element*	elem;
+	WORD	i;
+	Channel*	c;
+};
+void Element_separator(void*);
+typedef struct F_Element_separator F_Element_separator;
+struct F_Element_separator
+{
+	WORD	regs[NREG-1];
+	Prefab_Element**	ret;
+	uchar	temps[12];
+	Prefab_Environ*	env;
+	Draw_Rect	r;
+	Draw_Image*	icon;
+	Draw_Image*	mask;
+};
+void Element_show(void*);
+typedef struct F_Element_show F_Element_show;
+struct F_Element_show
+{
+	WORD	regs[NREG-1];
+	WORD*	ret;
+	uchar	temps[12];
+	Prefab_Element*	elist;
+	Prefab_Element*	elem;
+};
+void Compound_show(void*);
+typedef struct F_Compound_show F_Compound_show;
+struct F_Compound_show
+{
+	WORD	regs[NREG-1];
+	WORD*	ret;
+	uchar	temps[12];
+	Prefab_Compound*	comp;
+	Prefab_Element*	elem;
+};
+void Compound_tagselect(void*);
+typedef struct F_Compound_tagselect F_Compound_tagselect;
+struct F_Compound_tagselect
+{
+	WORD	regs[NREG-1];
+	struct{ WORD t0; WORD t1; Prefab_Element* t2; }*	ret;
+	uchar	temps[12];
+	Prefab_Compound*	comp;
+	Prefab_Element*	elem;
+	WORD	i;
+	Channel*	c;
+};
+void Element_text(void*);
+typedef struct F_Element_text F_Element_text;
+struct F_Element_text
+{
+	WORD	regs[NREG-1];
+	Prefab_Element**	ret;
+	uchar	temps[12];
+	Prefab_Environ*	env;
+	String*	text;
+	Draw_Rect	r;
+	WORD	kind;
+};
+void Compound_textbox(void*);
+typedef struct F_Compound_textbox F_Compound_textbox;
+struct F_Compound_textbox
+{
+	WORD	regs[NREG-1];
+	Prefab_Compound**	ret;
+	uchar	temps[12];
+	Prefab_Environ*	env;
+	Draw_Rect	r;
+	String*	title;
+	String*	text;
+};
+void Element_translate(void*);
+typedef struct F_Element_translate F_Element_translate;
+struct F_Element_translate
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Prefab_Element*	elem;
+	Draw_Point	d;
+};
+#define Prefab_PATH "$Prefab"
+#define Prefab_EIcon 0
+#define Prefab_EText 1
+#define Prefab_ETitle 2
+#define Prefab_EHorizontal 3
+#define Prefab_EVertical 4
+#define Prefab_ESeparator 5
+#define Prefab_Adjpack 10
+#define Prefab_Adjequal 11
+#define Prefab_Adjfill 12
+#define Prefab_Adjleft 20
+#define Prefab_Adjup 20
+#define Prefab_Adjcenter 21
+#define Prefab_Adjright 22
+#define Prefab_Adjdown 22
 void Tk_cmd(void*);
 typedef struct F_Tk_cmd F_Tk_cmd;
 struct F_Tk_cmd
 {
 	WORD	regs[NREG-1];
 	String**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Tk_Toplevel*	t;
 	String*	arg;
 };
@@ -2009,7 +2354,7 @@ struct F_Tk_color
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	col;
 };
 void Tk_getimage(void*);
@@ -2018,7 +2363,7 @@ struct F_Tk_getimage
 {
 	WORD	regs[NREG-1];
 	struct{ Draw_Image* t0; Draw_Image* t1; String* t2; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Tk_Toplevel*	t;
 	String*	name;
 };
@@ -2028,7 +2373,7 @@ struct F_Tk_keyboard
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Tk_Toplevel*	t;
 	WORD	key;
 };
@@ -2038,7 +2383,7 @@ struct F_Tk_namechan
 {
 	WORD	regs[NREG-1];
 	String**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Tk_Toplevel*	t;
 	Channel*	c;
 	String*	n;
@@ -2049,7 +2394,7 @@ struct F_Tk_pointer
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Tk_Toplevel*	t;
 	Draw_Pointer	p;
 };
@@ -2059,7 +2404,7 @@ struct F_Tk_putimage
 {
 	WORD	regs[NREG-1];
 	String**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Tk_Toplevel*	t;
 	String*	name;
 	Draw_Image*	i;
@@ -2071,7 +2416,7 @@ struct F_Tk_quote
 {
 	WORD	regs[NREG-1];
 	String**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	s;
 };
 void Tk_rect(void*);
@@ -2080,7 +2425,7 @@ struct F_Tk_rect
 {
 	WORD	regs[NREG-1];
 	Draw_Rect*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Tk_Toplevel*	t;
 	String*	name;
 	WORD	flags;
@@ -2091,7 +2436,7 @@ struct F_Tk_toplevel
 {
 	WORD	regs[NREG-1];
 	Tk_Toplevel**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Draw_Display*	d;
 	String*	arg;
 };
@@ -2105,7 +2450,7 @@ struct F_Math_FPcontrol
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	r;
 	WORD	mask;
 };
@@ -2115,7 +2460,7 @@ struct F_Math_FPstatus
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	r;
 	WORD	mask;
 };
@@ -2125,7 +2470,7 @@ struct F_Math_acos
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_acosh(void*);
@@ -2134,7 +2479,7 @@ struct F_Math_acosh
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_asin(void*);
@@ -2143,7 +2488,7 @@ struct F_Math_asin
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_asinh(void*);
@@ -2152,7 +2497,7 @@ struct F_Math_asinh
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_atan(void*);
@@ -2161,7 +2506,7 @@ struct F_Math_atan
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_atan2(void*);
@@ -2170,7 +2515,7 @@ struct F_Math_atan2
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	y;
 	REAL	x;
 };
@@ -2180,7 +2525,7 @@ struct F_Math_atanh
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_bits32real(void*);
@@ -2189,7 +2534,7 @@ struct F_Math_bits32real
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	b;
 };
 void Math_bits64real(void*);
@@ -2198,7 +2543,7 @@ struct F_Math_bits64real
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	LONG	b;
 };
 void Math_cbrt(void*);
@@ -2207,7 +2552,7 @@ struct F_Math_cbrt
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_ceil(void*);
@@ -2216,7 +2561,7 @@ struct F_Math_ceil
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_copysign(void*);
@@ -2225,7 +2570,7 @@ struct F_Math_copysign
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 	REAL	s;
 };
@@ -2235,7 +2580,7 @@ struct F_Math_cos
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_cosh(void*);
@@ -2244,7 +2589,7 @@ struct F_Math_cosh
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_dot(void*);
@@ -2253,7 +2598,7 @@ struct F_Math_dot
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	x;
 	Array*	y;
 };
@@ -2263,7 +2608,7 @@ struct F_Math_erf
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_erfc(void*);
@@ -2272,7 +2617,7 @@ struct F_Math_erfc
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_exp(void*);
@@ -2281,7 +2626,7 @@ struct F_Math_exp
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_expm1(void*);
@@ -2290,7 +2635,7 @@ struct F_Math_expm1
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_export_int(void*);
@@ -2299,7 +2644,7 @@ struct F_Math_export_int
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	b;
 	Array*	x;
 };
@@ -2309,7 +2654,7 @@ struct F_Math_export_real
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	b;
 	Array*	x;
 };
@@ -2319,7 +2664,7 @@ struct F_Math_export_real32
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	b;
 	Array*	x;
 };
@@ -2329,7 +2674,7 @@ struct F_Math_fabs
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_fdim(void*);
@@ -2338,7 +2683,7 @@ struct F_Math_fdim
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 	REAL	y;
 };
@@ -2348,7 +2693,7 @@ struct F_Math_finite
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_floor(void*);
@@ -2357,7 +2702,7 @@ struct F_Math_floor
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_fmax(void*);
@@ -2366,7 +2711,7 @@ struct F_Math_fmax
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 	REAL	y;
 };
@@ -2376,7 +2721,7 @@ struct F_Math_fmin
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 	REAL	y;
 };
@@ -2386,7 +2731,7 @@ struct F_Math_fmod
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 	REAL	y;
 };
@@ -2396,12 +2741,13 @@ struct F_Math_gemm
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	transa;
 	WORD	transb;
 	WORD	m;
 	WORD	n;
 	WORD	k;
+	uchar	_pad52[4];
 	REAL	alpha;
 	Array*	a;
 	WORD	lda;
@@ -2417,7 +2763,7 @@ struct F_Math_getFPcontrol
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 };
 void Math_getFPstatus(void*);
 typedef struct F_Math_getFPstatus F_Math_getFPstatus;
@@ -2425,7 +2771,7 @@ struct F_Math_getFPstatus
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 };
 void Math_hypot(void*);
 typedef struct F_Math_hypot F_Math_hypot;
@@ -2433,7 +2779,7 @@ struct F_Math_hypot
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 	REAL	y;
 };
@@ -2443,7 +2789,7 @@ struct F_Math_iamax
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	x;
 };
 void Math_ilogb(void*);
@@ -2452,7 +2798,7 @@ struct F_Math_ilogb
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_import_int(void*);
@@ -2461,7 +2807,7 @@ struct F_Math_import_int
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	b;
 	Array*	x;
 };
@@ -2471,7 +2817,7 @@ struct F_Math_import_real
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	b;
 	Array*	x;
 };
@@ -2481,7 +2827,7 @@ struct F_Math_import_real32
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	b;
 	Array*	x;
 };
@@ -2491,7 +2837,7 @@ struct F_Math_isnan
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_j0(void*);
@@ -2500,7 +2846,7 @@ struct F_Math_j0
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_j1(void*);
@@ -2509,7 +2855,7 @@ struct F_Math_j1
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_jn(void*);
@@ -2518,8 +2864,9 @@ struct F_Math_jn
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	n;
+	uchar	_pad36[4];
 	REAL	x;
 };
 void Math_lgamma(void*);
@@ -2527,8 +2874,8 @@ typedef struct F_Math_lgamma F_Math_lgamma;
 struct F_Math_lgamma
 {
 	WORD	regs[NREG-1];
-	struct{ WORD t0; REAL t1; }*	ret;
-	uchar	temps[24];
+	struct{ WORD t0; uchar	_pad4[4]; REAL t1; }*	ret;
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_log(void*);
@@ -2537,7 +2884,7 @@ struct F_Math_log
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_log10(void*);
@@ -2546,7 +2893,7 @@ struct F_Math_log10
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_log1p(void*);
@@ -2555,7 +2902,7 @@ struct F_Math_log1p
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_modf(void*);
@@ -2563,8 +2910,8 @@ typedef struct F_Math_modf F_Math_modf;
 struct F_Math_modf
 {
 	WORD	regs[NREG-1];
-	struct{ WORD t0; REAL t1; }*	ret;
-	uchar	temps[24];
+	struct{ WORD t0; uchar	_pad4[4]; REAL t1; }*	ret;
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_nextafter(void*);
@@ -2573,7 +2920,7 @@ struct F_Math_nextafter
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 	REAL	y;
 };
@@ -2583,7 +2930,7 @@ struct F_Math_norm1
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	x;
 };
 void Math_norm2(void*);
@@ -2592,7 +2939,7 @@ struct F_Math_norm2
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	x;
 };
 void Math_pow(void*);
@@ -2601,7 +2948,7 @@ struct F_Math_pow
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 	REAL	y;
 };
@@ -2611,7 +2958,7 @@ struct F_Math_pow10
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	p;
 };
 void Math_realbits32(void*);
@@ -2620,7 +2967,7 @@ struct F_Math_realbits32
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_realbits64(void*);
@@ -2629,7 +2976,7 @@ struct F_Math_realbits64
 {
 	WORD	regs[NREG-1];
 	LONG*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_remainder(void*);
@@ -2638,7 +2985,7 @@ struct F_Math_remainder
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 	REAL	p;
 };
@@ -2648,7 +2995,7 @@ struct F_Math_rint
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_scalbn(void*);
@@ -2657,7 +3004,7 @@ struct F_Math_scalbn
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 	WORD	n;
 };
@@ -2667,7 +3014,7 @@ struct F_Math_sin
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_sinh(void*);
@@ -2676,7 +3023,7 @@ struct F_Math_sinh
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_sort(void*);
@@ -2685,7 +3032,7 @@ struct F_Math_sort
 {
 	WORD	regs[NREG-1];
 	WORD	noret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	x;
 	Array*	pi;
 };
@@ -2695,7 +3042,7 @@ struct F_Math_sqrt
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_tan(void*);
@@ -2704,7 +3051,7 @@ struct F_Math_tan
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_tanh(void*);
@@ -2713,7 +3060,7 @@ struct F_Math_tanh
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_y0(void*);
@@ -2722,7 +3069,7 @@ struct F_Math_y0
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_y1(void*);
@@ -2731,7 +3078,7 @@ struct F_Math_y1
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	REAL	x;
 };
 void Math_yn(void*);
@@ -2740,16 +3087,17 @@ struct F_Math_yn
 {
 	WORD	regs[NREG-1];
 	REAL*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	n;
+	uchar	_pad36[4];
 	REAL	x;
 };
 #define Math_PATH "$Math"
 #define Math_Infinity Infinity
 #define Math_NaN NaN
 #define Math_MachEps 2.220446049250313e-16
-#define Math_Pi 3.141592653589793
-#define Math_Degree .017453292519943295
+#define Math_Pi 3.1415927410125732
+#define Math_Degree .01745329238474369
 #define Math_INVAL 1
 #define Math_ZDIV 2
 #define Math_OVFL 4
@@ -2766,7 +3114,7 @@ struct F_IPints_DSAprimes
 {
 	WORD	regs[NREG-1];
 	struct{ IPints_IPint* t0; IPints_IPint* t1; Array* t2; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 };
 void IPint_add(void*);
 typedef struct F_IPint_add F_IPint_add;
@@ -2774,7 +3122,7 @@ struct F_IPint_add
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 	IPints_IPint*	i2;
 };
@@ -2784,7 +3132,7 @@ struct F_IPint_and
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 	IPints_IPint*	i2;
 };
@@ -2794,7 +3142,7 @@ struct F_IPint_b64toip
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	str;
 };
 void IPint_bebytestoip(void*);
@@ -2803,7 +3151,7 @@ struct F_IPint_bebytestoip
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	mag;
 };
 void IPint_bits(void*);
@@ -2812,7 +3160,7 @@ struct F_IPint_bits
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 };
 void IPint_bytestoip(void*);
@@ -2821,7 +3169,7 @@ struct F_IPint_bytestoip
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Array*	buf;
 };
 void IPint_cmp(void*);
@@ -2830,7 +3178,7 @@ struct F_IPint_cmp
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 	IPints_IPint*	i2;
 };
@@ -2840,7 +3188,7 @@ struct F_IPint_copy
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 };
 void IPint_div(void*);
@@ -2849,7 +3197,7 @@ struct F_IPint_div
 {
 	WORD	regs[NREG-1];
 	struct{ IPints_IPint* t0; IPints_IPint* t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 	IPints_IPint*	i2;
 };
@@ -2859,7 +3207,7 @@ struct F_IPint_eq
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 	IPints_IPint*	i2;
 };
@@ -2869,7 +3217,7 @@ struct F_IPint_expmod
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	base;
 	IPints_IPint*	exp;
 	IPints_IPint*	mod;
@@ -2880,7 +3228,7 @@ struct F_IPints_genprime
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	nbits;
 	WORD	nrep;
 };
@@ -2890,7 +3238,7 @@ struct F_IPints_gensafeprime
 {
 	WORD	regs[NREG-1];
 	struct{ IPints_IPint* t0; IPints_IPint* t1; }*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	nbits;
 	WORD	nrep;
 };
@@ -2900,7 +3248,7 @@ struct F_IPints_genstrongprime
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	nbits;
 	WORD	nrep;
 };
@@ -2910,7 +3258,7 @@ struct F_IPint_inttoip
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	i;
 };
 void IPint_invert(void*);
@@ -2919,7 +3267,7 @@ struct F_IPint_invert
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	base;
 	IPints_IPint*	mod;
 };
@@ -2929,7 +3277,7 @@ struct F_IPint_iptob64
 {
 	WORD	regs[NREG-1];
 	String**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 };
 void IPint_iptob64z(void*);
@@ -2938,7 +3286,7 @@ struct F_IPint_iptob64z
 {
 	WORD	regs[NREG-1];
 	String**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 };
 void IPint_iptobebytes(void*);
@@ -2947,7 +3295,7 @@ struct F_IPint_iptobebytes
 {
 	WORD	regs[NREG-1];
 	Array**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 };
 void IPint_iptobytes(void*);
@@ -2956,7 +3304,7 @@ struct F_IPint_iptobytes
 {
 	WORD	regs[NREG-1];
 	Array**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 };
 void IPint_iptoint(void*);
@@ -2965,7 +3313,7 @@ struct F_IPint_iptoint
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 };
 void IPint_iptostr(void*);
@@ -2974,7 +3322,7 @@ struct F_IPint_iptostr
 {
 	WORD	regs[NREG-1];
 	String**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 	WORD	base;
 };
@@ -2984,7 +3332,7 @@ struct F_IPint_mod
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 	IPints_IPint*	i2;
 };
@@ -2994,7 +3342,7 @@ struct F_IPint_mul
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 	IPints_IPint*	i2;
 };
@@ -3004,7 +3352,7 @@ struct F_IPint_neg
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 };
 void IPint_not(void*);
@@ -3013,7 +3361,7 @@ struct F_IPint_not
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 };
 void IPint_ori(void*);
@@ -3022,7 +3370,7 @@ struct F_IPint_ori
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 	IPints_IPint*	i2;
 };
@@ -3032,7 +3380,7 @@ struct F_IPints_probably_prime
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	n;
 	WORD	nrep;
 };
@@ -3042,7 +3390,7 @@ struct F_IPint_random
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	nbits;
 };
 void IPint_shl(void*);
@@ -3051,7 +3399,7 @@ struct F_IPint_shl
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 	WORD	n;
 };
@@ -3061,7 +3409,7 @@ struct F_IPint_shr
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i;
 	WORD	n;
 };
@@ -3071,7 +3419,7 @@ struct F_IPint_strtoip
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	str;
 	WORD	base;
 };
@@ -3081,7 +3429,7 @@ struct F_IPint_sub
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 	IPints_IPint*	i2;
 };
@@ -3091,18 +3439,424 @@ struct F_IPint_xor
 {
 	WORD	regs[NREG-1];
 	IPints_IPint**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	IPints_IPint*	i1;
 	IPints_IPint*	i2;
 };
 #define IPints_PATH "$IPints"
+void Crypt_aescbc(void*);
+typedef struct F_Crypt_aescbc F_Crypt_aescbc;
+struct F_Crypt_aescbc
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Crypt_AESstate*	state;
+	Array*	buf;
+	WORD	n;
+	WORD	direction;
+};
+void Crypt_aessetup(void*);
+typedef struct F_Crypt_aessetup F_Crypt_aessetup;
+struct F_Crypt_aessetup
+{
+	WORD	regs[NREG-1];
+	Crypt_AESstate**	ret;
+	uchar	temps[12];
+	Array*	key;
+	Array*	ivec;
+};
+void Crypt_blowfishcbc(void*);
+typedef struct F_Crypt_blowfishcbc F_Crypt_blowfishcbc;
+struct F_Crypt_blowfishcbc
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Crypt_BFstate*	state;
+	Array*	buf;
+	WORD	n;
+	WORD	direction;
+};
+void Crypt_blowfishsetup(void*);
+typedef struct F_Crypt_blowfishsetup F_Crypt_blowfishsetup;
+struct F_Crypt_blowfishsetup
+{
+	WORD	regs[NREG-1];
+	Crypt_BFstate**	ret;
+	uchar	temps[12];
+	Array*	key;
+	Array*	ivec;
+};
+void DigestState_copy(void*);
+typedef struct F_DigestState_copy F_DigestState_copy;
+struct F_DigestState_copy
+{
+	WORD	regs[NREG-1];
+	Crypt_DigestState**	ret;
+	uchar	temps[12];
+	Crypt_DigestState*	d;
+};
+void Crypt_descbc(void*);
+typedef struct F_Crypt_descbc F_Crypt_descbc;
+struct F_Crypt_descbc
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Crypt_DESstate*	state;
+	Array*	buf;
+	WORD	n;
+	WORD	direction;
+};
+void Crypt_desecb(void*);
+typedef struct F_Crypt_desecb F_Crypt_desecb;
+struct F_Crypt_desecb
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Crypt_DESstate*	state;
+	Array*	buf;
+	WORD	n;
+	WORD	direction;
+};
+void Crypt_dessetup(void*);
+typedef struct F_Crypt_dessetup F_Crypt_dessetup;
+struct F_Crypt_dessetup
+{
+	WORD	regs[NREG-1];
+	Crypt_DESstate**	ret;
+	uchar	temps[12];
+	Array*	key;
+	Array*	ivec;
+};
+void Crypt_dhparams(void*);
+typedef struct F_Crypt_dhparams F_Crypt_dhparams;
+struct F_Crypt_dhparams
+{
+	WORD	regs[NREG-1];
+	struct{ IPints_IPint* t0; IPints_IPint* t1; }*	ret;
+	uchar	temps[12];
+	WORD	nbits;
+};
+void Crypt_dsagen(void*);
+typedef struct F_Crypt_dsagen F_Crypt_dsagen;
+struct F_Crypt_dsagen
+{
+	WORD	regs[NREG-1];
+	Crypt_SK**	ret;
+	uchar	temps[12];
+	Crypt_PK*	oldpk;
+};
+void Crypt_eggen(void*);
+typedef struct F_Crypt_eggen F_Crypt_eggen;
+struct F_Crypt_eggen
+{
+	WORD	regs[NREG-1];
+	Crypt_SK**	ret;
+	uchar	temps[12];
+	WORD	nlen;
+	WORD	nrep;
+};
+void Crypt_genSK(void*);
+typedef struct F_Crypt_genSK F_Crypt_genSK;
+struct F_Crypt_genSK
+{
+	WORD	regs[NREG-1];
+	Crypt_SK**	ret;
+	uchar	temps[12];
+	String*	algname;
+	WORD	length;
+};
+void Crypt_genSKfromPK(void*);
+typedef struct F_Crypt_genSKfromPK F_Crypt_genSKfromPK;
+struct F_Crypt_genSKfromPK
+{
+	WORD	regs[NREG-1];
+	Crypt_SK**	ret;
+	uchar	temps[12];
+	Crypt_PK*	pk;
+};
+void Crypt_hmac_md5(void*);
+typedef struct F_Crypt_hmac_md5 F_Crypt_hmac_md5;
+struct F_Crypt_hmac_md5
+{
+	WORD	regs[NREG-1];
+	Crypt_DigestState**	ret;
+	uchar	temps[12];
+	Array*	data;
+	WORD	n;
+	Array*	key;
+	Array*	digest;
+	Crypt_DigestState*	state;
+};
+void Crypt_hmac_sha1(void*);
+typedef struct F_Crypt_hmac_sha1 F_Crypt_hmac_sha1;
+struct F_Crypt_hmac_sha1
+{
+	WORD	regs[NREG-1];
+	Crypt_DigestState**	ret;
+	uchar	temps[12];
+	Array*	data;
+	WORD	n;
+	Array*	key;
+	Array*	digest;
+	Crypt_DigestState*	state;
+};
+void Crypt_ideacbc(void*);
+typedef struct F_Crypt_ideacbc F_Crypt_ideacbc;
+struct F_Crypt_ideacbc
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Crypt_IDEAstate*	state;
+	Array*	buf;
+	WORD	n;
+	WORD	direction;
+};
+void Crypt_ideaecb(void*);
+typedef struct F_Crypt_ideaecb F_Crypt_ideaecb;
+struct F_Crypt_ideaecb
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Crypt_IDEAstate*	state;
+	Array*	buf;
+	WORD	n;
+	WORD	direction;
+};
+void Crypt_ideasetup(void*);
+typedef struct F_Crypt_ideasetup F_Crypt_ideasetup;
+struct F_Crypt_ideasetup
+{
+	WORD	regs[NREG-1];
+	Crypt_IDEAstate**	ret;
+	uchar	temps[12];
+	Array*	key;
+	Array*	ivec;
+};
+void Crypt_md4(void*);
+typedef struct F_Crypt_md4 F_Crypt_md4;
+struct F_Crypt_md4
+{
+	WORD	regs[NREG-1];
+	Crypt_DigestState**	ret;
+	uchar	temps[12];
+	Array*	buf;
+	WORD	n;
+	Array*	digest;
+	Crypt_DigestState*	state;
+};
+void Crypt_md5(void*);
+typedef struct F_Crypt_md5 F_Crypt_md5;
+struct F_Crypt_md5
+{
+	WORD	regs[NREG-1];
+	Crypt_DigestState**	ret;
+	uchar	temps[12];
+	Array*	buf;
+	WORD	n;
+	Array*	digest;
+	Crypt_DigestState*	state;
+};
+void Crypt_rc4(void*);
+typedef struct F_Crypt_rc4 F_Crypt_rc4;
+struct F_Crypt_rc4
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Crypt_RC4state*	state;
+	Array*	buf;
+	WORD	n;
+};
+void Crypt_rc4back(void*);
+typedef struct F_Crypt_rc4back F_Crypt_rc4back;
+struct F_Crypt_rc4back
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Crypt_RC4state*	state;
+	WORD	n;
+};
+void Crypt_rc4setup(void*);
+typedef struct F_Crypt_rc4setup F_Crypt_rc4setup;
+struct F_Crypt_rc4setup
+{
+	WORD	regs[NREG-1];
+	Crypt_RC4state**	ret;
+	uchar	temps[12];
+	Array*	seed;
+};
+void Crypt_rc4skip(void*);
+typedef struct F_Crypt_rc4skip F_Crypt_rc4skip;
+struct F_Crypt_rc4skip
+{
+	WORD	regs[NREG-1];
+	WORD	noret;
+	uchar	temps[12];
+	Crypt_RC4state*	state;
+	WORD	n;
+};
+void Crypt_rsadecrypt(void*);
+typedef struct F_Crypt_rsadecrypt F_Crypt_rsadecrypt;
+struct F_Crypt_rsadecrypt
+{
+	WORD	regs[NREG-1];
+	IPints_IPint**	ret;
+	uchar	temps[12];
+	Crypt_SK*	k;
+	IPints_IPint*	m;
+};
+void Crypt_rsaencrypt(void*);
+typedef struct F_Crypt_rsaencrypt F_Crypt_rsaencrypt;
+struct F_Crypt_rsaencrypt
+{
+	WORD	regs[NREG-1];
+	IPints_IPint**	ret;
+	uchar	temps[12];
+	Crypt_PK*	k;
+	IPints_IPint*	m;
+};
+void Crypt_rsafill(void*);
+typedef struct F_Crypt_rsafill F_Crypt_rsafill;
+struct F_Crypt_rsafill
+{
+	WORD	regs[NREG-1];
+	Crypt_SK**	ret;
+	uchar	temps[12];
+	IPints_IPint*	n;
+	IPints_IPint*	ek;
+	IPints_IPint*	dk;
+	IPints_IPint*	p;
+	IPints_IPint*	q;
+};
+void Crypt_rsagen(void*);
+typedef struct F_Crypt_rsagen F_Crypt_rsagen;
+struct F_Crypt_rsagen
+{
+	WORD	regs[NREG-1];
+	Crypt_SK**	ret;
+	uchar	temps[12];
+	WORD	nlen;
+	WORD	elen;
+	WORD	nrep;
+};
+void Crypt_sha1(void*);
+typedef struct F_Crypt_sha1 F_Crypt_sha1;
+struct F_Crypt_sha1
+{
+	WORD	regs[NREG-1];
+	Crypt_DigestState**	ret;
+	uchar	temps[12];
+	Array*	buf;
+	WORD	n;
+	Array*	digest;
+	Crypt_DigestState*	state;
+};
+void Crypt_sha224(void*);
+typedef struct F_Crypt_sha224 F_Crypt_sha224;
+struct F_Crypt_sha224
+{
+	WORD	regs[NREG-1];
+	Crypt_DigestState**	ret;
+	uchar	temps[12];
+	Array*	buf;
+	WORD	n;
+	Array*	digest;
+	Crypt_DigestState*	state;
+};
+void Crypt_sha256(void*);
+typedef struct F_Crypt_sha256 F_Crypt_sha256;
+struct F_Crypt_sha256
+{
+	WORD	regs[NREG-1];
+	Crypt_DigestState**	ret;
+	uchar	temps[12];
+	Array*	buf;
+	WORD	n;
+	Array*	digest;
+	Crypt_DigestState*	state;
+};
+void Crypt_sha384(void*);
+typedef struct F_Crypt_sha384 F_Crypt_sha384;
+struct F_Crypt_sha384
+{
+	WORD	regs[NREG-1];
+	Crypt_DigestState**	ret;
+	uchar	temps[12];
+	Array*	buf;
+	WORD	n;
+	Array*	digest;
+	Crypt_DigestState*	state;
+};
+void Crypt_sha512(void*);
+typedef struct F_Crypt_sha512 F_Crypt_sha512;
+struct F_Crypt_sha512
+{
+	WORD	regs[NREG-1];
+	Crypt_DigestState**	ret;
+	uchar	temps[12];
+	Array*	buf;
+	WORD	n;
+	Array*	digest;
+	Crypt_DigestState*	state;
+};
+void Crypt_sign(void*);
+typedef struct F_Crypt_sign F_Crypt_sign;
+struct F_Crypt_sign
+{
+	WORD	regs[NREG-1];
+	Crypt_PKsig**	ret;
+	uchar	temps[12];
+	Crypt_SK*	sk;
+	IPints_IPint*	m;
+};
+void Crypt_sktopk(void*);
+typedef struct F_Crypt_sktopk F_Crypt_sktopk;
+struct F_Crypt_sktopk
+{
+	WORD	regs[NREG-1];
+	Crypt_PK**	ret;
+	uchar	temps[12];
+	Crypt_SK*	sk;
+};
+void Crypt_verify(void*);
+typedef struct F_Crypt_verify F_Crypt_verify;
+struct F_Crypt_verify
+{
+	WORD	regs[NREG-1];
+	WORD*	ret;
+	uchar	temps[12];
+	Crypt_PK*	pk;
+	Crypt_PKsig*	sig;
+	IPints_IPint*	m;
+};
+#define Crypt_PATH "$Crypt"
+#define Crypt_SHA1dlen 20
+#define Crypt_SHA224dlen 28
+#define Crypt_SHA256dlen 32
+#define Crypt_SHA384dlen 48
+#define Crypt_SHA512dlen 64
+#define Crypt_MD5dlen 16
+#define Crypt_MD4dlen 16
+#define Crypt_Encrypt 0
+#define Crypt_Decrypt 1
+#define Crypt_AESbsize 16
+#define Crypt_DESbsize 8
+#define Crypt_IDEAbsize 8
+#define Crypt_BFbsize 8
 void Loader_compile(void*);
 typedef struct F_Loader_compile F_Loader_compile;
 struct F_Loader_compile
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Modlink*	mp;
 	WORD	flag;
 };
@@ -3112,7 +3866,7 @@ struct F_Loader_dnew
 {
 	WORD	regs[NREG-1];
 	Loader_Niladt**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	WORD	size;
 	Array*	map;
 };
@@ -3122,7 +3876,7 @@ struct F_Loader_ext
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Modlink*	mp;
 	WORD	idx;
 	WORD	pc;
@@ -3134,7 +3888,7 @@ struct F_Loader_ifetch
 {
 	WORD	regs[NREG-1];
 	Array**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Modlink*	mp;
 };
 void Loader_link(void*);
@@ -3143,7 +3897,7 @@ struct F_Loader_link
 {
 	WORD	regs[NREG-1];
 	Array**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Modlink*	mp;
 };
 void Loader_newmod(void*);
@@ -3152,7 +3906,7 @@ struct F_Loader_newmod
 {
 	WORD	regs[NREG-1];
 	Modlink**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	String*	name;
 	WORD	ss;
 	WORD	nlink;
@@ -3165,7 +3919,7 @@ struct F_Loader_tdesc
 {
 	WORD	regs[NREG-1];
 	Array**	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Modlink*	mp;
 };
 void Loader_tnew(void*);
@@ -3174,9 +3928,75 @@ struct F_Loader_tnew
 {
 	WORD	regs[NREG-1];
 	WORD*	ret;
-	uchar	temps[24];
+	uchar	temps[12];
 	Modlink*	mp;
 	WORD	size;
 	Array*	map;
 };
 #define Loader_PATH "$Loader"
+void Face_haschar(void*);
+typedef struct F_Face_haschar F_Face_haschar;
+struct F_Face_haschar
+{
+	WORD	regs[NREG-1];
+	WORD*	ret;
+	uchar	temps[12];
+	Freetype_Face*	face;
+	WORD	c;
+};
+void Face_loadglyph(void*);
+typedef struct F_Face_loadglyph F_Face_loadglyph;
+struct F_Face_loadglyph
+{
+	WORD	regs[NREG-1];
+	Freetype_Glyph**	ret;
+	uchar	temps[12];
+	Freetype_Face*	face;
+	WORD	c;
+};
+void Freetype_newface(void*);
+typedef struct F_Freetype_newface F_Freetype_newface;
+struct F_Freetype_newface
+{
+	WORD	regs[NREG-1];
+	Freetype_Face**	ret;
+	uchar	temps[12];
+	String*	path;
+	WORD	index;
+};
+void Freetype_newmemface(void*);
+typedef struct F_Freetype_newmemface F_Freetype_newmemface;
+struct F_Freetype_newmemface
+{
+	WORD	regs[NREG-1];
+	Freetype_Face**	ret;
+	uchar	temps[12];
+	Array*	data;
+	WORD	index;
+};
+void Face_setcharsize(void*);
+typedef struct F_Face_setcharsize F_Face_setcharsize;
+struct F_Face_setcharsize
+{
+	WORD	regs[NREG-1];
+	String**	ret;
+	uchar	temps[12];
+	Freetype_Face*	face;
+	WORD	pts;
+	WORD	hdpi;
+	WORD	vdpi;
+};
+void Face_settransform(void*);
+typedef struct F_Face_settransform F_Face_settransform;
+struct F_Face_settransform
+{
+	WORD	regs[NREG-1];
+	String**	ret;
+	uchar	temps[12];
+	Freetype_Face*	face;
+	Freetype_Matrix*	m;
+	Freetype_Vector*	v;
+};
+#define Freetype_PATH "$Freetype"
+#define Freetype_STYLE_ITALIC 1
+#define Freetype_STYLE_BOLD 2

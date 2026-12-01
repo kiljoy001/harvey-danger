@@ -7,15 +7,6 @@
  * mounts and exports 9P like any emu, instead of borrowing the kernel's
  * mount table.
  *
- * There is one VM and one thread.  The emu normally runs the scheduler on
- * a thread of its own (kproc("dis", vmachine, ...) from release()), and
- * this host drops that request instead of re-entering the VM on the same
- * stack (see kproc in stubs.c).  The cost is that a blocking syscall -- a
- * sleep, a read on a pipe with no writer -- blocks the only VM: a program
- * that sleeps stalls the whole module rather than yielding to another Dis
- * process.  Real concurrency needs a thread-backed kproc and a per-thread
- * up.
- *
  *	disvm /dis/hello.dis
  *	disvm -m tcp!192.168.2.2!5650:/dis /dis/test20.dis
  */
