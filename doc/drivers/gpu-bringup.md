@@ -674,13 +674,15 @@ surface read (`:510`).  The one missing clean was the allocation-time
 `blit` reads it, so the zeroing could be written back over the engine's
 output, the run-21 hazard.  It is now cleaned there too.
 
-One non-hazard finding, left for its own step: `mapgpu` allocates a fresh
-level-3 table chunk for every call and never frees it (`gpufs.c:1940`,
-`drvdmafree` is never called).  A quadtest reaches about 51 of drvkit's 64
-chunk slots (`Maxchunk`, `drvkit/drv.c:354`), so a second pass in the same
-process will exhaust the table (`drvdma: too many chunks`) and the draw
-will fail to map its buffers.  Reusing or freeing the previous table for a
-VA is the fix.
+`mapgpu` used to allocate a fresh level-3 table chunk for every call and
+never free it, so each mapping leaked a chunk and a process segment: run 22
+left the first draw's tables orphaned, and the ninth draw of a run hit
+`too many segments in process` (before drvkit's 64 slots,
+`drvkit/drv.c:354`).  It now keeps one table chunk per 2 MiB-aligned VA
+(`gpufs.c:1921-1992`) and rewrites its entries on reuse, freeing the chunk
+with `drvdmafree` only when the size class for that VA changes.  The QEMU
+ctl test's `dmatest` runs the draw's six mappings 24 times (more than two
+quadtests) and must print `gpufs: dmatest PASS after 24 draws`.
 
 ### Board run: the textured quad
 
@@ -772,6 +774,72 @@ That is the display-present half of the GPU stack: the display service can
 hand `gpufs` the physical address of its composited surface and let the GPU
 write the scanout.
 
+## The off-screen submit surface
+
+The first half of the submit interface: the same tested quad chain, but the
+render target is a cached DMA surface instead of the scanout.  `gpufs` mode
+11 (`echo surface [<w> <h>] > /srv/gpu/ctl`, default 128x128) allocates the
+surface, zeroes and cleans it, draws the textured quad 1:1 (the surface is
+the draw rect), invalidates it and reads the four quadrant colours back
+from the CPU.  It is the shape a display-service present will take: draw
+into memory, then hand the surface on.
+
+Only the render-target base/stride and the framebuffer size change; the
+descriptors are otherwise the proven ones:
+
+- `RGB Render Target` (v7.xml:1154): its `Writeback Buffer` is an `RT
+  Buffer` (v7.xml:1019) with `Base` at 8:0 and `Row Stride` at 2:0; the
+  surface is `SurfVa` and `w*4` bytes per row.  Internal format 1
+  (R8G8B8A8), write enable, linear block format and swizzle 0x688 are the
+  capture's static RT, unchanged.  `pan_desc.c:pan_emit_rt` packs the same
+  `writeback_buffer.base`/`.row_stride`.
+- `Framebuffer Parameters` (v7.xml:1046): `Width`/`Height` at 8:0 are the
+  surface dimensions minus one; `Bound Min/Max` (9/10) stay the draw rect;
+  `Render Target Count` is 1; `pan_desc.c:pan_emit_fbd` packs it.
+- `Tiler Context` (v7.xml:1306): word 3 is the surface size and word 2 the
+  hierarchy mask from `tilermask()`; the 128x128 quad bins at the 2048
+  level exactly as on the scanout.
+
+No new registers are touched: the surface is plain DMA memory and the
+engine writes it through the same render-target path the scanout uses.
+
+The log carries `draw surf target <va> pa <pa> stride <w*4> rect … src …`,
+`fbd dma clean … surface=<pa>+<len>` before the jobs, `fbd dma inval
+surface=<pa>+<len>` before the readback, and `quadtest surf <w>x<h> -> TL …
+BR … ok`.  `test_gpufs_fbd.py` checks the surface base/stride/size, the
+tile bound, the fragment RSD and preload, the texture pointer, the
+clean/invalidate pair against the surface chunk, and the four quadrant
+colours (red, blue, green, white).  Its self-test rejects a surface draw
+whose render target is the scanout and one without the invalidate.
+
+### Board run 23: the off-screen surface
+
+```text
+mkdir /mnt/fb
+mount /srv/gpu /mnt/fb
+echo quadtest > /mnt/fb/ctl
+echo surface 128 128 > /mnt/fb/ctl
+```
+
+After the quadtest's `HARVEY-ARM64 GPU QUAD PASS`, the surface run must
+show:
+
+```text
+gpufs: ctl surface 128x128
+gpufs: draw mode 11
+gpufs: draw surf target 0xe000000 pa 0x… stride 512 rect 0,0 128x128 src 0xb000000
+gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0xe000000 9=0x0 10=0x200 …
+gpufs: fbd dma clean … surface=0x…+0x10000
+gpufs: draw tiler PASS … / gpufs: draw frag PASS …
+gpufs: fbd dma inval surface=0x…+0x10000
+gpufs: quadtest surf 128x128 -> TL 0xffff0000 TR 0xff0000ff BL 0xff00ff00 BR 0xffffffff ok
+```
+
+`test_gpufs_fbd.py <log>` must then report `PASS` with 8 quads (seven
+scanout draws plus the surface draw).  A `WRONG` verdict names the
+quadrant; a missing `draw surf target` means the ctl did not reach mode 11;
+a `draw: cannot map the surface` is the surface chunk or its page table.
+
 ## What is next
 
 1. **A real submit interface.**  `clear`, `blit` and the quad verbs are
@@ -780,16 +848,9 @@ write the scanout.
    the CPU path touches the same pixels, and a queue rather than one
    synchronous submit.  `JS_CONFIG` already asks for end-of-job cache clean
    and invalidate, so completion means the pixels are in DRAM.
-   The next host-only slice is the shared surface: `gpufs` allocates a w×h
-   cached DMA surface, renders the textured quad into it with the
-   framebuffer's render target pointing at that surface instead of the
-   scanout, invalidates it and reads the four quadrant colours back from
-   the CPU; a ctl verb drives it and the log carries the target words and
-   the surface's clean/invalidate pair for the checker.  It changes only
-   the render-target base, stride and extent (the proven `RGB Render
-   Target`/`Framebuffer Parameters` fields, `pan_desc.c:pan_emit_fbd`), so
-   no register work is needed; the fence and the display handoff are the
-   board-timing half that follows.
+   The shared surface is implemented as mode 11 (`surface`), with the log
+   checks above; what remains is the fence and the display handoff, which
+   need board timing.
 2. **GPU-backed display surfaces.**  Have the display service allocate its
    composited surface from the same DMA pool the GPU can map, blit with the
    GPU, and keep the CPU memdraw path as the fallback when submission fails.

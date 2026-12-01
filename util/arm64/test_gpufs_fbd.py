@@ -59,6 +59,9 @@ TEXTARGET = re.compile(
     r"draw quad tex target (0x[0-9a-f]+) pa (0x[0-9a-f]+) stride (\d+) "
     r"rect (-?\d+),(-?\d+) (\d+)x(\d+) src (0x[0-9a-f]+)"
     r"(?: tex (\d+),(\d+) (\d+)x(\d+))?")
+SURFTARGET = re.compile(
+    r"draw surf target (0x[0-9a-f]+) pa (0x[0-9a-f]+) stride (\d+) "
+    r"rect (-?\d+),(-?\d+) (\d+)x(\d+) src (0x[0-9a-f]+)")
 BOUND = re.compile(
     r"draw quad bound px (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+) "
     r"tiles (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+)")
@@ -86,7 +89,8 @@ VARY = re.compile(r"fbd vary ((?:0x[0-9a-f]+ ?){4,24})")
 MEM = re.compile(r"fbd mem pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
                  r"var=(0x[0-9a-f]+)")
 DMA = re.compile(r"fbd dma clean pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
-                 r"var=(0x[0-9a-f]+) pos=(0x[0-9a-f]+)")
+                 r"var=(0x[0-9a-f]+) pos=(0x[0-9a-f]+)"
+                 r"(?: surface=(0x[0-9a-f]+)\+(0x[0-9a-f]+))?")
 VARBASE = re.compile(r"fbd varbase drawbuf=(0x[0-9a-f]+) dbase=(0x[0-9a-f]+)")
 FRAGRSD = re.compile(
     r"fbd fragrsd 0=(0x[0-9a-f]+)(?: 2=(0x[0-9a-f]+))? "
@@ -101,6 +105,10 @@ TEXDESC = re.compile(
 TEXSMPL = re.compile(
     r"quadtest tex (-?\d+),(-?\d+) (\d+)x(\d+) -> TL (0x[0-9a-f]+) "
     r"TR (0x[0-9a-f]+) BL (0x[0-9a-f]+) BR (0x[0-9a-f]+) (ok|WRONG)")
+SURFSMPL = re.compile(
+    r"quadtest surf (\d+)x(\d+) -> TL (0x[0-9a-f]+) TR (0x[0-9a-f]+) "
+    r"BL (0x[0-9a-f]+) BR (0x[0-9a-f]+) (ok|WRONG)")
+DMAINVAL = re.compile(r"fbd dma inval surface=(0x[0-9a-f]+)\+(0x[0-9a-f]+)")
 QUADBLEND = re.compile(
     r"draw quad blend (alpha|opaque) src (0x[0-9a-f]+)"
     r"(?: dst (0x[0-9a-f]+))?")
@@ -144,6 +152,7 @@ def parse(log):
     quads = []
     samples = []
     texsamples = []
+    surfsamples = []
     for line in log.splitlines():
         m = BLENDSMPL.search(line)
         if m:
@@ -159,6 +168,24 @@ def parse(log):
                 "rect": tuple(int(m.group(k)) for k in (1, 2, 3, 4)),
                 "v": [int(m.group(k), 16) for k in (5, 6, 7, 8)],
                 "verdict": m.group(9)})
+            continue
+        m = SURFSMPL.search(line)
+        if m:
+            surfsamples.append({
+                "size": (int(m.group(1)), int(m.group(2))),
+                "v": [int(m.group(k), 16) for k in (3, 4, 5, 6)],
+                "verdict": m.group(7)})
+            continue
+        m = SURFTARGET.search(line)
+        if m:
+            va, pa, stride, x, y, w, h = (
+                int(m.group(1), 16), int(m.group(2), 16), int(m.group(3)),
+                int(m.group(4)), int(m.group(5)), int(m.group(6)),
+                int(m.group(7)))
+            quads.append({"va": va, "pa": pa, "stride": stride,
+                          "rect": (x, y, w, h), "tex": True, "surf": True,
+                          "src": int(m.group(8), 16),
+                          "texrect": (0, 0, 64, 64)})
             continue
         m = TEXTARGET.search(line)
         if m:
@@ -250,7 +277,13 @@ def parse(log):
             continue
         m = DMA.search(line)
         if m:
-            quads[-1]["dma"] = [int(g, 16) for g in m.groups()]
+            quads[-1]["dma"] = [int(g, 16) if g is not None else None
+                                for g in m.groups()]
+            continue
+        m = DMAINVAL.search(line)
+        if m:
+            quads[-1]["dmainval"] = (int(m.group(1), 16),
+                                     int(m.group(2), 16))
             continue
         m = VARY.search(line)
         if m:
@@ -280,7 +313,7 @@ def parse(log):
             w = words(line, name)
             if w is not None:
                 quads[-1][key] = w
-    return quads, samples, texsamples
+    return quads, samples, texsamples, surfsamples
 
 
 def check(q, i):
@@ -306,8 +339,13 @@ def check(q, i):
         bad("missing bound line")
         return fails, notes
 
-    # Framebuffer parameters: size, and the bound in pixels.
-    if (p.get(8, 0) & 0xFFFF) + 1 != FRAME_W or (p.get(8, 0) >> 16) + 1 != FRAME_H:
+    # Framebuffer parameters: size, and the bound in pixels.  An
+    # off-screen draw's framebuffer is the surface, not the scanout.
+    if q.get("surf"):
+        want = (w - 1) | ((h - 1) << 16)
+        if p.get(8, 0) != want:
+            bad(f"surface fbd size {p.get(8, 0):#x} is not {w}x{h}")
+    elif (p.get(8, 0) & 0xFFFF) + 1 != FRAME_W or (p.get(8, 0) >> 16) + 1 != FRAME_H:
         bad(f"fbd size {p.get(8, 0):#x} is not {FRAME_W}x{FRAME_H}")
     if p.get(9) != (x | (y << 16)) or p.get(10) != (x1 | (y1 << 16)):
         bad(f"fbd bound {p.get(9, 0):#x}..{p.get(10, 0):#x} != "
@@ -323,6 +361,8 @@ def check(q, i):
         bad(f"rt base {rt.get(9, 0):#x}{rt.get(8, 0):08x} != target {va:#x}")
     if rt.get(10) != stride:
         bad(f"rt stride {rt.get(10, 0)} != {stride}")
+    if q.get("surf") and stride != w * 4:
+        bad(f"surface stride {stride} is not {w * 4}")
     if not rt.get(1, 0) & 1:
         bad("render target write enable is clear")
     if (rt.get(0, 0) >> 26) & 0x3F != 1:
@@ -526,8 +566,20 @@ def check(q, i):
                 f"match the pool/heap/var {[hex(v) for v in mem]}")
         if dma[3] == 0 or dma[3] == dma[2]:
             bad(f"dma-clean position chunk {dma[3]:#x} is not its own chunk")
+        if q.get("surf"):
+            if dma[4] is None:
+                bad("dma-clean line does not name the surface")
+            elif (dma[4], dma[5]) != (q["pa"], w * h * 4):
+                bad(f"surface clean {dma[4]:#x}+{dma[5]:#x} is not the "
+                    f"surface {q['pa']:#x}+{w*h*4:#x}")
+        elif dma[4] is not None:
+            bad("surface clean named on a scanout draw")
         notes.append(f"quad {i}: dma clean pool/heap/var/pos "
-                     f"{[hex(v) for v in dma]}")
+                     f"{[hex(v) for v in dma[:4]]}")
+        if q.get("surf"):
+            if q.get("dmainval") != (q["pa"], w * h * 4):
+                bad(f"surface invalidate {q.get('dmainval')} is not "
+                    f"{q['pa']:#x}+{w*h*4:#x}")
     if mem is None:
         bad("missing fbd mem line")
     else:
@@ -619,7 +671,10 @@ def check(q, i):
         mask = tc[2] & 0x1FFF
         if mask == 0 or not (mask & 0x80):
             bad(f"tiler ctx mask {mask:#x} does not enable the 2048px level")
-        if tc[3] != 0x0437077F:
+        if q.get("surf"):
+            if tc[3] != ((w - 1) | ((h - 1) << 16)):
+                bad(f"surface tiler ctx fb {tc[3]:#x} is not {w}x{h}")
+        elif tc[3] != 0x0437077F:
             bad(f"tiler ctx fb {tc[3]:#x} is not 1920x1080")
         if tc[4] != 0xA009480 or tc[5] != 0:
             bad(f"tiler ctx heap {tc[4]:#x}/{tc[5]:#x} is not 0xa009480")
@@ -768,7 +823,7 @@ def check_tex(samples, quads):
     index off by one swaps or repeats them.
     """
     fails, notes = [], []
-    texq = [q for q in quads if q.get("tex")]
+    texq = [q for q in quads if q.get("tex") and not q.get("surf")]
     if len(texq) != len(samples):
         fails.append(f"{len(texq)} textured quad(s) but {len(samples)} "
                      "texture sample line(s)")
@@ -808,8 +863,39 @@ def check_tex(samples, quads):
     return fails, notes
 
 
+def check_surf(samples, quads):
+    """The off-screen surface readback.
+
+    The surface is the whole draw rect, so its four quarter centres sample
+    the same source quadrants the scanout textured quad shows: red, blue,
+    green, white.
+    """
+    fails, notes = [], []
+    surfq = [q for q in quads if q.get("surf")]
+    if len(surfq) != len(samples):
+        fails.append(f"{len(surfq)} surface draw(s) but {len(samples)} "
+                     "surface sample line(s)")
+    want = [0x00FF0000, 0x000000FF, 0x0000FF00, 0x00FFFFFF]
+    names = ("TL", "TR", "BL", "BR")
+    for s in samples:
+        match = [q for q in surfq
+                 if q["rect"][:2] == (0, 0) and q["rect"][2:] == s["size"]]
+        if not match:
+            fails.append(f"surface sample {s['size']} is not a surface draw")
+        for name, v, wv in zip(names, s["v"], want):
+            if (v & 0xFFFFFF) != wv:
+                fails.append(f"surface {name} {v:#010x} is not {wv:#08x}")
+        if s["verdict"] != "ok":
+            fails.append(f"surface sample {s['size']} reported "
+                         f"{s['verdict']}")
+        notes.append(f"surface {s['size'][0]}x{s['size'][1]}: "
+                     + ", ".join(f"{n} {v:#08x}"
+                                 for n, v in zip(names, s["v"])))
+    return fails, notes
+
+
 def run(log, expect_pass=True):
-    quads, samples, texsamples = parse(log)
+    quads, samples, texsamples, surfsamples = parse(log)
     if not quads:
         print("FAIL: no quad target lines")
         return False
@@ -822,6 +908,9 @@ def run(log, expect_pass=True):
     fails += f
     notes += n
     f, n = check_tex(texsamples, quads)
+    fails += f
+    notes += n
+    f, n = check_surf(surfsamples, quads)
     fails += f
     notes += n
     for n in notes:
@@ -911,6 +1000,73 @@ def tex_quad(x, y, w, srcx=0, srcy=0, srcw=64, srch=64):
         f"gpufs: quadtest tex {x},{y} {w}x{w} -> "
         f"TL 0x{col[0]:x} TR 0x{col[1]:x} "
         f"BL 0x{col[2]:x} BR 0x{col[3]:x} ok",
+    ]
+
+
+def surf_quad():
+    """The off-screen surface draw: the whole 128x128 surface is the quad."""
+    w = 128
+    x = y = 0
+    x1, y1 = w - 1, w - 1
+    mx, my = x1 // TILE, y1 // TILE
+    fbits = lambda f: struct.unpack("<I", struct.pack("<f", f))[0]
+    one = 0x3F800000
+    verts = [(x, y), (w, y), (x, w), (w, y), (w, w), (x, w)]
+    attr = []
+    uv = []
+    pos = []
+    for vx, vy in verts:
+        u, v = vx / w, vy / w
+        attr += [fbits(2.0 * vx / FRAME_W - 1.0),
+                 fbits(2.0 * vy / FRAME_H - 1.0), 0, one,
+                 fbits(u), fbits(v), 0, one]
+        uv += [f16(u) | (f16(v) << 16), f16(1.0) << 16]
+        pos += [fbits(float(vx)), fbits(float(vy)),
+                fbits(0.5), fbits(1.0)]
+    return [
+        "gpufs: draw surf target 0xe000000 pa 0xeb340000 stride 512 "
+        "rect 0,0 128x128 src 0xb000000",
+        "gpufs: draw surf tex blend opaque",
+        f"gpufs: draw quad bound px {x},{y}..{x1},{y1} "
+        f"tiles 0,0..{mx},{my}",
+        "gpufs: fbd params 0=0x0 4=0xa000000 8=0x7f007f 9=0x0 "
+        "10=0x7f007f 11=0x1001080 12=0x10000",
+        "gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0xe000000 9=0x0 "
+        "10=0x200 12=0x0 13=0x0 14=0x0 15=0x0",
+        f"gpufs: fbd fragjob 0=0x0 1=0x{mx | (my << 16):x} "
+        "2=0xa009001 3=0x0",
+        "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18070008 "
+        "13=0x5 18=0xa0094c0",
+        "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
+        "13=0x6000 14=0xa003090 15=0x0",
+        "gpufs: fbd fragdraw 0=0x1000003 4=0xd000000 20=0xa0092a0 22=0xa002080",
+        "gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
+        "frag 0xa003200+144",
+        "gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 "
+        "20=0xa0092a0 22=0xa002040",
+        "gpufs: fbd attrib " + " ".join(f"0x{b:x}" for b in attr),
+        "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
+        "attr 0x2fc00000 0x0 0x2fc00000 0x10",
+        "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000 pos=0x8700000",
+        "gpufs: fbd dma clean pool=0x8100000 heap=0x8140000 "
+        "var=0x8600000 pos=0x8700000 surface=0xeb340000+0x10000",
+        "gpufs: fbd tilerctx 0=0x0 1=0x0 2=0x82 3=0x7f007f "
+        "6=0xa009480 7=0x0",
+        "gpufs: fbd varbase drawbuf=0x8100000 dbase=0x8100000",
+        "gpufs: fbd vartab gen=0xc000001 pos=0xd000001 v0=0x2fc00001 "
+        "v1=0x17c39c00 v2=0x37c00000 f0=0x37c00000",
+        "gpufs: fbd fragrsd 0=0xa003200 2=0x10001 3=0x10000 4=0x40102200 "
+        "blend 0x200 0xf0122122 0x19 0xed000 15=0x8002",
+        "gpufs: fbd posttiler pos " + " ".join(f"0x{b:x}" for b in pos),
+        "gpufs: fbd posttiler var " + " ".join(f"0x{b:x}" for b in uv),
+        "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in uv),
+        "gpufs: fbd texdesc tex 0x2ec00022 0x3f003f 0x2688 0x0 "
+        "0xa004000 0x0 0x0 0x0 surf 0xb000000 0x0 0x100 0x4000 "
+        "samp 0x5ea99901 0x1fff0000 0x0 0x0 0x0 0x0 0x0 0x0",
+        "gpufs: fbd texdraw tex=0xa004100 samp=0xa004200",
+        "gpufs: fbd dma inval surface=0xeb340000+0x10000",
+        "gpufs: quadtest surf 128x128 -> TL 0xffff0000 TR 0xff0000ff "
+        "BL 0xff00ff00 BR 0xffffffff ok",
     ]
 
 
@@ -1016,6 +1172,7 @@ def good_log():
                 f"expect 0x{want:x} ok")
             lines += tex_quad(900, 500, 128)
             lines += tex_quad(300, 600, 128, 27, 11, 10, 10)
+    lines += surf_quad()
     return "\n".join(lines) + "\n"
 
 
@@ -1080,7 +1237,7 @@ def main() -> int:
     # cached-DMA write-back.
     hw = (Path(__file__).with_name("testdata") /
           "quad-fbd-hw21-bad.log").read_text(errors="replace")
-    hwquads, _, _ = parse(hw)
+    hwquads, _, _, _ = parse(hw)
     hwfails = []
     for i, q in enumerate(hwquads):
         hwfails += check(q, i)[0]
@@ -1109,6 +1266,12 @@ def main() -> int:
     # The untextured fragment state has no sampler or texture; drawing the
     # textured quad with it must be rejected.
     notex = good.replace("2=0x10001", "2=0x0").replace("15=0x8002", "15=0x0")
+    # The surface draw must use the surface as the render target and must
+    # invalidate it before the readback.
+    badsurf = good.replace("8=0xe000000 9=0x0 10=0x200",
+                           "8=0x20000000 9=0x0 10=0x200")
+    noinval = good.replace("gpufs: fbd dma inval surface=0xeb340000+0x10000\n",
+                           "")
     # A flipped texture: the quadrant colours are swapped.
     flip = good.replace("TL 0xff0000 TR 0xff BL 0xff00 BR 0xffffff ok",
                         "TL 0xff00 TR 0xff BL 0xff0000 BR 0xffffff ok")
@@ -1124,6 +1287,8 @@ def main() -> int:
         Path(d, "notex.log").write_text(notex)
         Path(d, "flip.log").write_text(flip)
         Path(d, "badsrc.log").write_text(badsrc)
+        Path(d, "badsurf.log").write_text(badsurf)
+        Path(d, "noinval.log").write_text(noinval)
         if not run(good, expect_pass=True):
             print("SELFTEST FAIL: the quad-bounded log was rejected")
             return 1
@@ -1147,6 +1312,14 @@ def main() -> int:
         if not run(badsrc, expect_pass=False):
             print("SELFTEST FAIL: a source rectangle that disagrees with "
                   "the UVs was accepted")
+            return 1
+        if not run(badsurf, expect_pass=False):
+            print("SELFTEST FAIL: a surface draw targeting the scanout was "
+                  "accepted")
+            return 1
+        if not run(noinval, expect_pass=False):
+            print("SELFTEST FAIL: a surface readback without its invalidate "
+                  "was accepted")
             return 1
     print("SELFTEST PASS")
     return 0
