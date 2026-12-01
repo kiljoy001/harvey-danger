@@ -28,6 +28,9 @@ surface inventory and the remaining order.
   ranges, active-scan cap, country IE builder and updater.
 - `ieee80211_proto.c` - proto attach flags/callback, short slot,
   `iserp_rateset`, WME parameter push and `mlme_connect_bss`.
+- `ieee80211_chm.c` - the channel manager (`wl_chm.o`): gChmCxt,
+  channel-to-frequency, the RF-closed/open sequence, the two op
+  timers and the lock/callback protocol.
 
 ## Scope limits
 
@@ -49,5 +52,9 @@ surface inventory and the remaining order.
       -o /tmp/test_n11mid ieee80211_action.c ieee80211_regdomain.c \
       ieee80211_proto.c test/test_net80211_mid.c
     /tmp/test_n11mid
+    cc -std=c99 -Wall -Wextra -Werror -I. -DNET80211_HOST_TEST \
+      -o /tmp/test_n11chm ieee80211_chm.c test/test_net80211_chm.c
+    /tmp/test_n11chm
 
-Expected: `NET80211-SMALL: ALL PASS` and `NET80211-MID: ALL PASS`.
+Expected: `NET80211-SMALL: ALL PASS`, `NET80211-MID: ALL PASS` and
+`NET80211-CHM: ALL PASS`.

@@ -93,6 +93,31 @@ uint32_t ieee80211_regdomain_policy(void);
 int ieee80211_regdomain_chan_in_range(uint32_t chan);
 int ieee80211_regdomain_is_active_scan(uint32_t chan);
 
+/* wl_chm.o */
+void chm_init(void *ic);
+void chm_end_op(uint32_t status);
+int chm_start_op(uint8_t channel, uint32_t duration, uint32_t timeout,
+		 void (*startcb)(uint32_t, uint32_t),
+		 void (*endcb)(uint32_t, uint32_t), uint32_t cbarg);
+void chm_cancel_op(void);
+int chm_acquire_lock(uint8_t prio, void (*cb)(uint32_t, uint32_t),
+		     uint32_t arg);
+void chm_release_lock(void);
+void chm_set_current_channel(uint32_t channel);
+void chm_return_home_channel(void);
+uint8_t chm_get_current_channel(void);
+int chm_check_same_channel(void);
+
+/* PM / PHY seam used by wl_chm.o */
+extern int pm_rf_is_closed(void);
+extern void phy_change_channel(uint32_t freq, int a, int b);
+extern void wifi_pm_open_rf(void);
+extern void wifi_pm_close_rf(void);
+extern void __wifi_task_suspend_all(void);
+extern void __wifi_task_resume_all(void);
+extern void vPortETSIntrLock(void);
+extern void vPortETSIntrUnlock(void);
+
 /* ieee80211_proto.o */
 void ieee80211_proto_attach(void *ic);
 void ieee80211_set_shortslottime(void *ic, int on);

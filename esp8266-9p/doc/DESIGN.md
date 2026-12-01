@@ -243,8 +243,10 @@ beyond Tclunk; all protocol buffers are static.
 
 Status: libpp is clean-room in the build (B24, B31, B36-B39, B41,
 B42).  libnet80211 is being replaced bottom-up (B43:
-ets/phy/rfid/ie_vendor; B44: action/regdomain/proto); 16 of its 23
-code objects remain, inventoried in re/inventory/b43 and b44.  libphy is still the closed library
+ets/phy/rfid/ie_vendor; B44: action/regdomain/proto; B45: wl_chm);
+15 of its 23 code objects remain, inventoried in re/inventory/b43-b45.
+The link check in build-esp9.sh and doc/DEVICE-TESTS.md record the
+assembled state and the pending board round.  libphy is still the closed library
 the campaign has not reached; lmac/wdev and the net80211 leaves have
 host proof only, with the on-device tests recorded in their reports.
 

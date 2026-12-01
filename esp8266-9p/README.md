@@ -23,8 +23,10 @@ not attached, so their on-hardware proof is the pending device round
 `libnet80211` is being replaced bottom-up: `ieee80211_ets`,
 `ieee80211_phy`, `ieee80211_rfid`, `ieee80211_ie_vendor` (B43) and
 `ieee80211_action`, `ieee80211_regdomain`, `ieee80211_proto` (B44)
-are clean-room, host-tested and linked; 16 of its 23 code objects
-remain, inventoried in `re/inventory/b43` and `b44`. Every
+and the channel manager `wl_chm` (B45) are clean-room, host-tested and
+linked; 15 of its 23 code objects remain, inventoried in
+`re/inventory/b43`-`b45`.  The assembled link checks its replacements
+in `build-esp9.sh` and the on-board checklist is `doc/DEVICE-TESTS.md`. Every
 replacement carries a host test, and the `re/B*.md` reports are the
 blow-by-blow record.
 
