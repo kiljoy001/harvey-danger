@@ -199,4 +199,9 @@ not part of any commit.
 (Filled in as each merge is made: branch tip at merge time, merge commit,
 conflicts and resolution, gate result.)
 
-* None yet.
+* **Step 1: `dtb-pdma`.**  Tip at merge time `ecab15e6d`; merge
+  `649fbe870` ("merge dtb-pdma into integration").  No conflicts (clean
+  `ort` merge; 22 files, the GPU work).  Gate: arm32 libc/userland/virt
+  build OK; QEMU virt `USERLAND PASS`, `RC START`, `RC-OK done`; goyave
+  build OK; all eight host tests PASS; arm64 libc/emu/kernel build OK
+  (image 20639037 bytes); `test_gpufs_fbd.py` exit 0.
