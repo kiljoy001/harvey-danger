@@ -110,6 +110,8 @@ SURFSMPL = re.compile(
     r"BL (0x[0-9a-f]+) BR (0x[0-9a-f]+) (ok|WRONG)")
 DMAINVAL = re.compile(
     r"fbd dma inval surface=(0x[0-9a-f]+)\+((?:0x[0-9a-f]+)|[0-9]+)")
+PRESENT = re.compile(
+    r"present pa=(0x[0-9a-f]+) frame=(-?\d+)->(-?\d+) (ok|WRONG)")
 QUADBLEND = re.compile(
     r"draw quad blend (alpha|opaque) src (0x[0-9a-f]+)"
     r"(?: dst (0x[0-9a-f]+))?")
@@ -295,6 +297,13 @@ def parse(log):
             quads[-1]["dmainval"] = (int(m.group(1), 16),
                                      int(m.group(2), 0))
             continue
+        m = PRESENT.search(line)
+        if m:
+            quads[-1]["present"] = {
+                "pa": int(m.group(1), 16),
+                "before": int(m.group(2)), "after": int(m.group(3)),
+                "verdict": m.group(4)}
+            continue
         m = VARY.search(line)
         if m:
             quads[-1]["vary"] = [int(w, 16) for w in m.group(1).split()]
@@ -403,9 +412,11 @@ def check(q, i):
             f"tiles {tx},{ty}..{mx},{my}")
     if jp.get(2, 0) & ~0xFFF != 0xA009000:
         bad(f"job framebuffer {jp.get(2, 0):#x} is not the FBD at 0xa009000")
-    if (tw, th) == FRAME_TILES:
+    if q.get("surf") and (w, h) == (FRAME_W, FRAME_H):
+        pass	# a presented surface is the whole display
+    elif (tw, th) == FRAME_TILES:
         bad("job bound is the whole frame")
-    if tw * th > 256 or tw > 16 or th > 16:
+    elif tw * th > 256 or tw > 16 or th > 16:
         bad(f"job bound {tw}x{th} tiles is much more than the quad")
 
     # The printed bound line must agree with the decoded words.
@@ -590,6 +601,18 @@ def check(q, i):
             if q.get("dmainval") != (q["pa"], w * h * 4):
                 bad(f"surface invalidate {q.get('dmainval')} is not "
                     f"{q['pa']:#x}+{w*h*4:#x}")
+        pr = q.get("present")
+        if pr is not None:
+            if (w, h) != (FRAME_W, FRAME_H):
+                bad(f"presented surface is {w}x{h}, not the display")
+            if pr["pa"] != q["pa"]:
+                bad(f"presented pa {pr['pa']:#x} is not the surface "
+                    f"{q['pa']:#x}")
+            if pr["after"] <= pr["before"]:
+                bad(f"display frame did not advance "
+                    f"({pr['before']}->{pr['after']})")
+            if pr["verdict"] != "ok":
+                bad(f"display handoff reported {pr['verdict']}")
     if mem is None:
         bad("missing fbd mem line")
     else:
@@ -650,7 +673,7 @@ def check(q, i):
             notes.append(f"quad {i}: tex preload {fr.get('15')}")
     pt = q.get("pt", {})
     if "pos" in pt:
-        x1q, y1q = x + w, y + w
+        x1q, y1q = x + w, y + h
         verts = [(x, y), (x1q, y), (x, y1q),
                  (x1q, y), (x1q, y1q), (x, y1q)]
         want = []
@@ -1080,6 +1103,75 @@ def surf_quad():
     ]
 
 
+def present_quad():
+    """The display handoff: a scanout-sized surface presented to the VOP."""
+    w, h = FRAME_W, FRAME_H
+    x = y = 0
+    x1, y1 = w - 1, h - 1
+    mx, my = x1 // TILE, y1 // TILE
+    fbits = lambda f: struct.unpack("<I", struct.pack("<f", f))[0]
+    one = 0x3F800000
+    verts = [(x, y), (w, y), (x, h), (w, y), (w, h), (x, h)]
+    attr = []
+    uv = []
+    pos = []
+    for vx, vy in verts:
+        u, v = vx / w, vy / h
+        attr += [fbits(2.0 * vx / FRAME_W - 1.0),
+                 fbits(2.0 * vy / FRAME_H - 1.0), 0, one,
+                 fbits(u), fbits(v), 0, one]
+        uv += [f16(u) | (f16(v) << 16), f16(1.0) << 16]
+        pos += [fbits(float(vx)), fbits(float(vy)),
+                fbits(0.5), fbits(1.0)]
+    surfpa = 0x7E9000
+    return [
+        "gpufs: draw surf target 0xe000000 pa 0xeb400000 stride 7680 "
+        "rect 0,0 1920x1080 src 0xb000000",
+        "gpufs: draw surf tex blend opaque",
+        f"gpufs: draw quad bound px {x},{y}..{x1},{y1} "
+        f"tiles 0,0..{mx},{my}",
+        "gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0x0 "
+        "10=0x437077f 11=0x1001080 12=0x10000",
+        "gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0xe000000 9=0x0 "
+        "10=0x1e00 12=0x0 13=0x0 14=0x0 15=0x0",
+        f"gpufs: fbd fragjob 0=0x0 1=0x{mx | (my << 16):x} "
+        "2=0xa009001 3=0x0",
+        "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18070008 "
+        "13=0x5 18=0xa0094c0",
+        "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
+        "13=0x6000 14=0xa003090 15=0x0",
+        "gpufs: fbd fragdraw 0=0x1000003 4=0xd000000 20=0xa0092a0 22=0xa002080",
+        "gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
+        "frag 0xa003200+144",
+        "gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 "
+        "20=0xa0092a0 22=0xa002040",
+        "gpufs: fbd attrib " + " ".join(f"0x{b:x}" for b in attr),
+        "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
+        "attr 0x2fc00000 0x0 0x2fc00000 0x10",
+        "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000 pos=0x8700000",
+        "gpufs: fbd dma clean pool=0x8100000 heap=0x8140000 "
+        "var=0x8600000 pos=0x8700000 surface=0xeb400000+8294400",
+        "gpufs: fbd tilerctx 0=0x0 1=0x0 2=0x82 3=0x437077f "
+        "6=0xa009480 7=0x0",
+        "gpufs: fbd varbase drawbuf=0x8100000 dbase=0x8100000",
+        "gpufs: fbd vartab gen=0xc000001 pos=0xd000001 v0=0x2fc00001 "
+        "v1=0x17c39c00 v2=0x37c00000 f0=0x37c00000",
+        "gpufs: fbd fragrsd 0=0xa003200 2=0x10001 3=0x10000 4=0x40102200 "
+        "blend 0x200 0xf0122122 0x19 0xed000 15=0x8002",
+        "gpufs: fbd posttiler pos " + " ".join(f"0x{b:x}" for b in pos),
+        "gpufs: fbd posttiler var " + " ".join(f"0x{b:x}" for b in uv),
+        "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in uv),
+        "gpufs: fbd texdesc tex 0x2ec00022 0x3f003f 0x2688 0x0 "
+        "0xa004000 0x0 0x0 0x0 surf 0xb000000 0x0 0x100 0x4000 "
+        "samp 0x5ea99901 0x1fff0000 0x0 0x0 0x0 0x0 0x0 0x0",
+        "gpufs: fbd texdraw tex=0xa004100 samp=0xa004200",
+        "gpufs: fbd dma inval surface=0xeb400000+8294400",
+        "gpufs: quadtest surf 1920x1080 -> TL 0xffff0000 TR 0xff0000ff "
+        "BL 0xff00ff00 BR 0xffffffff ok",
+        "gpufs: present pa=0xeb400000 frame=7->8 ok",
+    ]
+
+
 def good_log():
     """quadtest's draws, in its order: the blended quad, then four opaque."""
     lines = []
@@ -1183,6 +1275,7 @@ def good_log():
             lines += tex_quad(900, 500, 128)
             lines += tex_quad(300, 600, 128, 27, 11, 10, 10)
     lines += surf_quad()
+    lines += present_quad()
     return "\n".join(lines) + "\n"
 
 
@@ -1282,6 +1375,9 @@ def main() -> int:
                            "8=0x20000000 9=0x0 10=0x200")
     noinval = good.replace("gpufs: fbd dma inval surface=0xeb340000+0x10000\n",
                            "")
+    # The display handoff must advance the display sequence.
+    badpresent = good.replace("present pa=0xeb400000 frame=7->8 ok",
+                              "present pa=0xeb400000 frame=8->8 ok")
     # A flipped texture: the quadrant colours are swapped.
     flip = good.replace("TL 0xff0000 TR 0xff BL 0xff00 BR 0xffffff ok",
                         "TL 0xff00 TR 0xff BL 0xff0000 BR 0xffffff ok")
@@ -1299,6 +1395,7 @@ def main() -> int:
         Path(d, "badsrc.log").write_text(badsrc)
         Path(d, "badsurf.log").write_text(badsurf)
         Path(d, "noinval.log").write_text(noinval)
+        Path(d, "badpresent.log").write_text(badpresent)
         if not run(good, expect_pass=True):
             print("SELFTEST FAIL: the quad-bounded log was rejected")
             return 1
@@ -1329,6 +1426,10 @@ def main() -> int:
             return 1
         if not run(noinval, expect_pass=False):
             print("SELFTEST FAIL: a surface readback without its invalidate "
+                  "was accepted")
+            return 1
+        if not run(badpresent, expect_pass=False):
+            print("SELFTEST FAIL: a handoff that did not advance the display "
                   "was accepted")
             return 1
     print("SELFTEST PASS")

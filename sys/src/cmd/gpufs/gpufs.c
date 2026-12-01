@@ -2569,6 +2569,101 @@ surftest(Gpu *g, int w, int h)
 	      w, h, got[0], got[1], got[2], got[3], ok ? "ok" : "WRONG");
 }
 
+/*
+ * Milestone E: the display handoff.  Render the textured quad into a
+ * scanout-sized surface, read the quadrants back as a final GPU check,
+ * then hand the surface to the VOP: /dev/display/ctl "fb <pa>" remaps the
+ * VOP's IOMMU view (vop2present) and bumps the display sequence, which
+ * /dev/display/events reports.  The GPU submit is synchronous, so both
+ * jobs have completed and the JS end-of-job cache flush has put the pixels
+ * in DRAM before the handoff; the display sequence before/after is the
+ * fence that the VOP took the new buffer.
+ */
+static void
+presenttest(Gpu *g)
+{
+	char buf[64];
+	Fbinfo fi;
+	int fd, n, before, after;
+
+	if(fbinfo(&fi) < 0 || fi.width < 64 || fi.height < 64 ||
+	   fi.stride != (int)(fi.width * 4)){
+		print("gpufs: present: no usable scanout geometry\n");
+		return;
+	}
+	if(surfensure(g, fi.width, fi.height) < 0){
+		print("gpufs: present: no surface: %r\n");
+		return;
+	}
+	quadx = 0;
+	quady = 0;
+	quadw = fi.width;
+	quadh = fi.height;
+	quadu0 = quadv0 = 0;
+	quadu1 = quadv1 = 1;
+	quadblend = 0;
+	memset(g->surfbuf, 0, g->surflen);
+	drvdmacache(DrvClean, g->surfpa, g->surflen);
+	gpudraw(g, 11);
+	/* The submits waited; make sure the GPU's pixels are in DRAM, then
+	 * read them back through the CPU as the scanout test does. */
+	drvdmacache(DrvClean, g->surfpa, g->surflen);
+	{
+		u32 got[4], v;
+		int qx[4], qy[4], k, ok;
+
+		qx[0] = fi.width/4;	qy[0] = fi.height/4;
+		qx[1] = 3*fi.width/4;	qy[1] = fi.height/4;
+		qx[2] = fi.width/4;	qy[2] = 3*fi.height/4;
+		qx[3] = 3*fi.width/4;	qy[3] = 3*fi.height/4;
+		drvdmacache(DrvInval, g->surfpa, g->surflen);
+		for(k = 0; k < 4; k++){
+			memmove(&v, (u8 *)g->surfbuf +
+			        (u64)qy[k]*(fi.width*4) +
+			        (u64)qx[k]*4, 4);
+			got[k] = v;
+		}
+		ok = (got[0] & 0xffffff) == 0x00ff0000 &&
+		     (got[1] & 0xffffff) == 0x000000ff &&
+		     (got[2] & 0xffffff) == 0x0000ff00 &&
+		     (got[3] & 0xffffff) == 0x00ffffff;
+		print("gpufs: quadtest surf %dx%d -> TL %#ux TR %#ux BL %#ux BR %#ux %s\n",
+		      fi.width, fi.height, got[0], got[1], got[2], got[3],
+		      ok ? "ok" : "WRONG");
+	}
+	fd = open("/dev/display/events", OREAD);
+	if(fd < 0){
+		print("gpufs: present: no display events: %r\n");
+		return;
+	}
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[n > 0 ? n : 0] = 0;
+	before = n > 0 ? atoi(buf + 6) : -1;
+	fd = open("/dev/display/ctl", OWRITE);
+	if(fd < 0){
+		print("gpufs: present: no display ctl: %r\n");
+		return;
+	}
+	n = fprint(fd, "fb %#llux\n", g->surfpa);
+	close(fd);
+	if(n < 0){
+		print("gpufs: present: display rejected the surface: %r\n");
+		return;
+	}
+	fd = open("/dev/display/events", OREAD);
+	if(fd < 0){
+		print("gpufs: present: no display events: %r\n");
+		return;
+	}
+	n = read(fd, buf, sizeof buf - 1);
+	close(fd);
+	buf[n > 0 ? n : 0] = 0;
+	after = n > 0 ? atoi(buf + 6) : -1;
+	print("gpufs: present pa=%#llux frame=%d->%d %s\n", g->surfpa,
+	      before, after, after > before ? "ok" : "WRONG");
+}
+
 static void
 quadtest(Gpu *g)
 {
@@ -3422,6 +3517,19 @@ fswrite(Req *r, void *aux)
 		print("gpufs: ctl quadtest\n");
 		if(fbonly || g->powered || pmuon(g) == 0){
 			quadtest(g);
+			r->ofcall.count = r->ifcall.count;
+			respond(r, nil);
+		}else
+			respond(r, g->why);
+		qunlock(&g->lk);
+		return;
+	}
+	/* "present": render the textured quad into a scanout-sized surface
+	 * and hand that surface to the display. */
+	if(strcmp(cmd, "present") == 0){
+		print("gpufs: ctl present\n");
+		if(g->powered || pmuon(g) == 0){
+			presenttest(g);
 			r->ofcall.count = r->ifcall.count;
 			respond(r, nil);
 		}else

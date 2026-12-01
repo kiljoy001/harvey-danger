@@ -42,6 +42,7 @@ def main() -> None:
              "echo quad 10 10 64 64 0x80ff0000 blend 0xff0000ff > /mnt/fb/ctl; "
              "echo quadtex 20 30 128 128 27 11 37 21 > /mnt/fb/ctl; "
              "echo surface 128 128 > /mnt/fb/ctl; "
+             "echo present > /mnt/fb/ctl; "
              "echo dmatest > /mnt/fb/ctl; "
              "echo fbdump > /mnt/fb/ctl; "
              # the marker must not appear in the line rc echoes back, or the
@@ -68,6 +69,8 @@ def main() -> None:
         fails.append("the textured quad's ctl syntax did not parse")
     if "gpufs: ctl surface 128x128" not in transcript:
         fails.append("the off-screen surface's ctl syntax did not parse")
+    if "gpufs: ctl present" not in transcript:
+        fails.append("the display handoff's ctl syntax did not parse")
     if "gpufs: dmatest PASS after 24 draws" not in transcript:
         fails.append("the draw path's mappings did not survive 24 draws")
     if "gpufs: fbdump" not in transcript:

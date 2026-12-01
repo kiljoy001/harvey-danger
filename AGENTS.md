@@ -395,7 +395,12 @@ true when written: check the code and `git log` before relying on them.
   `quad-fbd-hw23-surf.log`; the bisect image `831269c0` also passed
   quadtest.  Two earlier attempts on the same image wedged after typing
   immediately at the prompt and were not reproduced after a ~10 s settle;
-  open boot/console-timing risk.  The fence/display handoff is next.
+  open boot/console-timing risk.  Mode `present` renders a scanout-sized
+  surface and hands it to the VOP: `vop2present()` maps it at
+  `PresentIova` in the VOP IOMMU and reprograms `Smart0YrgbMst` /
+  `Smart0Region0Ctrl` / `VopCfgDone` (the fields `window()` owns), and
+  `/dev/display/events`' frame sequence before/after is the fence; see
+  `doc/drivers/gpu-bringup.md`.  Board run 24 exercises it.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The

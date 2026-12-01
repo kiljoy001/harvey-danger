@@ -825,6 +825,67 @@ first quadtest output); a third boot with about ten seconds after the
 prompt passed.  That is recorded as an open boot/console-timing risk, not a
 reproduced code fault.
 
+## The display handoff and its fence
+
+`echo present > /srv/gpu/ctl` renders the textured quad into a
+scanout-sized surface (1920x1080, stride 7680, from `/dev/display/ctl` and
+`/dev/display/phys`) and hands that surface to the VOP.  The handoff is the
+same Smart0 window with a different framebuffer: `vop2present()` maps the
+surface into the VOP's IOMMU at `PresentIova` (`0x20000000`, the same
+mapping path `fbmap()` uses for `FbIova`) and reprograms the fields
+`window()` already owns:
+
+- `Smart0YrgbMst` (`0x1c14`, the RGB master address) — the same register
+  the vendor VOP2 driver writes for a plane's Y/RGB address;
+- `Smart0Region0Ctrl` (`0x1c10`, bit 0) — the window enable, cleared while
+  the address changes and set after the commit;
+- `VopCfgDone` (`0x000`, `0x8001`) — global and VP0 config done, as
+  `window()` commits the initial scanout.
+
+No other timing, format or layer field changes: the surface has the
+display's geometry, stride and XRGB8888 format, so the window descriptor is
+the proven one.  The VOP reads the surface through its IOMMU, not through
+the GPU's, so the handoff is an IOMMU PTE change plus the three fields
+above.
+
+The fence is reported in two places.  The GPU side is already synchronous:
+`submitat` waits for the tiler and fragment jobs and `JS_CONFIG` ends each
+with a cache clean/invalidate, so the ctl write returning means the pixels
+are in DRAM.  The display side is `/dev/display/events` (`frame N`);
+`vop2present()` bumps `vopfb.seq`, and gpufs reads the sequence before and
+after the `fb` write and requires it to advance:
+
+```text
+gpufs: quadtest surf 1920x1080 -> TL 0xffff0000 TR 0xff0000ff BL 0xff00ff00 BR 0xffffffff ok
+gpufs: present pa=0x… frame=N->N+1 ok
+```
+
+That is a software commit sequence, not a VBLANK interrupt: it proves the
+VOP took the new buffer, not that a scanout of it has completed.  A true
+vblank fence needs the VOP frame interrupt, which is the next slice.
+
+`test_gpufs_fbd.py` checks the presented draw like any surface draw (the
+target base/stride/size, the tile bound, the RSD and texture pointers, the
+clean/invalidate pair), requires the rect to be the display geometry, the
+presented PA to be the surface's, the frame sequence to advance, and the
+`ok` verdict.  Its self-test rejects a handoff that leaves the sequence
+unchanged.
+
+### Board run 24
+
+```text
+mkdir /mnt/fb
+mount /srv/gpu /mnt/fb
+echo present > /mnt/fb/ctl
+```
+
+Expect `gpufs: ctl present`, `draw mode 11`, `draw surf target 0xe000000
+pa 0x… stride 7680 rect 0,0 1920x1080 src 0xb000000`, the usual descriptor
+lines, `gpufs: quadtest surf 1920x1080 -> … ok`, and `gpufs: present pa=0x…
+frame=N->N+1 ok`; the monitor should show the four-quadrant texture scaled
+full screen.  `fbdump` afterwards reads `/dev/display/data`, which now
+refers to the presented surface.
+
 ## What is next
 
 1. **A real submit interface.**  `clear` is a debug verb.  The display
@@ -832,9 +893,10 @@ reproduced code fault.
    fills/copies it, and a fence to wait on before the CPU path touches the
    same pixels.  `JS_CONFIG` already asks for end-of-job cache clean and
    invalidate, so completion means the pixels are in DRAM.
-   The shared surface is implemented as mode 11 (`surface`), passed run 23,
-   and has the log checks described above; what remains is the fence and
-   the display handoff.
+   The shared surface (mode 11) passed run 23, and the display handoff
+   (`present`) is implemented with the VOP IOMMU remap and the
+   display-sequence fence described above; a VBLANK fence needs the VOP
+   frame interrupt.
 2. **GPU-backed display surfaces.**  Have `o9display` allocate its
    composited surface from the same DMA pool the GPU can map, blit with the
    GPU, and keep the CPU memdraw path as the fallback when submission fails.

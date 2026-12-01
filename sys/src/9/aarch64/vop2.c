@@ -32,6 +32,7 @@ enum {
 	FbStride	= FbWidth * 4,
 	FbSize		= FbHeight * FbStride,
 	FbIova		= 0x10000000ULL,
+	PresentIova	= 0x20000000ULL,	/* a presented buffer's VOP view */
 
 	/* VOP2 system registers */
 	VopCfgDone	= 0x000,
@@ -88,6 +89,8 @@ static volatile u32 *pmucru;
 static volatile u32 *pmu;
 static volatile u32 *grf;
 static volatile u32 *vop;
+static Rkiommu *vopmmu;		/* the VOP's IOMMU, for present */
+static int presentmapped;
 
 Vopfb vopfb;
 
@@ -542,6 +545,38 @@ displayprobe(Rkiommu *mmu, u64 fb)
 }
 #endif
 
+/*
+ * Point the Smart0 window at another scanout-sized buffer.  The window
+ * geometry, format and stride are unchanged; only the framebuffer address
+ * moves.  The fields are the ones window() programs (vop2.c/vop2.h, from
+ * the vendor VOP2 driver and the RK3566 TRM): Smart0YrgbMst (0x1c14) is
+ * the RGB master address, Smart0Region0Ctrl (0x1c10) bit 0 enables the
+ * window while the address changes, and VopCfgDone (0x000) commits it.
+ * The address is a VOP-IOMMU IOVA, mapped here exactly as fbmap() maps
+ * the boot framebuffer at FbIova.
+ */
+int
+vop2present(u64 pa, u64 size)
+{
+	if(vopfb.size == 0 || vopmmu == nil || pa == 0 || size != FbSize)
+		return -1;
+	if(presentmapped && rkiommuunmap(vopmmu, PresentIova, FbSize) < 0)
+		return -1;
+	if(rkiommumap(vopmmu, PresentIova, pa, FbSize, 1) < 0){
+		presentmapped = 0;
+		return -1;
+	}
+	presentmapped = 1;
+	vopwr(Smart0Region0Ctrl, 0);
+	vopwr(Smart0YrgbMst, (u32)PresentIova);
+	vopwr(VopCfgDone, 0x8001);
+	vopwr(Smart0Region0Ctrl, 1);
+	vopfb.pa = pa;
+	vopfb.size = size;
+	vopfb.seq++;
+	return 0;
+}
+
 int
 vop2init(Fdtinfo *info)
 {
@@ -557,6 +592,7 @@ vop2init(Fdtinfo *info)
 		print("vop2: no VOP IOMMU\n");
 		return -1;
 	}
+	vopmmu = mmu;
 
 	cru = (volatile u32 *)CruBase;
 	pmucru = (volatile u32 *)PmucruBase;
