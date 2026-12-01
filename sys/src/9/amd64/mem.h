@@ -63,6 +63,7 @@
 #define MACHSTKSZ (8 * (4 * KiB)) /* Mach stack size */
 
 #define KSTACK (16 * 1024)		     /* Size of Proc kernel stack */
+#define KGUARD 0			     /* no gap: arm64 sets its own */
 #define STACKALIGN(sp) ((sp) & ~(BY2SE - 1)) /* bug: assure with alloc */
 
 #define STACKGUARD 0xdeadbeefcafebabeULL /* magic number we keep at stack bottom and check on traps */

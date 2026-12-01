@@ -1,0 +1,46 @@
+#!/bin/rc
+# IL-shaped page-channel test on 9front.
+#
+# Stage dom.js, domtest.js and the compiled dompeer in /tmp, then:
+#
+#   rc domtest.rc [/path/to/vp98]
+#
+# It posts a pipe, binds it into a vp98 world with -B, runs a job that
+# sends a sync and a DOM batch, and checks the browser-side framing,
+# sequence, checksum, ack and credit.
+
+vp98=/tmp/v6
+if(! ~ $#* 0)
+	vp98=$1
+
+kill dompeer v6 >/dev/null >[2=1]
+sleep 1
+rm /srv/dompeer /srv/vp98d >/dev/null >[2=1]
+mkdir -p /tmp/wd
+cp /tmp/dom.js /tmp/wd/dom.js
+cp /tmp/domtest.js /tmp/wd/domtest.js
+/tmp/dompeer > /tmp/dompeer.log &
+sleep 1
+$vp98 -s vp98d -r /tmp/wd -B dompeer:dom >[2]/tmp/vp98d.log &
+sleep 1
+mnt=/tmp/nvp98d
+unmount $mnt >[2]/dev/null
+if(! test -d $mnt)
+	mkdir $mnt
+mount -n /srv/vp98d $mnt
+id=`{cat $mnt/clone}
+echo ns > $mnt/$id/ctl
+echo app > $mnt/$id/ctl
+cat > $mnt/$id/src <<'JS'
+eval(fs.read("/dom.js"));
+eval(fs.read("/domtest.js"));
+JS
+echo run > $mnt/$id/ctl
+sleep 3
+echo '--- job ---'
+cat $mnt/$id/out
+cat $mnt/$id/err
+echo '--- peer ---'
+cat /tmp/dompeer.log
+unmount $mnt >[2]/dev/null
+echo DONE

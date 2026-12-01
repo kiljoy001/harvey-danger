@@ -1,0 +1,309 @@
+#!/bin/rc
+# vp98 regression test on 9front.  Run from a shell whose namespace can
+# create /srv entries and mount:
+#
+#   rc /usr/scott/bin/vp98test.rc [/path/to/vp98]
+#
+# It publishes a server, mounts it, and drives the files with ordinary
+# shell commands.  Exits non-zero if any check fails.
+
+vp98=/usr/scott/bin/vp98
+if(! ~ $#* 0)
+	vp98=$1
+
+name=vp98test
+mnt=/n/$name
+fail=0
+aflag=()
+mflag=(-n)
+# second argument "auth" runs the server with -a and mounts with auth
+if(! ~ $#* 1)
+	if(~ $2 auth){
+		aflag=(-a)
+		mflag=()
+	}
+
+fn expect_file {
+	# expect_file <file> <want> <label>
+	got=`{cat $1}
+	if(~ $"got $"2)
+		echo 'ok   ' $3
+	if(! ~ $"got $"2){
+		echo 'FAIL ' $3': got ['$"got'] want ['$"2']'
+		fail=1
+	}
+}
+
+fn empty_file {
+	# empty_file <file> <label>
+	v=`{cat $1}
+	if(~ $#v 0)
+		echo 'ok   ' $2
+	if(! ~ $#v 0){
+		echo 'FAIL ' $2': got ['$"v']'
+		fail=1
+	}
+}
+
+fn status_is {
+	# status_is <job> <first word> <label>
+	st=`{cat $mnt/$1/status}
+	if(~ $st(1) $2)
+		echo 'ok   ' $3
+	if(! ~ $st(1) $2){
+		echo 'FAIL ' $3': status ['$"st']'
+		fail=1
+	}
+}
+
+unmount $mnt >[2]/dev/null
+if(! test -d $mnt)
+	mkdir -p $mnt
+rm -rf /tmp/vp98test.ws >[2]/dev/null
+$vp98 $aflag -s $name -t 2000 -j 2 -r /tmp/vp98test.ws >[2]/tmp/vp98.log &
+srvpid=$apid
+sleep 1
+if(! mount $mflag /srv/$name $mnt){
+	echo 'FAIL mount'
+	cat /tmp/vp98.log
+	echo kill >/proc/$srvpid/note
+	exit mount
+}
+echo 'ok    mounted'
+
+found=0
+for(i in `{ls $mnt})
+	if(~ $i */clone)
+		found=1
+if(~ $found 1)
+	echo 'ok    root lists clone'
+if(! ~ $found 1){
+	echo 'FAIL root lists clone'
+	fail=1
+}
+
+# --- print output -----------------------------------------------------
+id=`{cat $mnt/clone}
+echo 'print(6*7)' > $mnt/$id/src
+expect_file $mnt/$id/src 'print(6*7)' 'src readback'
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 42 'print output'
+empty_file $mnt/$id/val 'print leaves no value'
+status_is $id ok 'status ok'
+
+# --- completion value and multiple arguments --------------------------
+id=`{cat $mnt/clone}
+echo 'print(1, 2, 3)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out '1 2 3' 'print multiple arguments'
+
+id=`{cat $mnt/clone}
+echo '40+2' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/val 42 'completion value'
+empty_file $mnt/$id/out 'value-only script has no output'
+
+# --- each run gets a fresh context ------------------------------------
+id=`{cat $mnt/clone}
+echo 'var leak = 1' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+id=`{cat $mnt/clone}
+echo 'typeof leak' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/val undefined 'fresh context per run'
+
+# --- exceptions -------------------------------------------------------
+id=`{cat $mnt/clone}
+echo 'throw new Error("boom")' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+status_is $id error 'exception status'
+e=`{cat $mnt/$id/err}
+if(~ $"e *boom*)
+	echo 'ok    exception text'
+if(! ~ $"e *boom*){
+	echo 'FAIL exception text: '$"e
+	fail=1
+}
+
+# --- builtins V8 is expected to have ----------------------------------
+id=`{cat $mnt/clone}
+echo 'JSON.stringify({a:[1,2,3], b:"x"})' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/val '{"a":[1,2,3],"b":"x"}' 'JSON'
+
+id=`{cat $mnt/clone}
+echo 'BigInt(2)**BigInt(64)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/val 18446744073709551616 'BigInt'
+
+# --- timeout and recovery ---------------------------------------------
+id=`{cat $mnt/clone}
+echo 'while(1){}' > $mnt/$id/src
+echo 'timeout 300' > $mnt/$id/ctl
+echo run > $mnt/$id/ctl
+status_is $id error 'timeout status'
+e=`{cat $mnt/$id/err}
+if(~ $"e *timeout*)
+	echo 'ok    timeout text'
+if(! ~ $"e *timeout*){
+	echo 'FAIL timeout text: '$"e
+	fail=1
+}
+
+id=`{cat $mnt/clone}
+echo '6*7' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/val 42 'server survives a timeout'
+
+# --- a pool of workers runs jobs concurrently -------------------------
+id1=`{cat $mnt/clone}
+id2=`{cat $mnt/clone}
+echo 'var s=0; for(var i=0;i<10000000;i++) s+=i; s' > $mnt/$id1/src
+echo 'var s=0; for(var i=0;i<10000000;i++) s+=i; s' > $mnt/$id2/src
+echo start > $mnt/$id1/ctl
+s1=`{cat $mnt/$id1/status}
+if(~ $s1(1) queued || ~ $s1(1) running)
+	echo 'ok    start returns before the job finishes'
+if(! ~ $s1(1) queued && ! ~ $s1(1) running){
+	echo 'FAIL start status ['$"s1']'
+	fail=1
+}
+echo start > $mnt/$id2/ctl
+seen=0
+for(k in `{awk 'BEGIN{for(i=1;i<=800;i++) print i}'}){
+	a=`{cat $mnt/$id1/status}
+	b=`{cat $mnt/$id2/status}
+	if(~ $a(1) running && ~ $b(1) running)
+		seen=1
+}
+sleep 2
+status_is $id1 ok 'first pooled job finished'
+status_is $id2 ok 'second pooled job finished'
+expect_file $mnt/$id1/val 49999995000000 'first pooled value'
+expect_file $mnt/$id2/val 49999995000000 'second pooled value'
+if(~ $seen 1)
+	echo 'ok    two jobs ran at the same time'
+if(! ~ $seen 1){
+	echo 'FAIL jobs did not overlap'
+	fail=1
+}
+
+# --- each worker has a private namespace ------------------------------
+id1=`{cat $mnt/clone}
+id2=`{cat $mnt/clone}
+echo ns > $mnt/$id1/ctl
+echo ns > $mnt/$id2/ctl
+echo 'print(fs.read("/work/id").trim()); setTimeout(function(){}, 800)' > $mnt/$id1/src
+echo 'print(fs.read("/work/id").trim()); setTimeout(function(){}, 800)' > $mnt/$id2/src
+echo start > $mnt/$id1/ctl
+echo start > $mnt/$id2/ctl
+seen=0
+for(k in `{awk 'BEGIN{for(i=1;i<=800;i++) print i}'}){
+	a=`{cat $mnt/$id1/status}
+	b=`{cat $mnt/$id2/status}
+	if(~ $a(1) ok && ~ $b(1) ok)
+		seen=1
+}
+n1=`{cat $mnt/$id1/out}
+n2=`{cat $mnt/$id2/out}
+if(! ~ $"n1 $"n2)
+	echo 'ok    workers have private namespaces'
+if(~ $"n1 $"n2){
+	echo 'FAIL worker namespaces: both ['$"n1']'
+	fail=1
+}
+
+id=`{cat $mnt/clone}
+echo 'try { fs.read("/work/id") } catch(e) { print(e.message) }' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'fs: absolute paths are not allowed' 'ns is opt-in'
+
+# --- fs API and workspace sandbox ------------------------------------
+id=`{cat $mnt/clone}
+echo 'fs.write("a.txt","hello"); fs.mkdir("d"); fs.write("d/n","12345"); var st=fs.stat("d/n"); var names=fs.list("d").join(","); fs.remove("d/n"); print(fs.read("a.txt"), names, st.size, st.isdir, fs.exists("d/n"))' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'hello n 5 false false' 'fs write/read/list/stat/remove'
+
+id=`{cat $mnt/clone}
+echo 'try { fs.read("../etc/passwd") } catch(e) { print("rel:" + e.message) } try { fs.read("/etc/passwd") } catch(e) { print("abs:" + e.message) }' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'rel:fs: path escapes the workspace abs:fs: absolute paths are not allowed' 'fs sandbox'
+
+# --- timers and the scheduler ----------------------------------------
+id=`{cat $mnt/clone}
+echo 'var o=[]; setTimeout(()=>o.push(1),30); setTimeout(()=>o.push(2),0); Promise.resolve().then(()=>o.push(0)); setTimeout(()=>print(o.join("")),60)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 021 'timer order'
+status_is $id ok 'timer status'
+
+id=`{cat $mnt/clone}
+echo 'var n=0; var t=setInterval(()=>{n++; if(n==3){clearInterval(t); print("n="+n)}},10)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'n=3' 'setInterval and clearInterval'
+
+id=`{cat $mnt/clone}
+echo 'var o=[]; setImmediate(()=>o.push("i")); queueMicrotask(()=>o.push("m")); setTimeout(()=>o.push("t"),0); setTimeout(()=>{print(o.join("")); print(typeof sched.stats().tasks)},10)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'mit number' 'setImmediate, microtask, sched.stats'
+
+id=`{cat $mnt/clone}
+echo 'setInterval(()=>{},10)' > $mnt/$id/src
+echo 'timeout 300' > $mnt/$id/ctl
+echo run > $mnt/$id/ctl
+status_is $id error 'timer job timeout'
+
+# --- bundler output (optional file supplied by the harness) ----------
+if(test -f /tmp/vp98-testproj.js){
+	id=`{cat $mnt/clone}
+	cat /tmp/vp98-testproj.js > $mnt/$id/src
+	echo run > $mnt/$id/ctl
+	o=`{cat $mnt/$id/out}
+	if(~ $"o 'sum=5 math OK! 8 pow=1024')
+		echo 'ok    bundled project'
+	if(! ~ $"o 'sum=5 math OK! 8 pow=1024'){
+		echo 'FAIL bundled project: '$"o
+		fail=1
+	}
+}
+
+# --- ULE scheduler: fairness, score, slice, nice ---------------------
+id=`{cat $mnt/clone}
+echo 'var a=0,b=0; var ia=setInterval(()=>a++,10); var ib=setInterval(()=>b++,10); setTimeout(()=>{ var t=sched.task(ia); print(a>2 && b>2, typeof t.score, t.slice>=10, sched.stats().interactive>=2); clearInterval(ia); clearInterval(ib) },80)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out 'true number true true' 'ULE fairness and scoring'
+
+id=`{cat $mnt/clone}
+echo 'var x=setTimeout(()=>{},1000); sched.nice(x,-20); print(sched.task(x).nice); clearTimeout(x)' > $mnt/$id/src
+echo run > $mnt/$id/ctl
+expect_file $mnt/$id/out -20 'sched.nice'
+
+# --- file modes -------------------------------------------------------
+id=`{cat $mnt/clone}
+echo '1' > $mnt/$id/src
+m=`{ls -l $mnt/$id/out}
+if(~ $"m --r*)
+	echo 'ok    out is read-only'
+if(! ~ $"m --r*){
+	echo 'FAIL out mode: '$"m
+	fail=1
+}
+
+# --- remove -----------------------------------------------------------
+id=`{cat $mnt/clone}
+echo remove > $mnt/$id/ctl
+if(! test -d $mnt/$id)
+	echo 'ok    removed job'
+if(test -d $mnt/$id){
+	echo 'FAIL removed job still visible'
+	fail=1
+}
+
+# --- cleanup ----------------------------------------------------------
+unmount $mnt
+echo kill >/proc/$srvpid/note
+
+if(~ $fail 0)
+	echo PASS
+if(! ~ $fail 0)
+	echo FAIL
+exit $fail

@@ -657,7 +657,14 @@ enum {
  *  Maximum number of process memory segments
  */
 enum {
-	NSEG = 64
+	/*
+	 * POSIX programs map memory a page at a time: V8 gives every heap
+	 * page its own mmap and needs hundreds before it can start.  The
+	 * table is per process and only ever scanned, so make it large;
+	 * 4096 slots cost only 32 KiB in Proc.  Ported from the 9front
+	 * series (mmap: give a process room for thousands of mappings).
+	 */
+	NSEG = 4096
 };
 
 enum {

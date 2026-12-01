@@ -170,6 +170,15 @@ enum
  */
 Network network[] = {
 	[Ntcp]=	{ "tcp",	iplookup,	iptrans,	0 },
+		/*
+		 * Two il entries, as in 9front: the first is the one an
+		 * explicit il!address resolves through; the second, marked
+		 * fasttimeouthack, is what the default "net!" list uses so
+		 * a missing route fails quickly.  Explicit lookups skip
+		 * fasttimeouthack entries.
+		 */
+		{ "il",		iplookup,	iptrans,	0, 0 },
+		{ "il",		iplookup,	iptrans,	0, 1 },
 		{ "udp",	iplookup,	iptrans,	1 },
 		{ "icmp",	iplookup,	iptrans,	1 },
 		{ "icmpv6",	iplookup,	iptrans,	1 },

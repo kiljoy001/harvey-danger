@@ -31,6 +31,7 @@ struct Buf {
 static QLock	jslk;
 static Buf	result;
 static ulong	gen;
+static int	usevp98;	/* a vp98 job server is mounted at /n/vp98 */
 
 static void
 bufgrow(Buf *b, int need)
@@ -109,11 +110,149 @@ slurpfile(char *path, char **out)
 	return tot;
 }
 
-int
+static int
+mkpath(char *path)
+{
+	char dir[128], *p;
+	int fd;
+
+	snprint(dir, sizeof dir, "%s", path);
+	for(p = dir + 1; *p; p++){
+		if(*p != '/')
+			continue;
+		*p = 0;
+		fd = create(dir, OREAD, DMDIR|0777);
+		if(fd >= 0)
+			close(fd);
+		*p = '/';
+	}
+	fd = create(path, OREAD, DMDIR|0777);
+	if(fd >= 0){
+		close(fd);
+		return 0;
+	}
+	return -1;
+}
+
+/*
+ * Run through a vp98 job server mounted at /n/vp98.  The job tree is the
+ * interface: clone, write src, write ctl "run" (which returns when the
+ * script and its timers are done), then read out/val/err.
+ */
+static int
+jsrunvp98(char *code, char **out)
+{
+	char id[32], path[128], *res;
+	int fd, n, nres;
+
+	fd = open("/n/vp98/clone", OREAD);
+	if(fd < 0)
+		return -1;
+	n = read(fd, id, sizeof id - 1);
+	close(fd);
+	if(n <= 0)
+		return -1;
+	id[n] = 0;
+	while(n > 0 && (id[n-1] == '\n' || id[n-1] == ' '))
+		id[--n] = 0;
+
+	snprint(path, sizeof path, "/n/vp98/%s/src", id);
+	fd = create(path, OWRITE|OTRUNC, 0600);
+	if(fd < 0)
+		return -1;
+	n = write(fd, code, strlen(code));
+	close(fd);
+	if(n < 0)
+		return -1;
+
+	snprint(path, sizeof path, "/n/vp98/%s/ctl", id);
+	fd = open(path, OWRITE);
+	if(fd < 0)
+		return -1;
+	n = write(fd, "run", 3);
+	close(fd);
+	if(n != 3)
+		return -1;
+
+	/*
+	 * "run" is synchronous for the writer; out, val and err are
+	 * complete.  The console is print() output, falling back to the
+	 * completion value and then to the exception text.
+	 */
+	nres = 0;
+	res = nil;
+	snprint(path, sizeof path, "/n/vp98/%s/out", id);
+	n = slurpfile(path, &res);
+	if(n > 0)
+		nres = n;
+	else{
+		free(res);
+		res = nil;
+		snprint(path, sizeof path, "/n/vp98/%s/val", id);
+		n = slurpfile(path, &res);
+		if(n > 0)
+			nres = n;
+		else{
+			free(res);
+			res = nil;
+			snprint(path, sizeof path, "/n/vp98/%s/err", id);
+			n = slurpfile(path, &res);
+			if(n > 0)
+				nres = n;
+		}
+	}
+	/* best effort: remove the job tree once the result is read */
+	snprint(path, sizeof path, "/n/vp98/%s", id);
+	remove(path);
+
+	if(nres == 0){
+		free(res);
+		return 0;
+	}
+	*out = res;
+	return nres;
+}
+
+static void
+jsusevp98(void)
+{
+	char addr[128];
+	int fd, n;
+
+	if(access("/n/vp98/clone", AEXIST) == 0){
+		usevp98 = 1;
+		return;
+	}
+	fd = open("/js/vp98", OREAD);
+	if(fd < 0)
+		return;
+	n = read(fd, addr, sizeof addr - 1);
+	close(fd);
+	if(n <= 0)
+		return;
+	addr[n] = 0;
+	while(n > 0 && (addr[n-1] == '\n' || addr[n-1] == ' '))
+		addr[--n] = 0;
+	if(addr[0] == 0)
+		return;
+	mkpath("/n");
+	mkpath("/n/vp98");
+	if(ringmount(addr, "/n/vp98") < 0){
+		print("jsfs: vp98 mount %s: %r\n", addr);
+		return;
+	}
+	usevp98 = 1;
+	print("jsfs: using vp98 at %s\n", addr);
+}
+
+static int
 jsrun(char *code, char **out)
 {
 	int fd, n;
 	Waitmsg *w;
+
+	if(usevp98)
+		return jsrunvp98(code, out);
 
 	remove("/jsout");
 	fd = create("/jsout", OWRITE|OTRUNC, 0666);
@@ -216,6 +355,8 @@ jsfsserve(int fd)
 		{ "gen", 0444 }, { "ctl", 0222 },
 	};
 	int i;
+
+	jsusevp98();
 
 	memset(&s, 0, sizeof s);
 	s.tree = alloctree("browser", "browser", DMDIR|0555, nil);
