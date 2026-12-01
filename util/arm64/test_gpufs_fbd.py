@@ -57,8 +57,8 @@ TARGET = re.compile(
     r"rect (-?\d+),(-?\d+) (\d+)x(\d+)")
 TEXTARGET = re.compile(
     r"draw quad tex target (0x[0-9a-f]+) pa (0x[0-9a-f]+) stride (\d+) "
-    r"rect (-?\d+),(-?\d+) (\d+)x(\d+) src (0x[0-9a-f]+) "
-    r"tex (\d+),(\d+) (\d+)x(\d+)")
+    r"rect (-?\d+),(-?\d+) (\d+)x(\d+) src (0x[0-9a-f]+)"
+    r"(?: tex (\d+),(\d+) (\d+)x(\d+))?")
 BOUND = re.compile(
     r"draw quad bound px (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+) "
     r"tiles (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+)")
@@ -164,7 +164,12 @@ def parse(log):
                 int(m.group(1), 16), int(m.group(2), 16), int(m.group(3)),
                 int(m.group(4)), int(m.group(5)), int(m.group(6)),
                 int(m.group(7)), int(m.group(8), 16))
-            texrect = tuple(int(m.group(k)) for k in (9, 10, 11, 12))
+            # Logs from before the source-rectangle step name no rect and
+            # mean the whole 64x64 texture.
+            if m.group(9) is None:
+                texrect = (0, 0, 64, 64)
+            else:
+                texrect = tuple(int(m.group(k)) for k in (9, 10, 11, 12))
             quads.append({"va": va, "pa": pa, "stride": stride,
                           "rect": (x, y, w, h), "tex": True, "src": src,
                           "texrect": texrect})
