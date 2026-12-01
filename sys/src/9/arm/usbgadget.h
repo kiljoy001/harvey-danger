@@ -33,4 +33,52 @@ int	usbgadget_device_desc(unsigned char *, int, int maxpkt0);
  */
 int	usbgadget_config_desc(unsigned char *, int, int highspeed);
 
+/*
+ * Control-transfer state machine, from composite.c:1287-1356 (standard
+ * device requests), dwc_otg_pcd_intr.c:1714-1732 (SET_ADDRESS) and
+ * f_acm.c:340-407 (class requests).  Pure: the caller supplies the setup
+ * packet and the data-stage buffer; OUT data arrives in reply[].
+ */
+enum {
+	UsbSetupOk	= 0,
+	UsbSetupStall	= -1,
+};
+
+enum {
+	UsbReqGetStatus		= 0,
+	UsbReqClearFeature	= 1,
+	UsbReqSetFeature	= 3,
+	UsbReqSetAddress	= 5,
+	UsbReqGetDescriptor	= 6,
+	UsbReqSetDescriptor	= 7,
+	UsbReqGetConfiguration	= 8,
+	UsbReqSetConfiguration	= 9,
+	UsbReqGetInterface	= 10,
+	UsbReqSetInterface	= 11,
+	UsbReqSetLineCoding	= 0x20,
+	UsbReqGetLineCoding	= 0x21,
+	UsbReqSetControlLineState = 0x22,
+};
+
+typedef struct UsbSetup UsbSetup;
+struct UsbSetup {
+	int	type;		/* bmRequestType */
+	int	request;
+	int	value;
+	int	index;
+	int	length;		/* wLength */
+};
+
+typedef struct UsbGadget UsbGadget;
+struct UsbGadget {
+	int	address;
+	int	configured;	/* 0 or UsbConfigValue */
+	int	highspeed;
+	unsigned char linecoding[7];
+	int	dtr;
+};
+
+int	usbgadget_setup(UsbGadget *, UsbSetup *, unsigned char *reply,
+		int max, int *replylen);
+
 #endif

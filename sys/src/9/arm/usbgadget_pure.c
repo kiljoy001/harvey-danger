@@ -155,3 +155,137 @@ usbgadget_config_desc(unsigned char *b, int n, int highspeed)
 
 	return p;
 }
+
+/* ---- control-transfer state machine ------------------------------------ */
+
+static int
+copyout(unsigned char *reply, int max, int *replylen,
+	const unsigned char *src, int n, int wlen)
+{
+	int i;
+
+	if(n > wlen)
+		n = wlen;
+	if(n > max)
+		n = max;
+	for(i = 0; i < n; i++)
+		reply[i] = src[i];
+	*replylen = n;
+	return UsbSetupOk;
+}
+
+int
+usbgadget_setup(UsbGadget *g, UsbSetup *u, unsigned char *reply, int max,
+	int *replylen)
+{
+	static const unsigned char lang[4] = { 4, 3, 0x09, 0x04 };
+	static const unsigned char harvey[14] = {
+		14, 3, 'H', 0, 'a', 0, 'r', 0, 'v', 0, 'e', 0, 'y', 0,
+	};
+	static const unsigned char qual[10] = {
+		10, 6, 0x00, 0x02, 0x02, 0, 0, 64, 1, 0,
+	};
+	unsigned char tmp[128];
+	int n, dtype, index, i;
+
+	if(g == 0 || u == 0 || reply == 0 || replylen == 0)
+		return UsbSetupStall;
+	*replylen = 0;
+
+	if(u->type == 0x80){		/* standard, device-to-host */
+		switch(u->request){
+		case UsbReqGetDescriptor:
+			dtype = (u->value >> 8) & 0xff;
+			index = u->value & 0xff;
+			switch(dtype){
+			case 1:		/* device */
+				n = usbgadget_device_desc(tmp, sizeof tmp,
+					UsbEp0Max);
+				break;
+			case 2:		/* configuration */
+				n = usbgadget_config_desc(tmp, sizeof tmp,
+					g->highspeed);
+				break;
+			case 3:		/* string */
+				if(index == 0)
+					return copyout(reply, max, replylen,
+						lang, sizeof lang, u->length);
+				if(index <= 3)
+					return copyout(reply, max, replylen,
+						harvey, sizeof harvey,
+						u->length);
+				return UsbSetupStall;
+			case 6:		/* device qualifier */
+				return copyout(reply, max, replylen, qual,
+					sizeof qual, u->length);
+			case 7:		/* other-speed configuration */
+				n = usbgadget_config_desc(tmp, sizeof tmp,
+					!g->highspeed);
+				break;
+			default:
+				return UsbSetupStall;
+			}
+			if(n < 0)
+				return UsbSetupStall;
+			return copyout(reply, max, replylen, tmp, n,
+				u->length);
+		case UsbReqGetConfiguration:
+			tmp[0] = g->configured ? UsbConfigValue : 0;
+			return copyout(reply, max, replylen, tmp, 1,
+				u->length);
+		case UsbReqGetStatus:
+			tmp[0] = tmp[1] = 0;
+			return copyout(reply, max, replylen, tmp, 2,
+				u->length);
+		}
+		return UsbSetupStall;
+	}
+
+	if(u->type == 0x00){		/* standard, host-to-device */
+		switch(u->request){
+		case UsbReqSetAddress:
+			g->address = u->value & 0x7f;
+			return UsbSetupOk;
+		case UsbReqSetConfiguration:
+			if(u->value != 0 && u->value != UsbConfigValue)
+				return UsbSetupStall;
+			g->configured = u->value;
+			return UsbSetupOk;
+		case UsbReqSetFeature:
+		case UsbReqClearFeature:
+			return UsbSetupOk;
+		}
+		return UsbSetupStall;
+	}
+
+	if(u->type == 0x81 && u->request == UsbReqGetInterface){
+		tmp[0] = 0;
+		return copyout(reply, max, replylen, tmp, 1, u->length);
+	}
+	if(u->type == 0x01 && u->request == UsbReqSetInterface){
+		if(u->value != 0)
+			return UsbSetupStall;
+		return UsbSetupOk;
+	}
+
+	if(u->type == 0x21){		/* class, host-to-device */
+		switch(u->request){
+		case UsbReqSetLineCoding:
+			if(u->length != 7 || u->index != 0)
+				return UsbSetupStall;
+			for(i = 0; i < 7; i++)
+				g->linecoding[i] = reply[i];
+			return UsbSetupOk;
+		case UsbReqSetControlLineState:
+			g->dtr = u->value & 1;
+			return UsbSetupOk;
+		}
+		return UsbSetupStall;
+	}
+
+	if(u->type == 0xa1 && u->request == UsbReqGetLineCoding)
+		return copyout(reply, max, replylen, g->linecoding, 7,
+			u->length);
+
+	return UsbSetupStall;
+}

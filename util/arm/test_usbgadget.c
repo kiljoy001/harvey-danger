@@ -110,6 +110,112 @@ main(void)
 	eq("hs bulkout maxpkt", le16(b + 72), 512);
 	eq("cfg n=74", usbgadget_config_desc(b, 74, 0), -1);
 
+	/* Setup state machine, usb-console.md 13.1.2. */
+	{
+		UsbGadget g;
+		UsbSetup u;
+		unsigned char d[128];
+
+		memset(&g, 0, sizeof g);
+		memset(d, 0, sizeof d);
+
+		/* GET_DESCRIPTOR device. */
+		u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0100, 0, 64 };
+		eq("setup dev rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup dev len", n, 18);
+		eq("setup dev vid", le16(d + 8), 0x0525);
+
+		/* GET_DESCRIPTOR config. */
+		u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0200, 0, 255 };
+		eq("setup cfg rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup cfg len", n, UsbConfigDescLen);
+		eq("setup cfg total", le16(d + 2), UsbConfigDescLen);
+
+		/* String 0 is the language table 0x0409. */
+		u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0300, 0, 255 };
+		eq("setup str0 rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup str0 len", n, 4);
+		eq("setup str0 lang", le16(d + 2), 0x0409);
+
+		/* Unknown string index stalls. */
+		u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0309, 0, 255 };
+		eq("setup str9", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupStall);
+
+		/* Short wLength truncates. */
+		u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0100, 0, 8 };
+		eq("setup short rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup short len", n, 8);
+
+		/* Qualifier and other-speed config. */
+		u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0600, 0, 255 };
+		eq("setup qual rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup qual len", n, 10);
+		u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0700, 0, 255 };
+		eq("setup other rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup other len", n, UsbConfigDescLen);
+
+		/* SET_ADDRESS, SET_CONFIGURATION(0/2), bad value. */
+		u = (UsbSetup){ 0x00, UsbReqSetAddress, 7, 0, 0 };
+		eq("setup addr rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup addr", g.address, 7);
+		u = (UsbSetup){ 0x00, UsbReqSetConfiguration, 0, 0, 0 };
+		eq("setup cfg0 rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup cfg0", g.configured, 0);
+		u = (UsbSetup){ 0x00, UsbReqSetConfiguration, UsbConfigValue, 0, 0 };
+		eq("setup cfg2 rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup cfg2", g.configured, UsbConfigValue);
+		u = (UsbSetup){ 0x00, UsbReqSetConfiguration, 1, 0, 0 };
+		eq("setup cfg bad", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupStall);
+
+		/* SET_LINE_CODING: 7 bytes, control interface 0. */
+		memset(d, 0, sizeof d);
+		d[0] = 0x00; d[1] = 0xc2; d[2] = 0x01; d[3] = 0x00;
+		d[4] = 0x00; d[5] = 0x00; d[6] = 0x08;
+		u = (UsbSetup){ 0x21, UsbReqSetLineCoding, 0, 0, 7 };
+		eq("setup line rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup line b0", g.linecoding[0], 0x00);
+		eq("setup line b1", g.linecoding[1], 0xc2);
+		eq("setup line b6", g.linecoding[6], 0x08);
+
+		/* Wrong length or interface stalls. */
+		u = (UsbSetup){ 0x21, UsbReqSetLineCoding, 0, 0, 6 };
+		eq("setup line len", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupStall);
+		u = (UsbSetup){ 0x21, UsbReqSetLineCoding, 0, 1, 7 };
+		eq("setup line idx", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupStall);
+
+		/* GET_LINE_CODING returns the stored 7 bytes. */
+		u = (UsbSetup){ 0xa1, UsbReqGetLineCoding, 0, 0, 7 };
+		eq("setup getline rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup getline len", n, 7);
+		eq("setup getline b1", d[1], 0xc2);
+
+		/* SET_CONTROL_LINE_STATE DTR. */
+		u = (UsbSetup){ 0x21, UsbReqSetControlLineState, 3, 0, 0 };
+		eq("setup dtr rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupOk);
+		eq("setup dtr", g.dtr & 1, 1);
+
+		/* Unknown class request stalls. */
+		u = (UsbSetup){ 0x21, 0x99, 0, 0, 0 };
+		eq("setup unknown", usbgadget_setup(&g, &u, d, sizeof d, &n),
+			UsbSetupStall);
+	}
+
 	if(fails)
 		printf("%d usbgadget case(s) FAILED\n", fails);
 	else
