@@ -90,7 +90,7 @@ MEM = re.compile(r"fbd mem pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
                  r"var=(0x[0-9a-f]+)")
 DMA = re.compile(r"fbd dma clean pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
                  r"var=(0x[0-9a-f]+) pos=(0x[0-9a-f]+)"
-                 r"(?: surface=(0x[0-9a-f]+)\+(0x[0-9a-f]+))?")
+                 r"(?: surface=(0x[0-9a-f]+)\+((?:0x[0-9a-f]+)|[0-9]+))?")
 VARBASE = re.compile(r"fbd varbase drawbuf=(0x[0-9a-f]+) dbase=(0x[0-9a-f]+)")
 FRAGRSD = re.compile(
     r"fbd fragrsd 0=(0x[0-9a-f]+)(?: 2=(0x[0-9a-f]+))? "
@@ -108,7 +108,8 @@ TEXSMPL = re.compile(
 SURFSMPL = re.compile(
     r"quadtest surf (\d+)x(\d+) -> TL (0x[0-9a-f]+) TR (0x[0-9a-f]+) "
     r"BL (0x[0-9a-f]+) BR (0x[0-9a-f]+) (ok|WRONG)")
-DMAINVAL = re.compile(r"fbd dma inval surface=(0x[0-9a-f]+)\+(0x[0-9a-f]+)")
+DMAINVAL = re.compile(
+    r"fbd dma inval surface=(0x[0-9a-f]+)\+((?:0x[0-9a-f]+)|[0-9]+)")
 QUADBLEND = re.compile(
     r"draw quad blend (alpha|opaque) src (0x[0-9a-f]+)"
     r"(?: dst (0x[0-9a-f]+))?")
@@ -277,13 +278,22 @@ def parse(log):
             continue
         m = DMA.search(line)
         if m:
-            quads[-1]["dma"] = [int(g, 16) if g is not None else None
-                                for g in m.groups()]
+            # The surface length is printed with %llud (decimal); accept
+            # both forms so the fixture and a real log decode alike.
+            vals = []
+            for k, g in enumerate(m.groups()):
+                if g is None:
+                    vals.append(None)
+                elif k == 5:
+                    vals.append(int(g, 0))
+                else:
+                    vals.append(int(g, 16))
+            quads[-1]["dma"] = vals
             continue
         m = DMAINVAL.search(line)
         if m:
             quads[-1]["dmainval"] = (int(m.group(1), 16),
-                                     int(m.group(2), 16))
+                                     int(m.group(2), 0))
             continue
         m = VARY.search(line)
         if m:

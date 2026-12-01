@@ -388,10 +388,14 @@ true when written: check the code and `git log` before relying on them.
   (`testdata/quad-fbd-hw22.log`).  Mode 11 (`echo surface [<w> <h>]`)
   renders the same quad into a cached DMA surface (base `SurfVa`, stride
   `w*4`) and reads the quadrants back; the checker validates the surface
-  target, bases/stride/size, clean/invalidate pair and colours.  The board
-  procedure for run 23 and expected lines are in
-  `doc/drivers/gpu-bringup.md`; the fence/display handoff still needs the
-  board.
+  target, bases/stride/size, clean/invalidate pair and colours.  Board run
+  23 (image `1aaa9122`) passed both: quadtest (seven quads, GPU QUAD PASS)
+  and `surface 128 128` (TL 0xffff0000 TR 0xff0000ff BL 0xff00ff00
+  BR 0xffffffff ok); logs `testdata/quad-fbd-hw23.log` and
+  `quad-fbd-hw23-surf.log`; the bisect image `831269c0` also passed
+  quadtest.  Two earlier attempts on the same image wedged after typing
+  immediately at the prompt and were not reproduced after a ~10 s settle;
+  open boot/console-timing risk.  The fence/display handoff is next.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The

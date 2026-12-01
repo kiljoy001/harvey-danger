@@ -809,6 +809,18 @@ scanout draws plus the surface draw).  A `WRONG` verdict names the
 quadrant; a missing `draw surf target` means the ctl did not reach mode 11;
 a `draw: cannot map the surface` is the surface chunk or its page table.
 
+Run 23 passed on image `1aaa9122…`: the quadtest reported all seven quads
+and `HARVEY-ARM64 GPU QUAD PASS`, and `surface 128 128` reported
+`quadtest surf 128x128 -> TL 0xffff0000 TR 0xff0000ff BL 0xff00ff00
+BR 0xffffffff ok`.  The logs are `testdata/quad-fbd-hw23.log` and
+`testdata/quad-fbd-hw23-surf.log`.  The bisect image `831269c0…` (the
+per-VA level-3 table, no surface mode) also passed the quadtest, so the
+run-21/22/23 GPU path is clean.  Two earlier attempts on the same image
+wedged after commands were typed immediately at the prompt (no or only the
+first quadtest output); a third boot with about ten seconds after the
+prompt passed.  That is recorded as an open boot/console-timing risk, not a
+reproduced code fault.
+
 ## What is next
 
 1. **A real submit interface.**  `clear` is a debug verb.  The display
@@ -816,9 +828,9 @@ a `draw: cannot map the surface` is the surface chunk or its page table.
    fills/copies it, and a fence to wait on before the CPU path touches the
    same pixels.  `JS_CONFIG` already asks for end-of-job cache clean and
    invalidate, so completion means the pixels are in DRAM.
-   The shared surface is implemented as mode 11 (`surface`), with the log
-   checks described above; what remains is the fence and the display
-   handoff, which need board timing.
+   The shared surface is implemented as mode 11 (`surface`), passed run 23,
+   and has the log checks described above; what remains is the fence and
+   the display handoff.
 2. **GPU-backed display surfaces.**  Have `o9display` allocate its
    composited surface from the same DMA pool the GPU can map, blit with the
    GPU, and keep the CPU memdraw path as the fallback when submission fails.
