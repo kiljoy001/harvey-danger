@@ -1,0 +1,42 @@
+
+/tmp/opencode/n11/ieee80211_ets.o:     file format elf32-xtensa-le
+
+
+Disassembly of section .text.ieee80211_getmgtframe:
+
+00000000 <ieee80211_getmgtframe-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	esf_buf_alloc
+
+00000004 <ieee80211_getmgtframe>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	434a      	add.n	a4, a3, a4
+   9:	11d9      	s32i.n	a13, a1, 4
+   b:	443b      	addi.n	a4, a4, 3
+   d:	02dd      	mov.n	a13, a2
+   f:	c27c      	movi.n	a2, -4
+  11:	21c9      	s32i.n	a12, a1, 8
+  13:	104420        	and	a4, a4, a2
+  16:	3109      	s32i.n	a0, a1, 12
+  18:	024c      	movi.n	a2, 64
+  1a:	03cd      	mov.n	a12, a3
+  1c:	04a032        	movi	a3, 4
+  1f:	023247        	bltu	a2, a4, 25 <ieee80211_getmgtframe+0x21>
+			1f: R_XTENSA_SLOT0_OP	.text.ieee80211_getmgtframe+0x25
+  22:	05a032        	movi	a3, 5
+  25:	f44040        	extui	a4, a4, 0, 16
+  28:	020c      	movi.n	a2, 0
+  2a:	fff501        	l32r	a0, 0 <ieee80211_getmgtframe-0x4>
+			2a: R_XTENSA_SLOT0_OP	.text.ieee80211_getmgtframe
+			2a: R_XTENSA_ASM_EXPAND	esf_buf_alloc
+  2d:	0000c0        	callx0	a0
+  30:	428c      	beqz.n	a2, 38 <ieee80211_getmgtframe+0x34>
+			30: R_XTENSA_SLOT0_OP	.text.ieee80211_getmgtframe+0x38
+  32:	3238      	l32i.n	a3, a2, 12
+  34:	c3ca      	add.n	a12, a3, a12
+  36:	0dc9      	s32i.n	a12, a13, 0
+  38:	3108      	l32i.n	a0, a1, 12
+  3a:	21c8      	l32i.n	a12, a1, 8
+  3c:	11d8      	l32i.n	a13, a1, 4
+  3e:	10c112        	addi	a1, a1, 16
+  41:	f00d      	ret.n

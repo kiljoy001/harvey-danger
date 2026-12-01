@@ -1,0 +1,4 @@
+entry,name,size,section
+00010004,ieee80211_phy_type_get,0x23,.text.ieee80211_phy_type_get
+00010038,ieee80211_setup_ratetable,0x44,.text.ieee80211_setup_ratetable
+00010088,ieee80211_phy_init,0x35,.text.ieee80211_phy_init

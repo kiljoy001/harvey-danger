@@ -1,0 +1,8 @@
+entry,name,size,section
+00010008,ieee80211_add_ie_vendor_esp_head,0x28,.text.ieee80211_add_ie_vendor_esp_head
+00010038,ieee80211_add_ie_vendor_esp_simple_pair,0x63,.text.ieee80211_add_ie_vendor_esp_simple_pair
+000100a0,ieee80211_add_ie_vendor_esp_freq_annon,0x44,.text.ieee80211_add_ie_vendor_esp_freq_annon
+000100ec,ieee80211_add_ie_vendor_esp_now,0x3e,.text.ieee80211_add_ie_vendor_esp_now
+00010134,ieee80211_add_ie_vendor_esp_ssid,0x46,.text.ieee80211_add_ie_vendor_esp_ssid
+00010184,ieee80211_add_ie_vendor_esp_manufacturer,0x5d,.text.ieee80211_add_ie_vendor_esp_manufacturer
+00011000,memcpy,0x1,EXTERNAL

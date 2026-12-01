@@ -30,6 +30,28 @@ for o in esf_buf pp_esf pp_lldesc rate_control trc trc_tables pp pm if_hwctrl lm
 	done
 	[ -n "$args" ] && "$OBJCOPY" $args "$f"
 done
+
+# The net80211 leaves are flash-resident in the stock image, so they
+# bypass the IRAM rename. Loose objects still have no ldgen fragment;
+# rename their sections into the names the base script's flash rules
+# match: .irom0.text/.irom0.literal and .rodata2.*.
+for o in ieee80211_ets ieee80211_phy ieee80211_rfid ieee80211_ie_vendor; do
+	f="build/freertos/$o.o"
+	[ -f "$f" ] || continue
+	args=""
+	for s in $("$OBJDUMP" -h "$f" | awk '{print $2}' |
+			grep -E '^\.(text|literal)\.'); do
+		case "$s" in
+		.text.*)    args="$args --rename-section $s=.irom0.text" ;;
+		.literal.*) args="$args --rename-section $s=.irom0.literal" ;;
+		esac
+	done
+	for s in $("$OBJDUMP" -h "$f" | awk '{print $2}' |
+			grep -E '^\.rodata'); do
+		args="$args --rename-section $s=.rodata2${s#.rodata}"
+	done
+	[ -n "$args" ] && "$OBJCOPY" $args "$f"
+done
 make -j4
 
 # Memory budget gate (DESIGN section 6.2): the B19 wedge was

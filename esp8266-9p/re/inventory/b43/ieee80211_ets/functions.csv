@@ -1,0 +1,3 @@
+entry,name,size,section
+00010004,ieee80211_getmgtframe,0x3f,.text.ieee80211_getmgtframe
+00011000,esf_buf_alloc,0x1,EXTERNAL
