@@ -396,10 +396,13 @@ true when written: check the code and `git log` before relying on them.
   quadtest.  Two earlier attempts on the same image wedged after typing
   immediately at the prompt and were not reproduced after a ~10 s settle;
   open boot/console-timing risk.  Mode `present` renders a scanout-sized
-  surface and hands it to the VOP: `vop2present()` maps it at
-  `PresentIova` in the VOP IOMMU and reprograms `Smart0YrgbMst` /
-  `Smart0Region0Ctrl` / `VopCfgDone` (the fields `window()` owns), and
-  `/dev/display/events`' frame sequence before/after is the fence; see
+  surface and hands it to the VOP: `vop2present()` ping-pongs the VOP-IOMMU
+  view (`PresentIova0`/`PresentIova1`), stages `Smart0YrgbMst` and
+  `Smart0Region0Ctrl=1` in one update, writes a single `VopCfgDone`
+  (`0x8001`), waits for the VP0 done bit to clear, and only then unmaps the
+  old slot; gpufs prints `sync=ok` and the software `frame` sequence.  The
+  order is gate-tested by `util/arm64/test_vop_present.py` (the old
+  disable/commit/enable order is rejected); see
   `doc/drivers/gpu-bringup.md`.  Board run 24 exercises it.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a

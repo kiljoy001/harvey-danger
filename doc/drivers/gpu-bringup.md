@@ -862,16 +862,17 @@ reproduced code fault.
 scanout-sized surface (1920x1080, stride 7680, from `/dev/display/ctl` and
 `/dev/display/phys`) and hands that surface to the VOP.  The handoff is the
 same Smart0 window with a different framebuffer: `vop2present()` maps the
-surface into the VOP's IOMMU at `PresentIova` (`0x20000000`, the same
-mapping path `fbmap()` uses for `FbIova`) and reprograms the fields
-`window()` already owns:
+surface into the VOP's IOMMU at an alternate IOVA (`PresentIova0`
+`0x20000000` / `PresentIova1` `0x30000000`, ping-pong, the same mapping
+path `fbmap()` uses for `FbIova`) and stages the fields `window()` owns in
+one update:
 
 | access | vendor / TRM source | RE finding |
 |---|---|---|
-| `Smart0Region0Ctrl` `0x1c10`, bit 0 | `rockchip_drm_vop2.h:295` (`RK3568_SMART_REGION0_CTRL` = `0x10` from the Smart0 base); `rockchip_drm_vop2.c:2069` `vop2_win_enable`, `:6932` `vop2_plane_atomic_update` | bit 0 is the window enable, 0 = off, 1 = on.  Written 0 while the address changes and 1 after the config-done write; the register is staged and takes effect at the frame sync, not immediately |
-| `Smart0YrgbMst` `0x1c14` | `rockchip_drm_vop2.h:296` (`RK3568_SMART_REGION0_YRGB_MST` = `0x14`); `rockchip_drm_vop2.c:6932` sets `yrgb_mst` in the plane update | 32-bit RGB master address, the VOP-IOMMU IOVA; no enable or flag bits in this word.  Written with `PresentIova` (`0x20000000`) while the window is disabled |
-| `VopCfgDone` `0x000` | `rockchip_drm_vop2.h:199` (`RK3568_REG_CFG_DONE` = `0x000`), `:356` (`RK3568_VOP2_GLB_CFG_DONE_EN` = bit 15); `rockchip_drm_vop2.c:1834`, `:1840` | write `0x8001` = global enable (bit 15) | VP0 (bit 0), the same value `window()` uses at init.  The vendor ORs in pending VP done bits because a later write can overwrite an earlier one; our write is VP0-only.  A VP bit clears when that frame takes effect (`:1618`, `vop2_wait_for_fs_by_done_bit_status` `:1628`) — that is the hardware frame-sync acknowledgment |
-| VOP IOMMU (not a VOP register) | `sys/src/9/aarch64/rkiommu.h:62-63`; `vop2.c:fbmap` | map the surface PA at `PresentIova` (`0x20000000`), unmapping the previous mapping first; the window reads through the VOP IOMMU, the same path the boot framebuffer uses at `FbIova` (`0x10000000`) |
+| `Smart0Region0Ctrl` `0x1c10`, bit 0 | `rockchip_drm_vop2.h:295` (`RK3568_SMART_REGION0_CTRL` = `0x10` from the Smart0 base); `rockchip_drm_vop2.c:2069` `vop2_win_enable`, `:6932` `vop2_plane_atomic_update` | bit 0 is the window enable, 0 = off, 1 = on.  Never written 0: the address and the enable are staged in the same update and one config done commits both, as the vendor plane update does.  The register is shadowed until that commit and takes effect at the frame sync |
+| `Smart0YrgbMst` `0x1c14` | `rockchip_drm_vop2.h:296` (`RK3568_SMART_REGION0_YRGB_MST` = `0x14`); `rockchip_drm_vop2.c:6932` sets `yrgb_mst` in the plane update | 32-bit RGB master address, the VOP-IOMMU IOVA; no enable or flag bits in this word.  Written with the ping-pong IOVA (`PresentIova0`/`PresentIova1`) before the config done |
+| `VopCfgDone` `0x000` | `rockchip_drm_vop2.h:199` (`RK3568_REG_CFG_DONE` = `0x000`), `:356` (`RK3568_VOP2_GLB_CFG_DONE_EN` = bit 15); `rockchip_drm_vop2.c:1834`, `:1840`, and the frame-sync wait `:1628` `vop2_wait_for_fs_by_done_bit_status`, bit meaning `:1618` | exactly one write, `0x8001` = global enable (bit 15) | VP0 (bit 0).  The vendor ORs in pending VP done bits; ours is VP0-only.  The write is staged; after it VP0's bit stays set until the frame it applies to is scanned, then clears.  `vop2present` polls that bit (100 ms bound) and only reports success after it clears — the hardware frame-sync acknowledgment |
+| VOP IOMMU (not a VOP register) | `sys/src/9/aarch64/rkiommu.h:62-63`; `vop2.c:fbmap` | map the surface PA at the alternate `PresentIova0`/`PresentIova1` slot first; the window is still scanning the other slot, and the previous slot is unmapped only after the frame sync, so a scanout fetch never points at an unmapped page.  The boot framebuffer's `FbIova` (`0x10000000`) mapping is left alone |
 
 The Smart0 block base `0x1c00` is the TRM's VOP2 Smart0 register block
 (RK3568 TRM Part 2, VOP2 chapter, register map); the vendor header gives
@@ -880,21 +881,31 @@ surface has the display's geometry, stride and XRGB8888 format, so the
 window descriptor is the proven one.  The VOP reads the surface through its
 own IOMMU, not through the GPU's.
 
-The fence is reported in two places.  The GPU side is already synchronous:
-`submitat` waits for the tiler and fragment jobs and `JS_CONFIG` ends each
-with a cache clean/invalidate, so the ctl write returning means the pixels
-are in DRAM.  The display side is `/dev/display/events` (`frame N`);
-`vop2present()` bumps `vopfb.seq`, and gpufs reads the sequence before and
-after the `fb` write and requires it to advance:
+The fence has two levels.  The GPU side is already synchronous: `submitat`
+waits for the tiler and fragment jobs and `JS_CONFIG` ends each with a cache
+clean/invalidate, so the ctl write returning means the pixels are in DRAM.
+The display side is the VP0 config-done bit: `vop2present()` writes the one
+`VopCfgDone`, polls the bit until it clears (the frame-sync
+acknowledgment), and only then unmaps the previous ping-pong IOVA.  gpufs
+prints `sync=ok` only when the `fb` write returns success, and reads
+`/dev/display/events` (`frame N`) before and after to show the software
+sequence advanced:
 
 ```text
 gpufs: quadtest surf 1920x1080 -> TL 0xffff0000 TR 0xff0000ff BL 0xff00ff00 BR 0xffffffff ok
-gpufs: present pa=0x… frame=N->N+1 ok
+gpufs: present pa=0x… frame=N->N+1 sync=ok ok
 ```
 
-That is a software commit sequence, not a VBLANK interrupt: it proves the
-VOP took the new buffer, not that a scanout of it has completed.  A true
-vblank fence needs the VOP frame interrupt, which is the next slice.
+`sync=ok` is the hardware acknowledgment that the staged update took effect
+at a frame sync; the `frame` counter is a software companion bumped by the
+handoff.  Neither is a VBLANK interrupt: a true per-frame fence still needs
+the VOP frame interrupt, which is the next slice.
+
+`util/arm64/test_vop_present.py` is the host gate for the order: it reads
+`vop2present` and requires no window-disable write, the address and enable
+staged before exactly one config done, the VP0 bit polled after it, and the
+old IOVA dropped only after the sync; `--self-test` feeds it the old
+disable/commit/enable order and requires rejection.
 
 `test_gpufs_fbd.py` checks the presented draw like any surface draw (the
 target base/stride/size, the tile bound, the RSD and texture pointers, the
@@ -913,10 +924,11 @@ echo present > /mnt/fb/ctl
 
 Expect `gpufs: ctl present`, `draw mode 11`, `draw surf target 0xe000000
 pa 0x… stride 7680 rect 0,0 1920x1080 src 0xb000000`, the usual descriptor
-lines, `gpufs: quadtest surf 1920x1080 -> … ok`, and `gpufs: present pa=0x…
-frame=N->N+1 ok`; the monitor should show the four-quadrant texture scaled
-full screen.  `fbdump` afterwards reads `/dev/display/data`, which now
-refers to the presented surface.
+lines, `gpufs: quadtest surf 1920x1080 -> … ok`, the kernel's `vop2:
+present iova 0x… pa 0x… sync`, and `gpufs: present pa=0x… frame=N->N+1
+sync=ok ok`; the monitor should show the four-quadrant texture scaled full
+screen.  `fbdump` afterwards reads `/dev/display/data`, which now refers to
+the presented surface.
 
 ## What is next
 

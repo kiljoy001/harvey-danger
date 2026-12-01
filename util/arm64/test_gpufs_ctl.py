@@ -33,24 +33,27 @@ def main() -> None:
     command = ["qemu-system-aarch64", "-machine", "virt", "-cpu",
                "cortex-a55", "-m", "512M", "-nographic", "-monitor",
                "none", "-kernel", str(args.kernel)]
-    # Start the service first and give it a few seconds to post /srv/gpu
-    # before the mount: the merged userland has no `sleep` binary, and the
-    # old "gpufs -f & sleep 2" raced the mount.
+    # Start the service first, then send one short line per command.  The
+    # merged userland has no `sleep`, and a single ~400-character line
+    # overflows the console input buffer: everything after `present` was
+    # lost.  The pacing is also what the board needs.
     send = [(50.0, "/boot/gpufs -f &\n"),
-            (54.0,
-             "mkdir /mnt/fb; mount /srv/gpu /mnt/fb; "
-             "echo quadtest > /mnt/fb/ctl; "
-             # The blended quad's ctl syntax parses without a GPU: the
-             # handler prints the request before it fails to power on.
-             "echo quad 10 10 64 64 0x80ff0000 blend 0xff0000ff > /mnt/fb/ctl; "
-             "echo quadtex 20 30 128 128 27 11 37 21 > /mnt/fb/ctl; "
-             "echo surface 128 128 > /mnt/fb/ctl; "
-             "echo present > /mnt/fb/ctl; "
-             "echo dmatest > /mnt/fb/ctl; "
-             "echo fbdump > /mnt/fb/ctl; "
-             # the marker must not appear in the line rc echoes back, or the
-             # transcript is complete before the command has run
-             "echo 'GPUFS-CTL''-DONE'\n")]
+            (54.0, "mkdir /mnt/fb\n"),
+            (55.0, "mount /srv/gpu /mnt/fb\n"),
+            (56.0, "echo quadtest > /mnt/fb/ctl\n"),
+            # The blended quad's ctl syntax parses without a GPU: the
+            # handler prints the request before it fails to power on.
+            (58.0, "echo quad 10 10 64 64 0x80ff0000 blend 0xff0000ff "
+                   "> /mnt/fb/ctl\n"),
+            (59.0, "echo quadtex 20 30 128 128 27 11 37 21 "
+                   "> /mnt/fb/ctl\n"),
+            (60.0, "echo surface 128 128 > /mnt/fb/ctl\n"),
+            (61.0, "echo present > /mnt/fb/ctl\n"),
+            (62.0, "echo dmatest > /mnt/fb/ctl\n"),
+            (63.0, "echo fbdump > /mnt/fb/ctl\n"),
+            # the marker must not appear in the line rc echoes back, or the
+            # transcript is complete before the command has run
+            (64.0, "echo 'GPUFS-CTL''-DONE'\n")]
     transcript = boot_until(command, "GPUFS-CTL-DONE", idle=120, total=300,
                             limit=4 * 1024 * 1024, send=send)
     log = out / "boot.log"

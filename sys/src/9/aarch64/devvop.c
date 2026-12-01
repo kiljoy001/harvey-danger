@@ -204,9 +204,15 @@ vopwrite(Chan *c, void *va, i32 n, i64 offset)
 					vopfill(strtoul(v->buf + 5, nil, 16));
 				else if(strncmp(v->buf, "fb ", 3) == 0){
 					/* Hand the scanout to another linear buffer. */
-					if(vop2present(strtoull(v->buf + 3, nil, 0),
-					               vopfb.size) < 0)
+					switch(vop2present(strtoull(v->buf + 3, nil, 0),
+					                   vopfb.size)){
+					case 0:
+						break;
+					case -2:
+						error("frame sync timeout");
+					default:
 						error(Ebadarg);
+					}
 				}else if(strncmp(v->buf, "commit", 6) == 0){
 					qlock(&voplk);
 					vopfb.seq++;

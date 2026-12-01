@@ -111,7 +111,8 @@ SURFSMPL = re.compile(
 DMAINVAL = re.compile(
     r"fbd dma inval surface=(0x[0-9a-f]+)\+((?:0x[0-9a-f]+)|[0-9]+)")
 PRESENT = re.compile(
-    r"present pa=(0x[0-9a-f]+) frame=(-?\d+)->(-?\d+) (ok|WRONG)")
+    r"present pa=(0x[0-9a-f]+) frame=(-?\d+)->(-?\d+) "
+    r"sync=(ok|timeout) (ok|WRONG)")
 QUADBLEND = re.compile(
     r"draw quad blend (alpha|opaque) src (0x[0-9a-f]+)"
     r"(?: dst (0x[0-9a-f]+))?")
@@ -302,7 +303,7 @@ def parse(log):
             quads[-1]["present"] = {
                 "pa": int(m.group(1), 16),
                 "before": int(m.group(2)), "after": int(m.group(3)),
-                "verdict": m.group(4)}
+                "sync": m.group(4), "verdict": m.group(5)}
             continue
         m = VARY.search(line)
         if m:
@@ -608,6 +609,9 @@ def check(q, i):
             if pr["pa"] != q["pa"]:
                 bad(f"presented pa {pr['pa']:#x} is not the surface "
                     f"{q['pa']:#x}")
+            if pr["sync"] != "ok":
+                bad(f"display handoff did not see the frame sync "
+                    f"({pr['sync']})")
             if pr["after"] <= pr["before"]:
                 bad(f"display frame did not advance "
                     f"({pr['before']}->{pr['after']})")
@@ -1168,7 +1172,7 @@ def present_quad():
         "gpufs: fbd dma inval surface=0xeb400000+8294400",
         "gpufs: quadtest surf 1920x1080 -> TL 0xffff0000 TR 0xff0000ff "
         "BL 0xff00ff00 BR 0xffffffff ok",
-        "gpufs: present pa=0xeb400000 frame=7->8 ok",
+        "gpufs: present pa=0xeb400000 frame=7->8 sync=ok ok",
     ]
 
 
@@ -1376,8 +1380,11 @@ def main() -> int:
     noinval = good.replace("gpufs: fbd dma inval surface=0xeb340000+0x10000\n",
                            "")
     # The display handoff must advance the display sequence.
-    badpresent = good.replace("present pa=0xeb400000 frame=7->8 ok",
-                              "present pa=0xeb400000 frame=8->8 ok")
+    badpresent = good.replace("present pa=0xeb400000 frame=7->8 sync=ok ok",
+                              "present pa=0xeb400000 frame=8->8 sync=ok ok")
+    badsync = good.replace("present pa=0xeb400000 frame=7->8 sync=ok ok",
+                           "present pa=0xeb400000 frame=7->7 sync=timeout "
+                           "WRONG")
     # A flipped texture: the quadrant colours are swapped.
     flip = good.replace("TL 0xff0000 TR 0xff BL 0xff00 BR 0xffffff ok",
                         "TL 0xff00 TR 0xff BL 0xff0000 BR 0xffffff ok")
@@ -1396,6 +1403,7 @@ def main() -> int:
         Path(d, "badsurf.log").write_text(badsurf)
         Path(d, "noinval.log").write_text(noinval)
         Path(d, "badpresent.log").write_text(badpresent)
+        Path(d, "badsync.log").write_text(badsync)
         if not run(good, expect_pass=True):
             print("SELFTEST FAIL: the quad-bounded log was rejected")
             return 1
@@ -1431,6 +1439,10 @@ def main() -> int:
         if not run(badpresent, expect_pass=False):
             print("SELFTEST FAIL: a handoff that did not advance the display "
                   "was accepted")
+            return 1
+        if not run(badsync, expect_pass=False):
+            print("SELFTEST FAIL: a handoff without the frame sync was "
+                  "accepted")
             return 1
     print("SELFTEST PASS")
     return 0

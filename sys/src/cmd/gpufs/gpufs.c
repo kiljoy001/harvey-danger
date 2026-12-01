@@ -2705,7 +2705,8 @@ presenttest(Gpu *g)
 	n = fprint(fd, "fb %#llux\n", g->surfpa);
 	close(fd);
 	if(n < 0){
-		print("gpufs: present: display rejected the surface: %r\n");
+		print("gpufs: present pa=%#llux sync=timeout WRONG: %r\n",
+		      g->surfpa);
 		return;
 	}
 	fd = open("/dev/display/events", OREAD);
@@ -2717,8 +2718,8 @@ presenttest(Gpu *g)
 	close(fd);
 	buf[n > 0 ? n : 0] = 0;
 	after = n > 0 ? atoi(buf + 6) : -1;
-	print("gpufs: present pa=%#llux frame=%d->%d %s\n", g->surfpa,
-	      before, after, after > before ? "ok" : "WRONG");
+	print("gpufs: present pa=%#llux frame=%d->%d sync=ok %s\n",
+	      g->surfpa, before, after, after > before ? "ok" : "WRONG");
 }
 
 static void
