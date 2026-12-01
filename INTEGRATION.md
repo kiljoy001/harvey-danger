@@ -532,3 +532,26 @@ repo's own scripts build them:
 now has a real pass; the earlier pre-tip comparison is moot because the
 integration build succeeds.  Only `build/` outputs and the gitignored
 `apex/` source were added; no tracked source changed.
+
+## 2026-12-01: prepare integration for main
+
+`integration` and `main` were both at `08b2e8655` when this started, so
+`integration` already contained main; the `main` ref was not touched.
+Merged `dtb-pdma` at `e8e91fb8d` (the branch adds `4cc6be6c4` run-23
+logs, `d9fb8cb48` fresh level-3 tables, `9e0d14e4a` surface handoff,
+`7b5e99cc1` the merge of main, and `e8e91fb8d` the VOP2 staging fix) with
+`git merge --no-ff`; merge commit **`9126bbac4`**, no conflicts (11 files
+in the five commits).
+
+The `9ring` submodule was already checked out at `216d0a2`, which is the
+gitlink both `main` and `dtb-pdma` expect, so `git submodule update --init
+9ring` was a no-op and `git submodule status` stayed clean.
+
+Full gate (`/tmp/opencode/gate-main.log`, at `9126bbac4`): arm32
+libc/userland/virt `exit=0`; QEMU virt `HARVEY-ARM32 USERLAND PASS`,
+`HARVEY-ARM32 RC START`, `RC-OK done`; goyave build `exit=0`; all eleven
+host tests PASS; arm64 libc/emu/kernel `exit=0` (image 20667293 bytes);
+`test_gpufs_fbd.py` `exit=0`; `test_rc` `exit=0`; `test_gpufs_ctl`
+`exit=0`; `test_dis` `exit=0`; **browser build `exit=0`**.  The new
+`util/arm64/test_vop_present.py` also passes (and its `--self-test`
+rejects the old order), `/tmp/opencode/vop-present.log`.
