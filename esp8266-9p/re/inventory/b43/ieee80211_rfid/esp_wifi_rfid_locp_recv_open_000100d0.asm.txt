@@ -1,0 +1,11 @@
+000100d0  addi a1,a1,-0x10              
+000100d3  s32i.n a0,a1,0xc              
+000100d5  s32i.n a12,a1,0x8             
+000100d7  rsil a12,0x3                  
+000100da  l32r a0,0x000100cc            
+000100dd  callx0 a0                     
+000100e0  wsr a12,PS                    
+000100e3  l32i.n a0,a1,0xc              
+000100e5  l32i.n a12,a1,0x8             
+000100e7  addi a1,a1,0x10               
+000100ea  ret.n                         

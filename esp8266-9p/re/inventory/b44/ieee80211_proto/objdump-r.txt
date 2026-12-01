@@ -1,0 +1,207 @@
+
+/tmp/opencode/n11/ieee80211_proto.o:     file format elf32-xtensa-le
+
+
+Disassembly of section .text.ieee80211_proto_attach:
+
+00000000 <ieee80211_proto_attach-0xc>:
+   0:	00 00 04 00 	
+	...
+			4: R_XTENSA_32	ieee80211_tx_mgt_cb
+			8: R_XTENSA_32	ppRegisterTxCallback
+
+0000000c <ieee80211_proto_attach>:
+   c:	4248      	l32i.n	a4, a2, 16
+   e:	fffc31        	l32r	a3, 0 <ieee80211_proto_attach-0xc>
+			e: R_XTENSA_SLOT0_OP	.text.ieee80211_proto_attach
+  11:	f0c112        	addi	a1, a1, -16
+  14:	3109      	s32i.n	a0, a1, 12
+  16:	203430        	or	a3, a4, a3
+  19:	4239      	s32i.n	a3, a2, 16
+  1b:	fffa21        	l32r	a2, 4 <ieee80211_proto_attach-0x8>
+			1b: R_XTENSA_SLOT0_OP	.text.ieee80211_proto_attach+0x4
+  1e:	230c      	movi.n	a3, 2
+  20:	fffa01        	l32r	a0, 8 <ieee80211_proto_attach-0x4>
+			20: R_XTENSA_SLOT0_OP	.text.ieee80211_proto_attach+0x8
+			20: R_XTENSA_ASM_EXPAND	ppRegisterTxCallback
+  23:	0000c0        	callx0	a0
+  26:	3108      	l32i.n	a0, a1, 12
+  28:	10c112        	addi	a1, a1, 16
+  2b:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_set_shortslottime:
+
+00000000 <ieee80211_set_shortslottime>:
+   0:	4248      	l32i.n	a4, a2, 16
+   2:	738c      	beqz.n	a3, d <ieee80211_set_shortslottime+0xd>
+			2: R_XTENSA_SLOT0_OP	.text.ieee80211_set_shortslottime+0xd
+   4:	00a432        	movi	a3, 0x400
+   7:	203430        	or	a3, a4, a3
+   a:	000146        	j	13 <ieee80211_set_shortslottime+0x13>
+			a: R_XTENSA_SLOT0_OP	.text.ieee80211_set_shortslottime+0x13
+   d:	ffab32        	movi	a3, 0xfffffbff
+  10:	103430        	and	a3, a4, a3
+  13:	4239      	s32i.n	a3, a2, 16
+  15:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_iserp_rateset:
+
+00000000 <ieee80211_iserp_rateset-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	.rodata2.1
+
+00000004 <ieee80211_iserp_rateset>:
+   4:	000272        	l8ui	a7, a2, 0
+   7:	026d      	mov.n	a6, a2
+   9:	020c      	movi.n	a2, 0
+   b:	3577b6        	bltui	a7, 7, 44 <ieee80211_iserp_rateset+0x40>
+			b: R_XTENSA_SLOT0_OP	.text.ieee80211_iserp_rateset+0x44
+   e:	023d      	mov.n	a3, a2
+  10:	fffc91        	l32r	a9, 0 <ieee80211_iserp_rateset-0x4>
+			10: R_XTENSA_SLOT0_OP	.text.ieee80211_iserp_rateset
+  13:	ca1c      	movi.n	a10, 28
+  15:	000846        	j	3a <ieee80211_iserp_rateset+0x36>
+			15: R_XTENSA_SLOT0_OP	.text.ieee80211_iserp_rateset+0x3a
+  18:	010452        	l8ui	a5, a4, 1
+  1b:	0828      	l32i.n	a2, a8, 0
+  1d:	645050        	extui	a5, a5, 0, 7
+  20:	0d1527        	beq	a5, a2, 31 <ieee80211_iserp_rateset+0x2d>
+			20: R_XTENSA_SLOT0_OP	.text.ieee80211_iserp_rateset+0x31
+  23:	441b      	addi.n	a4, a4, 1
+  25:	192257        	blt	a2, a5, 42 <ieee80211_iserp_rateset+0x3e>
+			25: R_XTENSA_SLOT0_OP	.text.ieee80211_iserp_rateset+0x42
+  28:	c02460        	sub	a2, a4, a6
+  2b:	e92277        	blt	a2, a7, 18 <ieee80211_iserp_rateset+0x14>
+			2b: R_XTENSA_SLOT0_OP	.text.ieee80211_iserp_rateset+0x18
+  2e:	000406        	j	42 <ieee80211_iserp_rateset+0x3e>
+			2e: R_XTENSA_SLOT0_OP	.text.ieee80211_iserp_rateset+0x42
+  31:	334b      	addi.n	a3, a3, 4
+  33:	0393a7        	bne	a3, a10, 3a <ieee80211_iserp_rateset+0x36>
+			33: R_XTENSA_SLOT0_OP	.text.ieee80211_iserp_rateset+0x3a
+  36:	120c      	movi.n	a2, 1
+  38:	f00d      	ret.n
+  3a:	064d      	mov.n	a4, a6
+  3c:	839a      	add.n	a8, a3, a9
+  3e:	fff986        	j	28 <ieee80211_iserp_rateset+0x24>
+			3e: R_XTENSA_SLOT0_OP	.text.ieee80211_iserp_rateset+0x28
+  41:	00          	.byte 00
+  42:	020c      	movi.n	a2, 0
+  44:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_wme_initparams:
+
+00000000 <ieee80211_wme_initparams>:
+   0:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_wme_updateparams:
+
+00000000 <ieee80211_wme_updateparams-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	ic_set_ac_param
+
+00000004 <ieee80211_wme_updateparams>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	21c9      	s32i.n	a12, a1, 8
+   9:	11d9      	s32i.n	a13, a1, 4
+   b:	3109      	s32i.n	a0, a1, 12
+   d:	c32b      	addi.n	a12, a3, 2
+   f:	0d0c      	movi.n	a13, 0
+  11:	030c62        	l8ui	a6, a12, 3
+  14:	020c52        	l8ui	a5, a12, 2
+  17:	010c42        	l8ui	a4, a12, 1
+  1a:	000c32        	l8ui	a3, a12, 0
+  1d:	0d2d      	mov.n	a2, a13
+  1f:	01cdd2        	addi	a13, a13, 1
+  22:	fff701        	l32r	a0, 0 <ieee80211_wme_updateparams-0x4>
+			22: R_XTENSA_SLOT0_OP	.text.ieee80211_wme_updateparams
+			22: R_XTENSA_ASM_EXPAND	ic_set_ac_param
+  25:	0000c0        	callx0	a0
+  28:	cc6b      	addi.n	a12, a12, 6
+  2a:	e34d66        	bnei	a13, 4, 11 <ieee80211_wme_updateparams+0xd>
+			2a: R_XTENSA_SLOT0_OP	.text.ieee80211_wme_updateparams+0x11
+  2d:	3108      	l32i.n	a0, a1, 12
+  2f:	21c8      	l32i.n	a12, a1, 8
+  31:	11d8      	l32i.n	a13, a1, 4
+  33:	10c112        	addi	a1, a1, 16
+  36:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_mlme_connect_bss:
+
+00000000 <ieee80211_mlme_connect_bss-0x20>:
+	...
+			0: R_XTENSA_32	g_ic
+			4: R_XTENSA_32	cnx_auth_timeout
+   8:	40 1f 00 00 	
+	...
+			c: R_XTENSA_32	memcpy
+			10: R_XTENSA_32	ieee80211_sta_new_state
+			14: R_XTENSA_32	os_timer_disarm
+			18: R_XTENSA_32	os_timer_setfn
+			1c: R_XTENSA_32	os_timer_arm
+
+00000020 <ieee80211_mlme_connect_bss>:
+  20:	e0c112        	addi	a1, a1, -32
+  23:	51d9      	s32i.n	a13, a1, 20
+  25:	fff6d1        	l32r	a13, 0 <ieee80211_mlme_connect_bss-0x20>
+			25: R_XTENSA_SLOT0_OP	.text.ieee80211_mlme_connect_bss
+  28:	61c9      	s32i.n	a12, a1, 24
+  2a:	2dc8      	l32i.n	a12, a13, 8
+  2c:	41e9      	s32i.n	a14, a1, 16
+  2e:	31f9      	s32i.n	a15, a1, 12
+  30:	7109      	s32i.n	a0, a1, 28
+  32:	306c22        	s32i	a2, a12, 192
+  35:	74f030        	extui	a15, a3, 0, 8
+  38:	74e040        	extui	a14, a4, 0, 8
+  3b:	023d      	mov.n	a3, a2
+  3d:	640c      	movi.n	a4, 6
+  3f:	7ccc22        	addi	a2, a12, 124
+  42:	fff201        	l32r	a0, c <ieee80211_mlme_connect_bss-0x14>
+			42: R_XTENSA_SLOT0_OP	.text.ieee80211_mlme_connect_bss+0xc
+			42: R_XTENSA_ASM_EXPAND	memcpy
+  45:	0000c0        	callx0	a0
+  48:	b0a042        	movi	a4, 176
+  4b:	230c      	movi.n	a3, 2
+  4d:	5ecc      	bnez.n	a14, 56 <ieee80211_mlme_connect_bss+0x36>
+			4d: R_XTENSA_SLOT0_OP	.text.ieee80211_mlme_connect_bss+0x56
+  4f:	042c      	movi.n	a4, 32
+  51:	834ef0        	moveqz	a4, a14, a15
+  54:	330c      	movi.n	a3, 3
+  56:	0d2d      	mov.n	a2, a13
+  58:	ffee01        	l32r	a0, 10 <ieee80211_mlme_connect_bss-0x10>
+			58: R_XTENSA_SLOT0_OP	.text.ieee80211_mlme_connect_bss+0x10
+			58: R_XTENSA_ASM_EXPAND	ieee80211_sta_new_state
+  5b:	0000c0        	callx0	a0
+  5e:	cc4b      	addi.n	a12, a12, 4
+  60:	0c2d      	mov.n	a2, a12
+  62:	ffec01        	l32r	a0, 14 <ieee80211_mlme_connect_bss-0xc>
+			62: R_XTENSA_SLOT0_OP	.text.ieee80211_mlme_connect_bss+0x14
+			62: R_XTENSA_ASM_EXPAND	os_timer_disarm
+  65:	0000c0        	callx0	a0
+  68:	ffe731        	l32r	a3, 4 <ieee80211_mlme_connect_bss-0x1c>
+			68: R_XTENSA_SLOT0_OP	.text.ieee80211_mlme_connect_bss+0x4
+  6b:	040c      	movi.n	a4, 0
+  6d:	0c2d      	mov.n	a2, a12
+  6f:	ffea01        	l32r	a0, 18 <ieee80211_mlme_connect_bss-0x8>
+			6f: R_XTENSA_SLOT0_OP	.text.ieee80211_mlme_connect_bss+0x18
+			6f: R_XTENSA_ASM_EXPAND	os_timer_setfn
+  72:	0000c0        	callx0	a0
+  75:	01ddd2        	addmi	a13, a13, 0x100
+  78:	8a0d22        	l8ui	a2, a13, 138
+  7b:	040c      	movi.n	a4, 0
+  7d:	ffe231        	l32r	a3, 8 <ieee80211_mlme_connect_bss-0x18>
+			7d: R_XTENSA_SLOT0_OP	.text.ieee80211_mlme_connect_bss+0x8
+  80:	026226        	beqi	a2, 6, 86 <ieee80211_mlme_connect_bss+0x66>
+			80: R_XTENSA_SLOT0_OP	.text.ieee80211_mlme_connect_bss+0x86
+  83:	e8a332        	movi	a3, 0x3e8
+  86:	0c2d      	mov.n	a2, a12
+  88:	ffe501        	l32r	a0, 1c <ieee80211_mlme_connect_bss-0x4>
+			88: R_XTENSA_SLOT0_OP	.text.ieee80211_mlme_connect_bss+0x1c
+			88: R_XTENSA_ASM_EXPAND	os_timer_arm
+  8b:	0000c0        	callx0	a0
+  8e:	7108      	l32i.n	a0, a1, 28
+  90:	61c8      	l32i.n	a12, a1, 24
+  92:	51d8      	l32i.n	a13, a1, 20
+  94:	41e8      	l32i.n	a14, a1, 16
+  96:	31f8      	l32i.n	a15, a1, 12
+  98:	20c112        	addi	a1, a1, 32
+  9b:	f00d      	ret.n

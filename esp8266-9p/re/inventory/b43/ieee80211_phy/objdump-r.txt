@@ -1,0 +1,105 @@
+
+/tmp/opencode/n11/ieee80211_phy.o:     file format elf32-xtensa-le
+
+
+Disassembly of section .text.ieee80211_phy_type_get:
+
+00000000 <ieee80211_phy_type_get-0x4>:
+   0:	00 80 00 00 	
+
+00000004 <ieee80211_phy_type_get>:
+   4:	0c0332        	l8ui	a3, a3, 12
+   7:	024d      	mov.n	a4, a2
+   9:	020c      	movi.n	a2, 0
+   b:	161326        	beqi	a3, 1, 25 <ieee80211_phy_type_get+0x21>
+			b: R_XTENSA_SLOT0_OP	.text.ieee80211_phy_type_get+0x25
+   e:	033326        	beqi	a3, 3, 15 <ieee80211_phy_type_get+0x11>
+			e: R_XTENSA_SLOT0_OP	.text.ieee80211_phy_type_get+0x15
+  11:	120c      	movi.n	a2, 1
+  13:	f00d      	ret.n
+  15:	212442        	l32i	a4, a4, 132
+  18:	fffa21        	l32r	a2, 0 <ieee80211_phy_type_get-0x4>
+			18: R_XTENSA_SLOT0_OP	.text.ieee80211_phy_type_get
+  1b:	102420        	and	a2, a4, a2
+  1e:	240c      	movi.n	a4, 2
+  20:	934320        	movnez	a4, a3, a2
+  23:	042d      	mov.n	a2, a4
+  25:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_setup_ratetable:
+
+00000000 <ieee80211_setup_ratetable-0x10>:
+	...
+			0: R_XTENSA_32	g_ic
+			4: R_XTENSA_32	.rodata2.2
+			8: R_XTENSA_32	.rodata2.3
+			c: R_XTENSA_32	g_ic+0x100
+
+00000010 <ieee80211_setup_ratetable>:
+  10:	ffff41        	l32r	a4, c <ieee80211_setup_ratetable-0x4>
+			10: R_XTENSA_SLOT0_OP	.text.ieee80211_setup_ratetable+0xc
+  13:	050c      	movi.n	a5, 0
+  15:	634452        	s8i	a5, a4, 99
+  18:	fffa31        	l32r	a3, 0 <ieee80211_setup_ratetable-0x10>
+			18: R_XTENSA_SLOT0_OP	.text.ieee80211_setup_ratetable
+  1b:	0a1266        	bnei	a2, 1, 29 <ieee80211_setup_ratetable+0x19>
+			1b: R_XTENSA_SLOT0_OP	.text.ieee80211_setup_ratetable+0x29
+  1e:	320c      	movi.n	a2, 3
+  20:	644422        	s8i	a2, a4, 100
+  23:	fff821        	l32r	a2, 4 <ieee80211_setup_ratetable-0xc>
+			23: R_XTENSA_SLOT0_OP	.text.ieee80211_setup_ratetable+0x4
+  26:	0001c6        	j	31 <ieee80211_setup_ratetable+0x21>
+			26: R_XTENSA_SLOT0_OP	.text.ieee80211_setup_ratetable+0x31
+  29:	b20c      	movi.n	a2, 11
+  2b:	644422        	s8i	a2, a4, 100
+  2e:	fff621        	l32r	a2, 8 <ieee80211_setup_ratetable-0x8>
+			2e: R_XTENSA_SLOT0_OP	.text.ieee80211_setup_ratetable+0x8
+  31:	000252        	l8ui	a5, a2, 0
+  34:	040c      	movi.n	a4, 0
+  36:	144352        	s8i	a5, a3, 20
+  39:	1ec222        	addi	a2, a2, 30
+  3c:	000386        	j	4e <ieee80211_setup_ratetable+0x3e>
+			3c: R_XTENSA_SLOT0_OP	.text.ieee80211_setup_ratetable+0x4e
+  3f:	00          	.byte 00
+  40:	000262        	l8ui	a6, a2, 0
+  43:	441b      	addi.n	a4, a4, 1
+  45:	144362        	s8i	a6, a3, 20
+  48:	744040        	extui	a4, a4, 0, 8
+  4b:	10c222        	addi	a2, a2, 16
+  4e:	331b      	addi.n	a3, a3, 1
+  50:	ec3457        	bltu	a4, a5, 40 <ieee80211_setup_ratetable+0x30>
+			50: R_XTENSA_SLOT0_OP	.text.ieee80211_setup_ratetable+0x40
+  53:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_phy_init:
+
+00000000 <ieee80211_phy_init-0x8>:
+	...
+			0: R_XTENSA_32	g_ic
+			4: R_XTENSA_32	ieee80211_setup_ratetable
+
+00000008 <ieee80211_phy_init>:
+   8:	f0c112        	addi	a1, a1, -16
+   b:	21c9      	s32i.n	a12, a1, 8
+   d:	036102        	s32i	a0, a1, 12
+  10:	02cd      	mov.n	a12, a2
+  12:	fffc01        	l32r	a0, 4 <ieee80211_phy_init-0x4>
+			12: R_XTENSA_SLOT0_OP	.text.ieee80211_phy_init+0x4
+			12: R_XTENSA_ASM_EXPAND	ieee80211_setup_ratetable
+  15:	0000c0        	callx0	a0
+  18:	fffa21        	l32r	a2, 0 <ieee80211_phy_init-0x8>
+			18: R_XTENSA_SLOT0_OP	.text.ieee80211_phy_init
+  1b:	0ca032        	movi	a3, 12
+  1e:	023c26        	beqi	a12, 3, 24 <ieee80211_phy_init+0x1c>
+			1e: R_XTENSA_SLOT0_OP	.text.ieee80211_phy_init+0x24
+  21:	03a032        	movi	a3, 3
+  24:	644232        	s8i	a3, a2, 100
+  27:	030c      	movi.n	a3, 0
+  29:	654232        	s8i	a3, a2, 101
+  2c:	664232        	s8i	a3, a2, 102
+  2f:	430c      	movi.n	a3, 4
+  31:	674232        	s8i	a3, a2, 103
+  34:	3108      	l32i.n	a0, a1, 12
+  36:	21c8      	l32i.n	a12, a1, 8
+  38:	10c112        	addi	a1, a1, 16
+  3b:	f00d      	ret.n

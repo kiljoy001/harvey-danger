@@ -1,0 +1,25 @@
+0001009c  addi a1,a1,-0x10              
+0001009f  s32i.n a12,a1,0x8             
+000100a1  l32r a12,0x00010084           
+000100a4  s32i.n a0,a1,0xc              
+000100a6  l8ui a3,a12,0x18              
+000100a9  movi a2,0xff                  
+000100ac  beq a3,a2,0x000100c9          
+000100af  l32r a2,0x00010088            
+000100b2  l32r a0,0x00010090            
+000100b5  callx0 a0                     
+000100b8  l32r a2,0x0001008c            
+000100bb  l32r a0,0x00010094            
+000100be  callx0 a0                     
+000100c1  movi.n a2,0x4                 
+000100c3  l32r a0,0x00010098            
+000100c6  callx0 a0                     
+000100c9  l32i.n a4,a12,0x1c            
+000100cb  beqz.n a4,0x000100d4          
+000100cd  l32i.n a2,a12,0x20            
+000100cf  movi.n a3,0x4                 
+000100d1  callx0 a4                     
+000100d4  l32i.n a0,a1,0xc              
+000100d6  l32i.n a12,a1,0x8             
+000100d8  addi a1,a1,0x10               
+000100db  ret.n                         

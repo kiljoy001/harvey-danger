@@ -20,8 +20,15 @@ the ninth archive member, `mac_frame.o`, is empty (B23).  `lmac` and `wdev` are 
 both compile for the LX106 and pass their host tests, but the board is
 not attached, so their on-hardware proof is the pending device round
 (the tests are listed in `re/B41-LMAC.md` and `re/B42-WDEV.md`).
-Every replacement carries a host test, and the `re/B*.md` reports are
-the blow-by-blow record.
+`libnet80211` is being replaced bottom-up: `ieee80211_ets`,
+`ieee80211_phy`, `ieee80211_rfid`, `ieee80211_ie_vendor` (B43) and
+`ieee80211_action`, `ieee80211_regdomain`, `ieee80211_proto` (B44)
+and the channel manager `wl_chm` (B45) are clean-room, host-tested and
+linked; 15 of its 23 code objects remain, inventoried in
+`re/inventory/b43`-`b45`.  The assembled link checks its replacements
+in `build-esp9.sh` and the on-board checklist is `doc/DEVICE-TESTS.md`. Every
+replacement carries a host test, and the `re/B*.md` reports are the
+blow-by-blow record.
 
 ## Provenance
 
@@ -47,7 +54,8 @@ In the image, the FreeRTOS kernel API is implemented by
 our p9 substrate (firmware/kernel: p9_os scheduler over
 Xtensa setjmp coroutines, freertos_shim, osi_wifi), so
 the closed Wi-Fi blobs (libpp/libnet80211/libphy) run
-as drivers on *our* OS, not on Espressif's. On top:
+as drivers on *our* OS, not on Espressif's (libpp is replaced; the
+libnet80211 leaves are replaced; libphy is still whole blob). On top:
 the Plan 9 procs srv9p (9P over TCP 564), il9p (9P over
 improved IL, IP protocol 40 - host-tested engine,
 listener verified on device, Harvey interop pending),

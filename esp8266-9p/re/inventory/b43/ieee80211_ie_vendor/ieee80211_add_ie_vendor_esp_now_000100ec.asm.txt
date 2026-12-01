@@ -1,0 +1,27 @@
+000100ec  addi a1,a1,-0x10              
+000100ef  s32i.n a12,a1,0x8             
+000100f1  extui a12,a4,0x0,0x8          
+000100f4  addi.n a5,a12,0x5             
+000100f6  s32i.n a14,a1,0x0             
+000100f8  extui a5,a5,0x0,0x8           
+000100fb  mov.n a14,a3                  
+000100fd  movi.n a4,0x1                 
+000100ff  movi.n a3,0x4                 
+00010101  s32i.n a0,a1,0xc              
+00010103  s32i.n a13,a1,0x4             
+00010105  mov.n a13,a2                  
+00010107  l32r a0,0x000100e4            
+0001010a  callx0 a0                     
+0001010d  mov.n a4,a12                  
+0001010f  mov.n a3,a14                  
+00010111  addi.n a2,a13,0x7             
+00010113  l32r a0,0x000100e8            
+00010116  callx0 a0                     
+00010119  l32i.n a0,a1,0xc              
+0001011b  addi.n a2,a12,0x7             
+0001011d  add.n a2,a13,a2               
+0001011f  l32i.n a12,a1,0x8             
+00010121  l32i.n a13,a1,0x4             
+00010123  l32i.n a14,a1,0x0             
+00010125  addi a1,a1,0x10               
+00010128  ret.n                         

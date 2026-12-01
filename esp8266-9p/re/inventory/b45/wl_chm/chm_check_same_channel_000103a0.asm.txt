@@ -1,0 +1,9 @@
+000103a0  l32r a2,0x00010398            
+000103a3  l32r a3,0x0001039c            
+000103a6  l8ui a2,a2,0x68               
+000103a9  l8ui a3,a3,0x5c               
+000103ac  movi.n a4,0x1                 
+000103ae  sub a3,a2,a3                  
+000103b1  movi.n a2,0x0                 
+000103b3  moveqz a2,a4,a3               
+000103b6  ret.n                         

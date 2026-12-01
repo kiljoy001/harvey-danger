@@ -30,7 +30,60 @@ for o in esf_buf pp_esf pp_lldesc rate_control trc trc_tables pp pm if_hwctrl lm
 	done
 	[ -n "$args" ] && "$OBJCOPY" $args "$f"
 done
+
+# The net80211 leaves are flash-resident in the stock image, so they
+# bypass the IRAM rename. Loose objects still have no ldgen fragment;
+# rename their sections into the names the base script's flash rules
+# match: .irom0.text/.irom0.literal and .rodata2.*.
+for o in ieee80211_ets ieee80211_phy ieee80211_rfid ieee80211_ie_vendor \
+	 ieee80211_action ieee80211_regdomain ieee80211_proto ieee80211_chm; do
+	f="build/freertos/$o.o"
+	[ -f "$f" ] || continue
+	args=""
+	for s in $("$OBJDUMP" -h "$f" | awk '{print $2}' |
+			grep -E '^\.(text|literal)\.'); do
+		case "$s" in
+		.text.*)    args="$args --rename-section $s=.irom0.text" ;;
+		.literal.*) args="$args --rename-section $s=.irom0.literal" ;;
+		esac
+	done
+	for s in $("$OBJDUMP" -h "$f" | awk '{print $2}' |
+			grep -E '^\.rodata'); do
+		args="$args --rename-section $s=.rodata2${s#.rodata}"
+	done
+	[ -n "$args" ] && "$OBJCOPY" $args "$f"
+done
 make -j4
+
+# Link manifest (B41-B45): every replaced archive member must be absent
+# from the map, and our loose object must be in it.  A blob member that
+# still appears means the linker preferred the archive copy (missing
+# symbol, strong/COMMON trap) and the replacement is not in the image.
+MAP=build/esp9.map
+for o in esf_buf if_hwctrl lmac pm pp rate_control trc wdev; do
+	if grep -q "libpp.a($o.o)" "$MAP"; then
+		echo "link check: FAIL - libpp.a($o.o) still pulled"
+		exit 1
+	fi
+	if ! grep -q "freertos/$o.o" "$MAP"; then
+		echo "link check: FAIL - freertos/$o.o missing from the map"
+		exit 1
+	fi
+done
+for o in ieee80211_ets ieee80211_phy ieee80211_rfid ieee80211_ie_vendor \
+	 ieee80211_action ieee80211_regdomain ieee80211_proto wl_chm; do
+	base=${o}
+	[ "$o" = wl_chm ] && base=ieee80211_chm
+	if grep -q "libnet80211.a($o.o)" "$MAP"; then
+		echo "link check: FAIL - libnet80211.a($o.o) still pulled"
+		exit 1
+	fi
+	if ! grep -q "freertos/$base.o" "$MAP"; then
+		echo "link check: FAIL - freertos/$base.o missing from the map"
+		exit 1
+	fi
+done
+echo "link check: 8 libpp and 8 net80211 members replaced"
 
 # Memory budget gate (DESIGN section 6.2): the B19 wedge was
 # BSS growth starving lwIP/Wi-Fi heap, found on-device after

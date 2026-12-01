@@ -1,0 +1,14 @@
+entry,name,size,section
+0001000c,ieee80211_proto_attach,0x21,.text.ieee80211_proto_attach
+00010030,ieee80211_set_shortslottime,0x17,.text.ieee80211_set_shortslottime
+0001004c,ieee80211_iserp_rateset,0x41,.text.ieee80211_iserp_rateset
+00010090,ieee80211_wme_initparams,0x2,.text.ieee80211_wme_initparams
+00010098,ieee80211_wme_updateparams,0x34,.text.ieee80211_wme_updateparams
+000100ec,ieee80211_mlme_connect_bss,0x7d,.text.ieee80211_mlme_connect_bss
+00011004,ppRegisterTxCallback,0x1,EXTERNAL
+00011008,ic_set_ac_param,0x1,EXTERNAL
+00011014,memcpy,0x1,EXTERNAL
+00011018,ieee80211_sta_new_state,0x1,EXTERNAL
+0001101c,os_timer_disarm,0x1,EXTERNAL
+00011020,os_timer_setfn,0x1,EXTERNAL
+00011024,os_timer_arm,0x1,EXTERNAL

@@ -1,0 +1,16 @@
+entry,name,size,section
+00010014,ieee80211_regdomain_update,0xe8,.text.ieee80211_regdomain_update
+00010104,ieee80211_regdomain_update_in_scan,0x15,.text.ieee80211_regdomain_update_in_scan
+00010120,ieee80211_regdomain_update_in_connect,0x17,.text.ieee80211_regdomain_update_in_connect
+00010140,ieee80211_regdomain_get_country,0x2f,.text.ieee80211_regdomain_get_country
+00010174,ieee80211_add_countryie,0x48,.text.ieee80211_add_countryie
+000101c0,ieee80211_regdomain_max_chan,0x20,.text.ieee80211_regdomain_max_chan
+000101e4,ieee80211_regdomain_min_chan,0x16,.text.ieee80211_regdomain_min_chan
+00010200,ieee80211_regdomain_chan_num,0x16,.text.ieee80211_regdomain_chan_num
+0001021c,ieee80211_regdomain_policy,0x15,.text.ieee80211_regdomain_policy
+0001023c,ieee80211_regdomain_chan_in_range,0x39,.text.ieee80211_regdomain_chan_in_range
+00010284,ieee80211_regdomain_is_active_scan,0x3e,.text.ieee80211_regdomain_is_active_scan
+00011000,__divsi3,0x1,EXTERNAL
+00011008,memset,0x1,EXTERNAL
+0001100c,memcmp,0x1,EXTERNAL
+00011010,memcpy,0x1,EXTERNAL

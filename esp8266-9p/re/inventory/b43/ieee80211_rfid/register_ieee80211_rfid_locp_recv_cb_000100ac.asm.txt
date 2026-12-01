@@ -1,0 +1,7 @@
+000100ac  mov.n a3,a2                   
+000100ae  movi.n a2,0xff                
+000100b0  beqz.n a3,0x000100ba          
+000100b2  l32r a2,0x000100a8            
+000100b5  s32i a3,a2,0x154              
+000100b8  movi.n a2,0x0                 
+000100ba  ret.n                         

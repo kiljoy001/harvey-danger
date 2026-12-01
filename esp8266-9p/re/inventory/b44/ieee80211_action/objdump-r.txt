@@ -1,0 +1,339 @@
+
+/tmp/opencode/n11/ieee80211_action.o:     file format elf32-xtensa-le
+
+
+Disassembly of section .text.send_inval:
+
+00000000 <.text.send_inval>:
+   0:	f27c      	movi.n	a2, -1
+   2:	f00d      	ret.n
+
+Disassembly of section .text.recv_inval:
+
+00000000 <.text.recv_inval>:
+   0:	f27c      	movi.n	a2, -1
+   2:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_send_action_register:
+
+00000000 <ieee80211_send_action_register-0x10>:
+	...
+			0: R_XTENSA_32	.data.ba_send_action
+			4: R_XTENSA_32	.data.ht_send_action
+			8: R_XTENSA_32	.data.vendor_send_action
+			c: R_XTENSA_32	.data.sa_query_send_action
+
+00000010 <ieee80211_send_action_register>:
+  10:	257226        	beqi	a2, 7, 39 <ieee80211_send_action_register+0x29>
+			10: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x39
+  13:	0582e6        	bgei	a2, 8, 1c <ieee80211_send_action_register+0xc>
+			13: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x1c
+  16:	0e3226        	beqi	a2, 3, 28 <ieee80211_send_action_register+0x18>
+			16: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x28
+  19:	001046        	j	5e <ieee80211_send_action_register+0x4e>
+			19: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x5e
+  1c:	328226        	beqi	a2, 8, 52 <ieee80211_send_action_register+0x42>
+			1c: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x52
+  1f:	7fa052        	movi	a5, 127
+  22:	1f1257        	beq	a2, a5, 45 <ieee80211_send_action_register+0x35>
+			22: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x45
+  25:	000d46        	j	5e <ieee80211_send_action_register+0x4e>
+			25: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x5e
+  28:	f27c      	movi.n	a2, -1
+  2a:	3223f6        	bgeui	a3, 2, 60 <ieee80211_send_action_register+0x50>
+			2a: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x60
+  2d:	fff421        	l32r	a2, 0 <ieee80211_send_action_register-0x10>
+			2d: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register
+  30:	a03320        	addx4	a3, a3, a2
+  33:	0349      	s32i.n	a4, a3, 0
+  35:	020c      	movi.n	a2, 0
+  37:	f00d      	ret.n
+  39:	f27c      	movi.n	a2, -1
+  3b:	13ec      	bnez.n	a3, 60 <ieee80211_send_action_register+0x50>
+			3b: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x60
+  3d:	fff121        	l32r	a2, 4 <ieee80211_send_action_register-0xc>
+			3d: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x4
+  40:	0249      	s32i.n	a4, a2, 0
+  42:	fffbc6        	j	35 <ieee80211_send_action_register+0x25>
+			42: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x35
+  45:	f27c      	movi.n	a2, -1
+  47:	53dc      	bnez.n	a3, 60 <ieee80211_send_action_register+0x50>
+			47: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x60
+  49:	ffef21        	l32r	a2, 8 <ieee80211_send_action_register-0x8>
+			49: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x8
+  4c:	0249      	s32i.n	a4, a2, 0
+  4e:	032d      	mov.n	a2, a3
+  50:	f00d      	ret.n
+  52:	f27c      	movi.n	a2, -1
+  54:	0823f6        	bgeui	a3, 2, 60 <ieee80211_send_action_register+0x50>
+			54: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x60
+  57:	ffed21        	l32r	a2, c <ieee80211_send_action_register-0x4>
+			57: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0xc
+  5a:	fff486        	j	30 <ieee80211_send_action_register+0x20>
+			5a: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_register+0x30
+  5d:	00          	.byte 00
+  5e:	f27c      	movi.n	a2, -1
+  60:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_send_action_unregister:
+
+00000000 <ieee80211_send_action_unregister-0x8>:
+	...
+			0: R_XTENSA_32	.text.send_inval
+			4: R_XTENSA_32	ieee80211_send_action_register
+
+00000008 <ieee80211_send_action_unregister>:
+   8:	fffe41        	l32r	a4, 0 <ieee80211_send_action_unregister-0x8>
+			8: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_unregister
+   b:	f0c112        	addi	a1, a1, -16
+   e:	3109      	s32i.n	a0, a1, 12
+  10:	fffd01        	l32r	a0, 4 <ieee80211_send_action_unregister-0x4>
+			10: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action_unregister+0x4
+			10: R_XTENSA_ASM_EXPAND	ieee80211_send_action_register
+  13:	0000c0        	callx0	a0
+  16:	3108      	l32i.n	a0, a1, 12
+  18:	10c112        	addi	a1, a1, 16
+  1b:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_send_action:
+
+00000000 <ieee80211_send_action-0x14>:
+	...
+			0: R_XTENSA_32	.text.send_inval
+			4: R_XTENSA_32	.data.ba_send_action
+			8: R_XTENSA_32	.data.ht_send_action
+			c: R_XTENSA_32	.data.vendor_send_action
+			10: R_XTENSA_32	.data.sa_query_send_action
+
+00000014 <ieee80211_send_action>:
+  14:	f0c112        	addi	a1, a1, -16
+  17:	3109      	s32i.n	a0, a1, 12
+  19:	027d      	mov.n	a7, a2
+  1b:	217326        	beqi	a3, 7, 40 <ieee80211_send_action+0x2c>
+			1b: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x40
+  1e:	0583e6        	bgei	a3, 8, 27 <ieee80211_send_action+0x13>
+			1e: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x27
+  21:	0f3326        	beqi	a3, 3, 34 <ieee80211_send_action+0x20>
+			21: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x34
+  24:	001086        	j	6a <ieee80211_send_action+0x56>
+			24: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x6a
+  27:	2e8326        	beqi	a3, 8, 59 <ieee80211_send_action+0x45>
+			27: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x59
+  2a:	7fa022        	movi	a2, 127
+  2d:	1b1327        	beq	a3, a2, 4c <ieee80211_send_action+0x38>
+			2d: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x4c
+  30:	000d86        	j	6a <ieee80211_send_action+0x56>
+			30: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x6a
+  33:	00          	.byte 00
+  34:	fff361        	l32r	a6, 0 <ieee80211_send_action-0x14>
+			34: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action
+  37:	3224f6        	bgeui	a4, 2, 6d <ieee80211_send_action+0x59>
+			37: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x6d
+  3a:	fff261        	l32r	a6, 4 <ieee80211_send_action-0x10>
+			3a: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x4
+  3d:	000846        	j	62 <ieee80211_send_action+0x4e>
+			3d: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x62
+  40:	fff061        	l32r	a6, 0 <ieee80211_send_action-0x14>
+			40: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action
+  43:	fff121        	l32r	a2, 8 <ieee80211_send_action-0xc>
+			43: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x8
+  46:	a48c      	beqz.n	a4, 54 <ieee80211_send_action+0x40>
+			46: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x54
+  48:	000846        	j	6d <ieee80211_send_action+0x59>
+			48: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x6d
+  4b:	00          	.byte 00
+  4c:	ffed61        	l32r	a6, 0 <ieee80211_send_action-0x14>
+			4c: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action
+  4f:	a4dc      	bnez.n	a4, 6d <ieee80211_send_action+0x59>
+			4f: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x6d
+  51:	ffee21        	l32r	a2, c <ieee80211_send_action-0x8>
+			51: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0xc
+  54:	0268      	l32i.n	a6, a2, 0
+  56:	0004c6        	j	6d <ieee80211_send_action+0x59>
+			56: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x6d
+  59:	ffe961        	l32r	a6, 0 <ieee80211_send_action-0x14>
+			59: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action
+  5c:	0d24f6        	bgeui	a4, 2, 6d <ieee80211_send_action+0x59>
+			5c: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x6d
+  5f:	ffec61        	l32r	a6, 10 <ieee80211_send_action-0x4>
+			5f: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x10
+  62:	a06460        	addx4	a6, a4, a6
+  65:	0668      	l32i.n	a6, a6, 0
+  67:	000086        	j	6d <ieee80211_send_action+0x59>
+			67: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x6d
+  6a:	ffe561        	l32r	a6, 0 <ieee80211_send_action-0x14>
+			6a: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action
+  6d:	120c      	movi.n	a2, 1
+  6f:	378c      	beqz.n	a7, 76 <ieee80211_send_action+0x62>
+			6f: R_XTENSA_SLOT0_OP	.text.ieee80211_send_action+0x76
+  71:	072d      	mov.n	a2, a7
+  73:	0006c0        	callx0	a6
+  76:	3108      	l32i.n	a0, a1, 12
+  78:	10c112        	addi	a1, a1, 16
+  7b:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_recv_action_register:
+
+00000000 <ieee80211_recv_action_register-0x10>:
+	...
+			0: R_XTENSA_32	.data.ba_recv_action
+			4: R_XTENSA_32	.data.ht_recv_action
+			8: R_XTENSA_32	.data.sa_query_recv_action
+			c: R_XTENSA_32	.data.vendor_recv_action
+
+00000010 <ieee80211_recv_action_register>:
+  10:	1e7226        	beqi	a2, 7, 32 <ieee80211_recv_action_register+0x22>
+			10: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x32
+  13:	0582e6        	bgei	a2, 8, 1c <ieee80211_recv_action_register+0xc>
+			13: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x1c
+  16:	0e3226        	beqi	a2, 3, 28 <ieee80211_recv_action_register+0x18>
+			16: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x28
+  19:	000f86        	j	5b <ieee80211_recv_action_register+0x4b>
+			19: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x5b
+  1c:	208226        	beqi	a2, 8, 40 <ieee80211_recv_action_register+0x30>
+			1c: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x40
+  1f:	7fa052        	movi	a5, 127
+  22:	2b1257        	beq	a2, a5, 51 <ieee80211_recv_action_register+0x41>
+			22: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x51
+  25:	000c86        	j	5b <ieee80211_recv_action_register+0x4b>
+			25: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x5b
+  28:	f27c      	movi.n	a2, -1
+  2a:	f3ec      	bnez.n	a3, 5d <ieee80211_recv_action_register+0x4d>
+			2a: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x5d
+  2c:	fff521        	l32r	a2, 0 <ieee80211_recv_action_register-0x10>
+			2c: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register
+  2f:	000186        	j	39 <ieee80211_recv_action_register+0x29>
+			2f: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x39
+  32:	f27c      	movi.n	a2, -1
+  34:	53ec      	bnez.n	a3, 5d <ieee80211_recv_action_register+0x4d>
+			34: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x5d
+  36:	fff321        	l32r	a2, 4 <ieee80211_recv_action_register-0xc>
+			36: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x4
+  39:	0249      	s32i.n	a4, a2, 0
+  3b:	032d      	mov.n	a2, a3
+  3d:	f00d      	ret.n
+  3f:	00          	.byte 00
+  40:	f27c      	movi.n	a2, -1
+  42:	1723f6        	bgeui	a3, 2, 5d <ieee80211_recv_action_register+0x4d>
+			42: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x5d
+  45:	fff021        	l32r	a2, 8 <ieee80211_recv_action_register-0x8>
+			45: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x8
+  48:	a03320        	addx4	a3, a3, a2
+  4b:	0349      	s32i.n	a4, a3, 0
+  4d:	020c      	movi.n	a2, 0
+  4f:	f00d      	ret.n
+  51:	f27c      	movi.n	a2, -1
+  53:	63cc      	bnez.n	a3, 5d <ieee80211_recv_action_register+0x4d>
+			53: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x5d
+  55:	ffed21        	l32r	a2, c <ieee80211_recv_action_register-0x4>
+			55: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0xc
+  58:	fff746        	j	39 <ieee80211_recv_action_register+0x29>
+			58: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_register+0x39
+  5b:	f27c      	movi.n	a2, -1
+  5d:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_recv_action_unregister:
+
+00000000 <ieee80211_recv_action_unregister-0x8>:
+	...
+			0: R_XTENSA_32	.text.recv_inval
+			4: R_XTENSA_32	ieee80211_recv_action_register
+
+00000008 <ieee80211_recv_action_unregister>:
+   8:	fffe41        	l32r	a4, 0 <ieee80211_recv_action_unregister-0x8>
+			8: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_unregister
+   b:	f0c112        	addi	a1, a1, -16
+   e:	3109      	s32i.n	a0, a1, 12
+  10:	fffd01        	l32r	a0, 4 <ieee80211_recv_action_unregister-0x4>
+			10: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action_unregister+0x4
+			10: R_XTENSA_ASM_EXPAND	ieee80211_recv_action_register
+  13:	0000c0        	callx0	a0
+  16:	3108      	l32i.n	a0, a1, 12
+  18:	10c112        	addi	a1, a1, 16
+  1b:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_recv_action:
+
+00000000 <ieee80211_recv_action-0x18>:
+	...
+			0: R_XTENSA_32	.text.recv_inval
+			4: R_XTENSA_32	ccmp
+			8: R_XTENSA_32	.data.ba_recv_action
+			c: R_XTENSA_32	.data.ht_recv_action
+			10: R_XTENSA_32	.data.vendor_recv_action
+			14: R_XTENSA_32	.data.sa_query_recv_action
+
+00000018 <ieee80211_recv_action>:
+  18:	f0c112        	addi	a1, a1, -16
+  1b:	010372        	l8ui	a7, a3, 1
+  1e:	3109      	s32i.n	a0, a1, 12
+  20:	046d      	mov.n	a6, a4
+  22:	066767        	bbci	a7, 6, 2c <ieee80211_recv_action+0x14>
+			22: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x2c
+  25:	fff761        	l32r	a6, 4 <ieee80211_recv_action-0x14>
+			25: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x4
+  28:	1668      	l32i.n	a6, a6, 4
+  2a:	646a      	add.n	a6, a4, a6
+  2c:	000672        	l8ui	a7, a6, 0
+  2f:	257726        	beqi	a7, 7, 58 <ieee80211_recv_action+0x40>
+			2f: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x58
+  32:	0687f6        	bgeui	a7, 8, 3c <ieee80211_recv_action+0x24>
+			32: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x3c
+  35:	0f3726        	beqi	a7, 3, 48 <ieee80211_recv_action+0x30>
+			35: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x48
+  38:	001286        	j	86 <ieee80211_recv_action+0x6e>
+			38: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x86
+  3b:	00          	.byte 00
+  3c:	308726        	beqi	a7, 8, 70 <ieee80211_recv_action+0x58>
+			3c: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x70
+  3f:	7fa062        	movi	a6, 127
+  42:	221767        	beq	a7, a6, 68 <ieee80211_recv_action+0x50>
+			42: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x68
+  45:	000f46        	j	86 <ieee80211_recv_action+0x6e>
+			45: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x86
+  48:	010672        	l8ui	a7, a6, 1
+  4b:	ffed61        	l32r	a6, 0 <ieee80211_recv_action-0x18>
+			4b: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action
+  4e:	77fc      	bnez.n	a7, 89 <ieee80211_recv_action+0x71>
+			4e: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x89
+  50:	ffee61        	l32r	a6, 8 <ieee80211_recv_action-0x10>
+			50: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x8
+  53:	000506        	j	6b <ieee80211_recv_action+0x53>
+			53: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x6b
+  56:	00          	.byte 00
+  57:	00          	.byte 00
+  58:	010672        	l8ui	a7, a6, 1
+  5b:	ffe961        	l32r	a6, 0 <ieee80211_recv_action-0x18>
+			5b: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action
+  5e:	77ec      	bnez.n	a7, 89 <ieee80211_recv_action+0x71>
+			5e: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x89
+  60:	ffeb61        	l32r	a6, c <ieee80211_recv_action-0xc>
+			60: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0xc
+  63:	000106        	j	6b <ieee80211_recv_action+0x53>
+			63: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x6b
+  66:	00          	.byte 00
+  67:	00          	.byte 00
+  68:	ffea61        	l32r	a6, 10 <ieee80211_recv_action-0x8>
+			68: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x10
+  6b:	0668      	l32i.n	a6, a6, 0
+  6d:	000606        	j	89 <ieee80211_recv_action+0x71>
+			6d: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x89
+  70:	010672        	l8ui	a7, a6, 1
+  73:	ffe361        	l32r	a6, 0 <ieee80211_recv_action-0x18>
+			73: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action
+  76:	0f27f6        	bgeui	a7, 2, 89 <ieee80211_recv_action+0x71>
+			76: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x89
+  79:	ffe661        	l32r	a6, 14 <ieee80211_recv_action-0x4>
+			79: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x14
+  7c:	a07760        	addx4	a7, a7, a6
+  7f:	0768      	l32i.n	a6, a7, 0
+  81:	000106        	j	89 <ieee80211_recv_action+0x71>
+			81: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action+0x89
+  84:	00          	.byte 00
+  85:	00          	.byte 00
+  86:	ffde61        	l32r	a6, 0 <ieee80211_recv_action-0x18>
+			86: R_XTENSA_SLOT0_OP	.text.ieee80211_recv_action
+  89:	0006c0        	callx0	a6
+  8c:	3108      	l32i.n	a0, a1, 12
+  8e:	10c112        	addi	a1, a1, 16
+  91:	f00d      	ret.n

@@ -1,0 +1,395 @@
+
+/tmp/opencode/n11/ieee80211_regdomain.o:     file format elf32-xtensa-le
+
+
+Disassembly of section .text.ieee80211_regdomain_update:
+
+00000000 <ieee80211_regdomain_update-0x14>:
+	...
+			0: R_XTENSA_32	BcnEb_update
+			4: R_XTENSA_32	__divsi3
+			8: R_XTENSA_32	memset
+			c: R_XTENSA_32	memcmp
+			10: R_XTENSA_32	memcpy
+
+00000014 <ieee80211_regdomain_update>:
+  14:	d0c112        	addi	a1, a1, -48
+  17:	a1c9      	s32i.n	a12, a1, 40
+  19:	0c0c      	movi.n	a12, 0
+  1b:	81e9      	s32i.n	a14, a1, 32
+  1d:	71f9      	s32i.n	a15, a1, 28
+  1f:	02ed      	mov.n	a14, a2
+  21:	03fd      	mov.n	a15, a3
+  23:	120c      	movi.n	a2, 1
+  25:	0c3d      	mov.n	a3, a12
+  27:	8332e0        	moveqz	a3, a2, a14
+  2a:	932cf0        	movnez	a2, a12, a15
+  2d:	b109      	s32i.n	a0, a1, 44
+  2f:	91d9      	s32i.n	a13, a1, 36
+  31:	20c320        	or	a12, a3, a2
+  34:	4c8c      	beqz.n	a12, 3c <ieee80211_regdomain_update+0x28>
+			34: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0x3c
+  36:	0c0c      	movi.n	a12, 0
+  38:	002c86        	j	ee <ieee80211_regdomain_update+0xda>
+			38: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0xee
+  3b:	00          	.byte 00
+  3c:	010f22        	l8ui	a2, a15, 1
+  3f:	330c      	movi.n	a3, 3
+  41:	fdc222        	addi	a2, a2, -3
+  44:	fff001        	l32r	a0, 4 <ieee80211_regdomain_update-0x10>
+			44: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0x4
+			44: R_XTENSA_ASM_EXPAND	__divsi3
+  47:	0000c0        	callx0	a0
+  4a:	02dd      	mov.n	a13, a2
+  4c:	435c      	movi.n	a3, 84
+  4e:	742020        	extui	a2, a2, 0, 8
+  51:	e13327        	bltu	a3, a2, 36 <ieee80211_regdomain_update+0x22>
+			51: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0x36
+  54:	c40c      	movi.n	a4, 12
+  56:	0c3d      	mov.n	a3, a12
+  58:	012d      	mov.n	a2, a1
+  5a:	ffeb01        	l32r	a0, 8 <ieee80211_regdomain_update-0xc>
+			5a: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0x8
+			5a: R_XTENSA_ASM_EXPAND	memset
+  5d:	0000c0        	callx0	a0
+  60:	020f22        	l8ui	a2, a15, 2
+  63:	903dd0        	addx2	a3, a13, a13
+  66:	004122        	s8i	a2, a1, 0
+  69:	030f22        	l8ui	a2, a15, 3
+  6c:	335b      	addi.n	a3, a3, 5
+  6e:	014122        	s8i	a2, a1, 1
+  71:	040f22        	l8ui	a2, a15, 4
+  74:	030192        	l8ui	a9, a1, 3
+  77:	024122        	s8i	a2, a1, 2
+  7a:	040172        	l8ui	a7, a1, 4
+  7d:	050162        	l8ui	a6, a1, 5
+  80:	2f5b      	addi.n	a2, a15, 5
+  82:	3f3a      	add.n	a3, a15, a3
+  84:	0c4d      	mov.n	a4, a12
+  86:	0c8d      	mov.n	a8, a12
+  88:	eb0c      	movi.n	a11, 14
+  8a:	fd0c      	movi.n	a13, 15
+  8c:	000806        	j	b0 <ieee80211_regdomain_update+0x9c>
+			8c: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0xb0
+  8f:	00          	.byte 00
+  90:	00          	.byte 00
+  91:	000252        	l8ui	a5, a2, 0
+  94:	163b57        	bltu	a11, a5, ae <ieee80211_regdomain_update+0x9a>
+			94: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0xae
+  97:	0102a2        	l8ui	a10, a2, 1
+  9a:	fa5a      	add.n	a15, a10, a5
+  9c:	0e2df7        	blt	a13, a15, ae <ieee80211_regdomain_update+0x9a>
+			9c: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0xae
+  9f:	140c      	movi.n	a4, 1
+  a1:	020262        	l8ui	a6, a2, 2
+  a4:	0a7d      	mov.n	a7, a10
+  a6:	059d      	mov.n	a9, a5
+  a8:	208440        	or	a8, a4, a4
+  ab:	20c440        	or	a12, a4, a4
+  ae:	223b      	addi.n	a2, a2, 3
+  b0:	dd9237        	bne	a2, a3, 91 <ieee80211_regdomain_update+0x7d>
+			b0: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0x91
+  b3:	002c16        	beqz	a12, b9 <ieee80211_regdomain_update+0xa5>
+			b3: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0xb9
+  b6:	034192        	s8i	a9, a1, 3
+  b9:	188c      	beqz.n	a8, be <ieee80211_regdomain_update+0xaa>
+			b9: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0xbe
+  bb:	044172        	s8i	a7, a1, 4
+  be:	002416        	beqz	a4, c4 <ieee80211_regdomain_update+0xb0>
+			be: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0xc4
+  c1:	054162        	s8i	a6, a1, 5
+  c4:	030122        	l8ui	a2, a1, 3
+  c7:	f6b216        	beqz	a2, 36 <ieee80211_regdomain_update+0x22>
+			c7: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0x36
+  ca:	c40c      	movi.n	a4, 12
+  cc:	013d      	mov.n	a3, a1
+  ce:	0e2d      	mov.n	a2, a14
+  d0:	ffcf01        	l32r	a0, c <ieee80211_regdomain_update-0x8>
+			d0: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0xc
+			d0: R_XTENSA_ASM_EXPAND	memcmp
+  d3:	0000c0        	callx0	a0
+  d6:	1c0c      	movi.n	a12, 1
+  d8:	229c      	beqz.n	a2, ee <ieee80211_regdomain_update+0xda>
+			d8: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0xee
+  da:	c40c      	movi.n	a4, 12
+  dc:	203110        	or	a3, a1, a1
+  df:	202ee0        	or	a2, a14, a14
+  e2:	ffcb01        	l32r	a0, 10 <ieee80211_regdomain_update-0x4>
+			e2: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update+0x10
+			e2: R_XTENSA_ASM_EXPAND	memcpy
+  e5:	0000c0        	callx0	a0
+  e8:	ffc621        	l32r	a2, 0 <ieee80211_regdomain_update-0x14>
+			e8: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update
+  eb:	0042c2        	s8i	a12, a2, 0
+  ee:	b108      	l32i.n	a0, a1, 44
+  f0:	0c2d      	mov.n	a2, a12
+  f2:	91d8      	l32i.n	a13, a1, 36
+  f4:	a1c8      	l32i.n	a12, a1, 40
+  f6:	81e8      	l32i.n	a14, a1, 32
+  f8:	71f8      	l32i.n	a15, a1, 28
+  fa:	30c112        	addi	a1, a1, 48
+  fd:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_regdomain_update_in_scan:
+
+00000000 <ieee80211_regdomain_update_in_scan-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	ieee80211_regdomain_update
+
+00000004 <ieee80211_regdomain_update_in_scan>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	4cc222        	addi	a2, a2, 76
+   a:	3109      	s32i.n	a0, a1, 12
+   c:	fffd01        	l32r	a0, 0 <ieee80211_regdomain_update_in_scan-0x4>
+			c: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update_in_scan
+			c: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_update
+   f:	0000c0        	callx0	a0
+  12:	3108      	l32i.n	a0, a1, 12
+  14:	10c112        	addi	a1, a1, 16
+  17:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_regdomain_update_in_connect:
+
+00000000 <ieee80211_regdomain_update_in_connect-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	ieee80211_regdomain_update
+
+00000004 <ieee80211_regdomain_update_in_connect>:
+   4:	3ca142        	movi	a4, 0x13c
+   7:	f0c112        	addi	a1, a1, -16
+   a:	224a      	add.n	a2, a2, a4
+   c:	3109      	s32i.n	a0, a1, 12
+   e:	fffc01        	l32r	a0, 0 <ieee80211_regdomain_update_in_connect-0x4>
+			e: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_update_in_connect
+			e: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_update
+  11:	0000c0        	callx0	a0
+  14:	3108      	l32i.n	a0, a1, 12
+  16:	10c112        	addi	a1, a1, 16
+  19:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_regdomain_get_country:
+
+00000000 <ieee80211_regdomain_get_country-0x8>:
+	...
+			0: R_XTENSA_32	g_wifi_nvs
+			4: R_XTENSA_32	g_ic
+
+00000008 <ieee80211_regdomain_get_country>:
+   8:	fffe21        	l32r	a2, 0 <ieee80211_regdomain_get_country-0x8>
+			8: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_get_country
+   b:	0238      	l32i.n	a3, a2, 0
+   d:	fca322        	movi	a2, 0x3fc
+  10:	232a      	add.n	a2, a3, a2
+  12:	2238      	l32i.n	a3, a2, 8
+  14:	d3dc      	bnez.n	a3, 35 <ieee80211_regdomain_get_country+0x2d>
+			14: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_get_country+0x35
+  16:	fffb31        	l32r	a3, 4 <ieee80211_regdomain_get_country-0x4>
+			16: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_get_country+0x4
+  19:	2338      	l32i.n	a3, a3, 8
+  1b:	639c      	beqz.n	a3, 35 <ieee80211_regdomain_get_country+0x2d>
+			1b: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_get_country+0x35
+  1d:	1e2342        	l32i	a4, a3, 120
+  20:	115466        	bnei	a4, 5, 35 <ieee80211_regdomain_get_country+0x2d>
+			20: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_get_country+0x35
+  23:	302332        	l32i	a3, a3, 192
+  26:	b38c      	beqz.n	a3, 35 <ieee80211_regdomain_get_country+0x2d>
+			26: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_get_country+0x35
+  28:	01d342        	addmi	a4, a3, 0x100
+  2b:	3f0442        	l8ui	a4, a4, 63
+  2e:	348c      	beqz.n	a4, 35 <ieee80211_regdomain_get_country+0x2d>
+			2e: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_get_country+0x35
+  30:	3ca122        	movi	a2, 0x13c
+  33:	232a      	add.n	a2, a3, a2
+  35:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_add_countryie:
+
+00000000 <ieee80211_add_countryie-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	ieee80211_regdomain_get_country
+
+00000004 <ieee80211_add_countryie>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	3109      	s32i.n	a0, a1, 12
+   9:	21c9      	s32i.n	a12, a1, 8
+   b:	20c220        	or	a12, a2, a2
+   e:	fffc01        	l32r	a0, 0 <ieee80211_add_countryie-0x4>
+			e: R_XTENSA_SLOT0_OP	.text.ieee80211_add_countryie
+			e: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_get_country
+  11:	0000c0        	callx0	a0
+  14:	730c      	movi.n	a3, 7
+  16:	004c32        	s8i	a3, a12, 0
+  19:	630c      	movi.n	a3, 6
+  1b:	014c32        	s8i	a3, a12, 1
+  1e:	000232        	l8ui	a3, a2, 0
+  21:	3108      	l32i.n	a0, a1, 12
+  23:	024c32        	s8i	a3, a12, 2
+  26:	010232        	l8ui	a3, a2, 1
+  29:	034c32        	s8i	a3, a12, 3
+  2c:	020232        	l8ui	a3, a2, 2
+  2f:	044c32        	s8i	a3, a12, 4
+  32:	030232        	l8ui	a3, a2, 3
+  35:	054c32        	s8i	a3, a12, 5
+  38:	040222        	l8ui	a2, a2, 4
+  3b:	064c22        	s8i	a2, a12, 6
+  3e:	421c      	movi.n	a2, 20
+  40:	074c22        	s8i	a2, a12, 7
+  43:	2c8b      	addi.n	a2, a12, 8
+  45:	21c8      	l32i.n	a12, a1, 8
+  47:	10c112        	addi	a1, a1, 16
+  4a:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_regdomain_max_chan:
+
+00000000 <ieee80211_regdomain_max_chan-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	ieee80211_regdomain_get_country
+
+00000004 <ieee80211_regdomain_max_chan>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	036102        	s32i	a0, a1, 12
+   a:	fffd01        	l32r	a0, 0 <ieee80211_regdomain_max_chan-0x4>
+			a: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_max_chan
+			a: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_get_country
+   d:	0000c0        	callx0	a0
+  10:	030232        	l8ui	a3, a2, 3
+  13:	040222        	l8ui	a2, a2, 4
+  16:	3108      	l32i.n	a0, a1, 12
+  18:	232a      	add.n	a2, a3, a2
+  1a:	220b      	addi.n	a2, a2, -1
+  1c:	742020        	extui	a2, a2, 0, 8
+  1f:	10c112        	addi	a1, a1, 16
+  22:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_regdomain_min_chan:
+
+00000000 <ieee80211_regdomain_min_chan-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	ieee80211_regdomain_get_country
+
+00000004 <ieee80211_regdomain_min_chan>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	036102        	s32i	a0, a1, 12
+   a:	fffd01        	l32r	a0, 0 <ieee80211_regdomain_min_chan-0x4>
+			a: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_min_chan
+			a: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_get_country
+   d:	0000c0        	callx0	a0
+  10:	3108      	l32i.n	a0, a1, 12
+  12:	030222        	l8ui	a2, a2, 3
+  15:	10c112        	addi	a1, a1, 16
+  18:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_regdomain_chan_num:
+
+00000000 <ieee80211_regdomain_chan_num-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	ieee80211_regdomain_get_country
+
+00000004 <ieee80211_regdomain_chan_num>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	036102        	s32i	a0, a1, 12
+   a:	fffd01        	l32r	a0, 0 <ieee80211_regdomain_chan_num-0x4>
+			a: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_chan_num
+			a: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_get_country
+   d:	0000c0        	callx0	a0
+  10:	3108      	l32i.n	a0, a1, 12
+  12:	040222        	l8ui	a2, a2, 4
+  15:	10c112        	addi	a1, a1, 16
+  18:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_regdomain_policy:
+
+00000000 <ieee80211_regdomain_policy-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	ieee80211_regdomain_get_country
+
+00000004 <ieee80211_regdomain_policy>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	036102        	s32i	a0, a1, 12
+   a:	fffd01        	l32r	a0, 0 <ieee80211_regdomain_policy-0x4>
+			a: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_policy
+			a: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_get_country
+   d:	0000c0        	callx0	a0
+  10:	3108      	l32i.n	a0, a1, 12
+  12:	2228      	l32i.n	a2, a2, 8
+  14:	10c112        	addi	a1, a1, 16
+  17:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_regdomain_chan_in_range:
+
+00000000 <ieee80211_regdomain_chan_in_range-0x8>:
+	...
+			0: R_XTENSA_32	ieee80211_regdomain_max_chan
+			4: R_XTENSA_32	ieee80211_regdomain_min_chan
+
+00000008 <ieee80211_regdomain_chan_in_range>:
+   8:	f0c112        	addi	a1, a1, -16
+   b:	0261c2        	s32i	a12, a1, 8
+   e:	0161d2        	s32i	a13, a1, 4
+  11:	036102        	s32i	a0, a1, 12
+  14:	74d020        	extui	a13, a2, 0, 8
+  17:	fffa01        	l32r	a0, 0 <ieee80211_regdomain_chan_in_range-0x8>
+			17: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_chan_in_range
+			17: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_max_chan
+  1a:	0000c0        	callx0	a0
+  1d:	00a0c2        	movi	a12, 0
+  20:	1032d7        	bltu	a2, a13, 34 <ieee80211_regdomain_chan_in_range+0x2c>
+			20: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_chan_in_range+0x34
+  23:	fff801        	l32r	a0, 4 <ieee80211_regdomain_chan_in_range-0x4>
+			23: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_chan_in_range+0x4
+			23: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_min_chan
+  26:	0000c0        	callx0	a0
+  29:	130c      	movi.n	a3, 1
+  2b:	02bd27        	bgeu	a13, a2, 31 <ieee80211_regdomain_chan_in_range+0x29>
+			2b: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_chan_in_range+0x31
+  2e:	203cc0        	or	a3, a12, a12
+  31:	74c030        	extui	a12, a3, 0, 8
+  34:	3108      	l32i.n	a0, a1, 12
+  36:	0c2d      	mov.n	a2, a12
+  38:	11d8      	l32i.n	a13, a1, 4
+  3a:	21c8      	l32i.n	a12, a1, 8
+  3c:	10c112        	addi	a1, a1, 16
+  3f:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_regdomain_is_active_scan:
+
+00000000 <ieee80211_regdomain_is_active_scan-0xc>:
+	...
+			0: R_XTENSA_32	g_wifi_nvs
+			4: R_XTENSA_32	ieee80211_regdomain_max_chan
+			8: R_XTENSA_32	ieee80211_regdomain_chan_in_range
+
+0000000c <ieee80211_regdomain_is_active_scan>:
+   c:	f0c112        	addi	a1, a1, -16
+   f:	21c9      	s32i.n	a12, a1, 8
+  11:	036102        	s32i	a0, a1, 12
+  14:	74c020        	extui	a12, a2, 0, 8
+  17:	fffb01        	l32r	a0, 4 <ieee80211_regdomain_is_active_scan-0x8>
+			17: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_is_active_scan+0x4
+			17: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_max_chan
+  1a:	0000c0        	callx0	a0
+  1d:	023d      	mov.n	a3, a2
+  1f:	fff821        	l32r	a2, 0 <ieee80211_regdomain_is_active_scan-0xc>
+			1f: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_is_active_scan
+  22:	0248      	l32i.n	a4, a2, 0
+  24:	fca322        	movi	a2, 0x3fc
+  27:	242a      	add.n	a2, a4, a2
+  29:	2228      	l32i.n	a2, a2, 8
+  2b:	52cc      	bnez.n	a2, 34 <ieee80211_regdomain_is_active_scan+0x28>
+			2b: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_is_active_scan+0x34
+  2d:	b20c      	movi.n	a2, 11
+  2f:	01b237        	bgeu	a2, a3, 34 <ieee80211_regdomain_is_active_scan+0x28>
+			2f: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_is_active_scan+0x34
+  32:	023d      	mov.n	a3, a2
+  34:	020c      	movi.n	a2, 0
+  36:	0733c7        	bltu	a3, a12, 41 <ieee80211_regdomain_is_active_scan+0x35>
+			36: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_is_active_scan+0x41
+  39:	0c2d      	mov.n	a2, a12
+  3b:	fff301        	l32r	a0, 8 <ieee80211_regdomain_is_active_scan-0x4>
+			3b: R_XTENSA_SLOT0_OP	.text.ieee80211_regdomain_is_active_scan+0x8
+			3b: R_XTENSA_ASM_EXPAND	ieee80211_regdomain_chan_in_range
+  3e:	0000c0        	callx0	a0
+  41:	3108      	l32i.n	a0, a1, 12
+  43:	21c8      	l32i.n	a12, a1, 8
+  45:	10c112        	addi	a1, a1, 16
+  48:	f00d      	ret.n

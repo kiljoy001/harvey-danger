@@ -1,0 +1,203 @@
+
+/tmp/opencode/n11/ieee80211_rfid.o:     file format elf32-xtensa-le
+
+
+Disassembly of section .text.ieee80211_rfid_locp_recv_open:
+
+00000000 <ieee80211_rfid_locp_recv_open-0xc>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	g_wifi_nvs
+   4:	6c 00 f2 3f 	
+   8:	00 00 40 00 	
+
+0000000c <ieee80211_rfid_locp_recv_open>:
+   c:	fffd21        	l32r	a2, 0 <ieee80211_rfid_locp_recv_open-0xc>
+			c: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv_open
+   f:	0228      	l32i.n	a2, a2, 0
+  11:	000232        	l8ui	a3, a2, 0
+  14:	f27c      	movi.n	a2, -1
+  16:	fec332        	addi	a3, a3, -2
+  19:	743030        	extui	a3, a3, 0, 8
+  1c:	1423f6        	bgeui	a3, 2, 34 <ieee80211_rfid_locp_recv_open+0x28>
+			1c: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv_open+0x34
+  1f:	fff931        	l32r	a3, 4 <ieee80211_rfid_locp_recv_open-0x8>
+			1f: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv_open+0x4
+  22:	fff921        	l32r	a2, 8 <ieee80211_rfid_locp_recv_open-0x4>
+			22: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv_open+0x8
+  25:	0020c0        	memw
+  28:	0348      	l32i.n	a4, a3, 0
+  2a:	202420        	or	a2, a4, a2
+  2d:	0020c0        	memw
+  30:	0329      	s32i.n	a2, a3, 0
+  32:	020c      	movi.n	a2, 0
+  34:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_rfid_locp_recv_close:
+
+00000000 <ieee80211_rfid_locp_recv_close-0x8>:
+   0:	6c 00 f2 3f 	
+   4:	ff ff bf ff 	
+
+00000008 <ieee80211_rfid_locp_recv_close>:
+   8:	fffe31        	l32r	a3, 0 <ieee80211_rfid_locp_recv_close-0x8>
+			8: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv_close
+   b:	fffe21        	l32r	a2, 4 <ieee80211_rfid_locp_recv_close-0x4>
+			b: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv_close+0x4
+   e:	0020c0        	memw
+  11:	0348      	l32i.n	a4, a3, 0
+  13:	102420        	and	a2, a4, a2
+  16:	0020c0        	memw
+  19:	0329      	s32i.n	a2, a3, 0
+  1b:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_rfid_locp_recv_reset:
+
+00000000 <ieee80211_rfid_locp_recv_reset-0xc>:
+   0:	6c 00 f2 3f 	
+   4:	ff ff bf ff 	
+   8:	00 00 00 00 	
+			8: R_XTENSA_32	g_ic
+
+0000000c <ieee80211_rfid_locp_recv_reset>:
+   c:	fffd31        	l32r	a3, 0 <ieee80211_rfid_locp_recv_reset-0xc>
+			c: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv_reset
+   f:	fffd21        	l32r	a2, 4 <ieee80211_rfid_locp_recv_reset-0x8>
+			f: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv_reset+0x4
+  12:	0020c0        	memw
+  15:	0348      	l32i.n	a4, a3, 0
+  17:	102420        	and	a2, a4, a2
+  1a:	0020c0        	memw
+  1d:	0329      	s32i.n	a2, a3, 0
+  1f:	fffa21        	l32r	a2, 8 <ieee80211_rfid_locp_recv_reset-0x4>
+			1f: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv_reset+0x8
+  22:	030c      	movi.n	a3, 0
+  24:	556232        	s32i	a3, a2, 0x154
+  27:	f00d      	ret.n
+
+Disassembly of section .text.ieee80211_rfid_locp_recv:
+
+00000000 <ieee80211_rfid_locp_recv-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	g_ic
+
+00000004 <ieee80211_rfid_locp_recv>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	040252        	l8ui	a5, a2, 4
+   a:	3109      	s32i.n	a0, a1, 12
+   c:	0a6507        	bbci	a5, 0, 1a <ieee80211_rfid_locp_recv+0x16>
+			c: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv+0x1a
+   f:	fffc51        	l32r	a5, 0 <ieee80211_rfid_locp_recv-0x4>
+			f: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv
+  12:	552552        	l32i	a5, a5, 0x154
+  15:	158c      	beqz.n	a5, 1a <ieee80211_rfid_locp_recv+0x16>
+			15: R_XTENSA_SLOT0_OP	.text.ieee80211_rfid_locp_recv+0x1a
+  17:	0005c0        	callx0	a5
+  1a:	3108      	l32i.n	a0, a1, 12
+  1c:	10c112        	addi	a1, a1, 16
+  1f:	f00d      	ret.n
+
+Disassembly of section .text.register_ieee80211_rfid_locp_recv_cb:
+
+00000000 <register_ieee80211_rfid_locp_recv_cb-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	g_ic
+
+00000004 <register_ieee80211_rfid_locp_recv_cb>:
+   4:	023d      	mov.n	a3, a2
+   6:	f27c      	movi.n	a2, -1
+   8:	638c      	beqz.n	a3, 12 <register_ieee80211_rfid_locp_recv_cb+0xe>
+			8: R_XTENSA_SLOT0_OP	.text.register_ieee80211_rfid_locp_recv_cb+0x12
+   a:	fffd21        	l32r	a2, 0 <register_ieee80211_rfid_locp_recv_cb-0x4>
+			a: R_XTENSA_SLOT0_OP	.text.register_ieee80211_rfid_locp_recv_cb
+   d:	556232        	s32i	a3, a2, 0x154
+  10:	020c      	movi.n	a2, 0
+  12:	f00d      	ret.n
+
+Disassembly of section .text.unregister_ieee80211_rfid_locp_recv_cb:
+
+00000000 <unregister_ieee80211_rfid_locp_recv_cb-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	g_ic
+
+00000004 <unregister_ieee80211_rfid_locp_recv_cb>:
+   4:	ffff21        	l32r	a2, 0 <unregister_ieee80211_rfid_locp_recv_cb-0x4>
+			4: R_XTENSA_SLOT0_OP	.text.unregister_ieee80211_rfid_locp_recv_cb
+   7:	030c      	movi.n	a3, 0
+   9:	556232        	s32i	a3, a2, 0x154
+   c:	f00d      	ret.n
+
+Disassembly of section .text.esp_wifi_rfid_locp_recv_open:
+
+00000000 <esp_wifi_rfid_locp_recv_open-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	ieee80211_rfid_locp_recv_open
+
+00000004 <esp_wifi_rfid_locp_recv_open>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	3109      	s32i.n	a0, a1, 12
+   9:	21c9      	s32i.n	a12, a1, 8
+   b:	0063c0        	rsil	a12, 3
+   e:	fffc01        	l32r	a0, 0 <esp_wifi_rfid_locp_recv_open-0x4>
+			e: R_XTENSA_SLOT0_OP	.text.esp_wifi_rfid_locp_recv_open
+			e: R_XTENSA_ASM_EXPAND	ieee80211_rfid_locp_recv_open
+  11:	0000c0        	callx0	a0
+  14:	13e6c0        	wsr.ps	a12
+  17:	3108      	l32i.n	a0, a1, 12
+  19:	21c8      	l32i.n	a12, a1, 8
+  1b:	10c112        	addi	a1, a1, 16
+  1e:	f00d      	ret.n
+
+Disassembly of section .text.esp_wifi_rfid_locp_recv_close:
+
+00000000 <esp_wifi_rfid_locp_recv_close-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	ieee80211_rfid_locp_recv_close
+
+00000004 <esp_wifi_rfid_locp_recv_close>:
+   4:	f0c112        	addi	a1, a1, -16
+   7:	3109      	s32i.n	a0, a1, 12
+   9:	21c9      	s32i.n	a12, a1, 8
+   b:	0063c0        	rsil	a12, 3
+   e:	fffc01        	l32r	a0, 0 <esp_wifi_rfid_locp_recv_close-0x4>
+			e: R_XTENSA_SLOT0_OP	.text.esp_wifi_rfid_locp_recv_close
+			e: R_XTENSA_ASM_EXPAND	ieee80211_rfid_locp_recv_close
+  11:	0000c0        	callx0	a0
+  14:	13e6c0        	wsr.ps	a12
+  17:	3108      	l32i.n	a0, a1, 12
+  19:	21c8      	l32i.n	a12, a1, 8
+  1b:	10c112        	addi	a1, a1, 16
+  1e:	f00d      	ret.n
+
+Disassembly of section .text.esp_wifi_register_rfid_locp_recv_cb:
+
+00000000 <esp_wifi_register_rfid_locp_recv_cb-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	g_ic
+
+00000004 <esp_wifi_register_rfid_locp_recv_cb>:
+   4:	023d      	mov.n	a3, a2
+   6:	006340        	rsil	a4, 3
+   9:	f27c      	movi.n	a2, -1
+   b:	638c      	beqz.n	a3, 15 <esp_wifi_register_rfid_locp_recv_cb+0x11>
+			b: R_XTENSA_SLOT0_OP	.text.esp_wifi_register_rfid_locp_recv_cb+0x15
+   d:	fffc21        	l32r	a2, 0 <esp_wifi_register_rfid_locp_recv_cb-0x4>
+			d: R_XTENSA_SLOT0_OP	.text.esp_wifi_register_rfid_locp_recv_cb
+  10:	556232        	s32i	a3, a2, 0x154
+  13:	020c      	movi.n	a2, 0
+  15:	13e640        	wsr.ps	a4
+  18:	f00d      	ret.n
+
+Disassembly of section .text.esp_wifi_unregister_rfid_locp_recv_cb:
+
+00000000 <esp_wifi_unregister_rfid_locp_recv_cb-0x4>:
+   0:	00 00 00 00 	
+			0: R_XTENSA_32	g_ic
+
+00000004 <esp_wifi_unregister_rfid_locp_recv_cb>:
+   4:	006320        	rsil	a2, 3
+   7:	fffe31        	l32r	a3, 0 <esp_wifi_unregister_rfid_locp_recv_cb-0x4>
+			7: R_XTENSA_SLOT0_OP	.text.esp_wifi_unregister_rfid_locp_recv_cb
+   a:	040c      	movi.n	a4, 0
+   c:	556342        	s32i	a4, a3, 0x154
+   f:	13e620        	wsr.ps	a2
+  12:	f00d      	ret.n
