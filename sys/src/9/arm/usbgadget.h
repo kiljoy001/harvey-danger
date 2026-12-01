@@ -102,4 +102,38 @@ unsigned usbgadget_dtxfsiz(int start, int depth);
 int	usbgadget_txfifo(int rx, int nptx, int index, int depth, int *start);
 int	usbgadget_data_fifo(int n);
 
+/*
+ * Console ring buffer and the in-memory fake UDC used by the host tests.
+ * The ring drops on full and counts the dropped bytes (usb-console.md §9);
+ * the fake runs a full enumeration sequence without hardware.
+ */
+typedef struct UsbRing UsbRing;
+struct UsbRing {
+	unsigned char *buf;
+	int size;
+	int head, tail, used;
+	int drop;
+};
+
+void	usbring_init(UsbRing *, unsigned char *, int);
+int	usbring_put(UsbRing *, const unsigned char *, int);
+int	usbring_get(UsbRing *, unsigned char *, int);
+int	usbring_used(UsbRing *);
+
+typedef struct UsbFake UsbFake;
+struct UsbFake {
+	UsbGadget g;
+	UsbRing in, out;	/* device -> host, host -> device */
+	int configured;
+};
+
+void	usbfake_init(UsbFake *, unsigned char *inbuf, int insz,
+		unsigned char *outbuf, int outsz);
+void	usbfake_reset(UsbFake *);
+int	usbfake_control(UsbFake *, UsbSetup *, unsigned char *, int, int *);
+int	usbfake_bulk_in(UsbFake *, const unsigned char *, int);
+int	usbfake_bulk_out(UsbFake *, unsigned char *, int);
+int	usbfake_host_write(UsbFake *, const unsigned char *, int);
+int	usbfake_host_read(UsbFake *, unsigned char *, int);
+
 #endif

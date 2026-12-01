@@ -240,6 +240,62 @@ main(void)
 		eq("txfifo good", usbgadget_data_fifo(4), 4);
 	}
 
+	/* Ring buffer and fake UDC, usb-console.md 13.1.4-5. */
+	{
+		unsigned char rb[8], ib[16], ob[16], x[128];
+		UsbRing r;
+		UsbFake f;
+		UsbSetup u;
+
+		memset(&r, 0, sizeof r);
+		usbring_init(&r, rb, sizeof rb);
+		eq("ring put 8", usbring_put(&r, (const unsigned char *)"abcdefgh", 8), 8);
+		eq("ring used 8", usbring_used(&r), 8);
+		eq("ring full put", usbring_put(&r, (const unsigned char *)"ij", 2), 0);
+		eq("ring drop", r.drop, 2);
+		eq("ring get 5", usbring_get(&r, x, 5), 5);
+		eq("ring order", memcmp(x, "abcde", 5), 0);
+		eq("ring put 4", usbring_put(&r, (const unsigned char *)"ijkl", 4), 4);
+		eq("ring get 7", usbring_get(&r, x, 7), 7);
+		eq("ring wrap", memcmp(x, "fghijkl", 7), 0);
+		eq("ring empty", usbring_get(&r, x, 1), 0);
+
+		memset(&r, 0, sizeof r);
+		eq("ring uninit put", usbring_put(&r, (const unsigned char *)"a", 1), 0);
+		eq("ring uninit drop", r.drop, 1);
+
+		/* Fake UDC: reset, descriptors, address, configure, bulk. */
+		usbfake_init(&f, ib, sizeof ib, ob, sizeof ob);
+		usbfake_reset(&f);
+		eq("fake before cfg", usbfake_bulk_in(&f, (const unsigned char *)"a", 1), -1);
+		u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0100, 0, 64 };
+		eq("fake dev rc", usbfake_control(&f, &u, x, sizeof x, &n),
+			UsbSetupOk);
+		eq("fake dev len", n, 18);
+		u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0200, 0, 255 };
+		eq("fake cfg rc", usbfake_control(&f, &u, x, sizeof x, &n),
+			UsbSetupOk);
+		eq("fake cfg len", n, UsbConfigDescLen);
+		u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0300, 0, 255 };
+		eq("fake str rc", usbfake_control(&f, &u, x, sizeof x, &n),
+			UsbSetupOk);
+		eq("fake str len", n, 4);
+		u = (UsbSetup){ 0x00, UsbReqSetAddress, 5, 0, 0 };
+		eq("fake addr rc", usbfake_control(&f, &u, x, sizeof x, &n),
+			UsbSetupOk);
+		eq("fake addr", f.g.address, 5);
+		u = (UsbSetup){ 0x00, UsbReqSetConfiguration, UsbConfigValue, 0, 0 };
+		eq("fake setcfg rc", usbfake_control(&f, &u, x, sizeof x, &n),
+			UsbSetupOk);
+		eq("fake configured", f.configured, 1);
+		eq("fake bulk in", usbfake_bulk_in(&f, (const unsigned char *)"abc", 3), 3);
+		eq("fake host read", usbfake_host_read(&f, x, 3), 3);
+		eq("fake bulk data", memcmp(x, "abc", 3), 0);
+		eq("fake host write", usbfake_host_write(&f, (const unsigned char *)"xyz", 3), 3);
+		eq("fake bulk out", usbfake_bulk_out(&f, x, 3), 3);
+		eq("fake out data", memcmp(x, "xyz", 3), 0);
+	}
+
 	if(fails)
 		printf("%d usbgadget case(s) FAILED\n", fails);
 	else

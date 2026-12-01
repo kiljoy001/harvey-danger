@@ -352,3 +352,148 @@ usbgadget_data_fifo(int n)
 {
 	return n >= 4 ? n : -1;
 }
+
+/* ---- console ring buffer ----------------------------------------------- */
+
+void
+usbring_init(UsbRing *r, unsigned char *buf, int size)
+{
+	if(r == 0)
+		return;
+	r->buf = buf;
+	r->size = size > 0 ? size : 0;
+	r->head = r->tail = r->used = r->drop = 0;
+}
+
+int
+usbring_put(UsbRing *r, const unsigned char *b, int n)
+{
+	int i, stored = 0;
+
+	if(r == 0 || b == 0 || n <= 0)
+		return 0;
+	if(r->buf == 0 || r->size <= 0){
+		r->drop += n;
+		return 0;
+	}
+	for(i = 0; i < n; i++){
+		if(r->used >= r->size){
+			r->drop += n - i;
+			break;
+		}
+		r->buf[r->head] = b[i];
+		r->head = (r->head + 1) % r->size;
+		r->used++;
+		stored++;
+	}
+	return stored;
+}
+
+int
+usbring_get(UsbRing *r, unsigned char *b, int n)
+{
+	int i, got = 0;
+
+	if(r == 0 || b == 0 || n <= 0)
+		return 0;
+	if(r->buf == 0 || r->size <= 0)
+		return 0;
+	for(i = 0; i < n; i++){
+		if(r->used == 0)
+			break;
+		b[i] = r->buf[r->tail];
+		r->tail = (r->tail + 1) % r->size;
+		r->used--;
+		got++;
+	}
+	return got;
+}
+
+int
+usbring_used(UsbRing *r)
+{
+	return r == 0 ? 0 : r->used;
+}
+
+/* ---- fake UDC ---------------------------------------------------------- */
+
+static void
+zerogadget(UsbFake *f)
+{
+	unsigned char *p = (unsigned char *)&f->g;
+	int i;
+
+	for(i = 0; i < (int)sizeof f->g; i++)
+		p[i] = 0;
+}
+
+void
+usbfake_init(UsbFake *f, unsigned char *inbuf, int insz,
+	unsigned char *outbuf, int outsz)
+{
+	zerogadget(f);
+	usbring_init(&f->in, inbuf, insz);
+	usbring_init(&f->out, outbuf, outsz);
+	f->configured = 0;
+}
+
+void
+usbfake_reset(UsbFake *f)
+{
+	unsigned char *ib, *ob;
+	int is, os;
+
+	ib = f->in.buf;
+	is = f->in.size;
+	ob = f->out.buf;
+	os = f->out.size;
+	zerogadget(f);
+	usbring_init(&f->in, ib, is);
+	usbring_init(&f->out, ob, os);
+	f->configured = 0;
+}
+
+int
+usbfake_control(UsbFake *f, UsbSetup *u, unsigned char *reply, int max,
+	int *replylen)
+{
+	int rc;
+
+	rc = usbgadget_setup(&f->g, u, reply, max, replylen);
+	if(rc == UsbSetupOk && u->type == 0x00 &&
+	   u->request == UsbReqSetConfiguration)
+		f->configured = u->value == UsbConfigValue;
+	return rc;
+}
+
+int
+usbfake_bulk_in(UsbFake *f, const unsigned char *b, int n)
+{
+	if(f == 0 || !f->configured)
+		return -1;
+	return usbring_put(&f->in, b, n);
+}
+
+int
+usbfake_bulk_out(UsbFake *f, unsigned char *b, int n)
+{
+	if(f == 0 || !f->configured)
+		return -1;
+	return usbring_get(&f->out, b, n);
+}
+
+int
+usbfake_host_write(UsbFake *f, const unsigned char *b, int n)
+{
+	if(f == 0)
+		return -1;
+	return usbring_put(&f->out, b, n);
+}
+
+int
+usbfake_host_read(UsbFake *f, unsigned char *b, int n)
+{
+	if(f == 0)
+		return -1;
+	return usbring_get(&f->in, b, n);
+}
