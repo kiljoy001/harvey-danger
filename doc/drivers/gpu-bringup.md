@@ -649,6 +649,39 @@ textured draws and the four solids), `fbd dma clean` on every draw,
 `HARVEY-ARM64 GPU QUAD PASS`, and `test_gpufs_fbd.py` reports `PASS: 7
 quad(s), 0 problem(s)`.  The log is `util/arm64/testdata/quad-fbd-hw22.log`.
 
+### DMA ownership audit
+
+`drvdma` chunks are cached, so every CPU write must be cleaned before the
+device reads it and every device write invalidated before the CPU reads it.
+After the run-21 fix, gpufs has no chunk left out:
+
+| chunk | CPU writes | clean before device | device writes | inval before CPU |
+|---|---|---|---|---|
+| page tables (`gpufs.c:618-621`) | `mmumap`, `mmuprogram_a64`, `mapgpu` | `mmuclean` `:603`, `:813`, `:1954`, `:1956` | - | - |
+| `job` (`:622`) | `runjob`, the tests | `:725`, `:918`, `:2143`, `:2534`, `:2592`, `:2646`, `:2715`, `:2785`, `:2828`, `:2890` | exception status | `:2718` |
+| `data` (`:623`) | sample tables, write-value | `:782`, `:856`, `:870`, `:2081`, `:2144`, `:2890` | write-value | `:785`, `:860`, `:873`, `:2939` |
+| draw pool | descriptors, shaders | `:1849` | job status | `:1283` (quad modes) |
+| tiler heap | `memset` `:1626` | `:1850` | tiler heap | `:1284` |
+| varying / position | `memset` `:1554` | `:1863-1864` | IDVS | `:1878-1879`, `:1905` |
+| blit source | texture fill `:1805` | `:1814` | - | - |
+| local scratch | `memset` `:2036` | `:2039` | clear job | `:2182` |
+
+rgafs: the command buffer is cleaned in `run()` (`rgafs.c:171`) after each
+caller fills it; the surface is cleaned before the test jobs
+(`rgafs.c:347`, `:398`), invalidated after every job (`:210`) and before the
+surface read (`:510`).  The one missing clean was the allocation-time
+`memset` of the surface (`rgafs.c:474`): a `fill` renders into it and a
+`blit` reads it, so the zeroing could be written back over the engine's
+output, the run-21 hazard.  It is now cleaned there too.
+
+One non-hazard finding, left for its own step: `mapgpu` allocates a fresh
+level-3 table chunk for every call and never frees it (`gpufs.c:1940`,
+`drvdmafree` is never called).  A quadtest reaches about 51 of drvkit's 64
+chunk slots (`Maxchunk`, `drvkit/drv.c:354`), so a second pass in the same
+process will exhaust the table (`drvdma: too many chunks`) and the draw
+will fail to map its buffers.  Reusing or freeing the previous table for a
+VA is the fix.
+
 ### Board run: the textured quad
 
 Image `fcc8c802…` is the one that was staged and passed run 22: the
@@ -715,6 +748,16 @@ completed, and the same log's tiler/frag lines say which job.
    fills/copies it, and a fence to wait on before the CPU path touches the
    same pixels.  `JS_CONFIG` already asks for end-of-job cache clean and
    invalidate, so completion means the pixels are in DRAM.
+   The next host-only slice is the shared surface: `gpufs` allocates a w×h
+   cached DMA surface, renders the textured quad into it with the
+   framebuffer's render target pointing at that surface instead of the
+   scanout, invalidates it and reads the four quadrant colours back from
+   the CPU; a ctl verb drives it and the log carries the target words and
+   the surface's clean/invalidate pair for the checker.  It changes only
+   the render-target base, stride and extent (the proven `RGB Render
+   Target`/`Framebuffer Parameters` fields, `pan_desc.c:pan_emit_fbd`), so
+   no register work is needed; the fence and the display handoff are the
+   board-timing half that follows.
 2. **GPU-backed display surfaces.**  Have `o9display` allocate its
    composited surface from the same DMA pool the GPU can map, blit with the
    GPU, and keep the CPU memdraw path as the fallback when submission fails.
