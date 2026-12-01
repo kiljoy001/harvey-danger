@@ -462,3 +462,50 @@ libc/userland/virt `exit=0`; QEMU virt all three `PASS`; goyave build
 (image 20666637 bytes); `test_gpufs_fbd.py` `exit=0` (now includes the
 surface fixtures); `test_rc`, `test_gpufs_ctl`, `test_dis` all
 `exit=0`; browser build `exit=1` on the same missing artifacts.
+
+### Step C4: esp9-re (`88f699ec0`)
+
+`esp9-re` had committed work (3 commits: the lmac swap, the clean-room
+wdev/FIQ/DMA implementation, and the B42 report/inventory) and its
+libpp host tests are explicit, so it was merged.  Merge `17c04172d`
+("merge esp9-re (esp8266-9p wdev and B42 report) into integration") was
+clean and additive (108 files under `esp8266-9p/`, no Harvey source
+touched).
+
+Host tests, run from `esp8266-9p/firmware/libpp` with the README's
+commands (`/tmp/opencode/esp9-hosttests.log`):
+
+```
+test_pp: test_pp: all tests passed
+test_esf_buf: test_esf_buf: all tests passed
+test_rate: test_rate: all tests passed
+test_trc_tables: test_trc_tables: all tests passed
+test_trc: test_trc: all tests passed
+test_ppqueue: test_ppqueue: all ok
+test_pm: PM: ALL PASS
+test_ifhw: IFHW: ALL PASS
+test_lmac: LMAC: ALL PASS
+test_wdev: WDEV: ALL PASS
+```
+
+Gate C4 (`/tmp/opencode/gate-C4.log`, at `17c04172d`): arm32
+libc/userland/virt `exit=0`; QEMU virt all three `PASS`; goyave build
+`exit=0`; all eleven host tests PASS; arm64 libc/emu/kernel `exit=0`
+(image 20666637 bytes); `test_gpufs_fbd.py` `exit=0`; `test_rc`,
+`test_gpufs_ctl`, `test_dis` all `exit=0`; browser build `exit=1` on the
+same missing libcxx/apex artifacts.
+
+## Final state after the 2026-11-30 follow-up
+
+`integration` is at the follow-up head.  Merges since the first sequence:
+`670d5e76d`/`c4851fd19` (infernode restore and test), `f0fd09fab`
+(dtb-pdma run-21/22), `ca5996727` (arm32-touch-irq `11d61992d`),
+`77c4c4851` (dtb-pdma off-screen surface `6879eda3a`), `17c04172d`
+(esp9-re `88f699ec0`).  Tips at merge time: `dtb-pdma` `6879eda3a`,
+`arm32-touch-irq` `11d61992d`, `esp9-re` `88f699ec0`; `disvm-threads`
+`8b22e6dbe`, `feature/vps-freeze` `6cbe228a9`, `feature/gpu` `ce9ecf00b`
+were already merged.  `dis32` and `feature/usb` remain unmerged (strict
+ancestors of newer tips).  `main` and `upstream-2022-main` are untouched;
+nothing was pushed.  The browser build remains blocked on building
+`libcxx`/`apex` artifacts, which fails identically at the pre-follow-up
+tip; it is a build-prerequisite gap, not a merge regression.
