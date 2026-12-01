@@ -19,6 +19,7 @@
 #include "usbbringup.h"
 #include "usbinit.h"
 #include "usbenum.h"
+#include "usbep0.h"
 #include "usbgadget.h"
 
 #ifdef BOARD_GOYAVE
@@ -179,6 +180,23 @@ usbgadgetstart(void)
 			print("usb: gadget connected, EP0 armed\n");
 		else
 			print("usb: gadget connect failed\n");
+
+		/* Kernel self-test of the EP0 handler (no FIFO/IRQ yet). */
+		{
+			UsbEp0 e;
+			unsigned char pkt[8] = { 0x80, 6, 0x00, 0x01,
+				0, 0, 64, 0 };
+			unsigned char b[64];
+			int k;
+
+			usbep0_init(&e, 1);
+			if(usbep0_setup(&e, pkt, 8) == 0 &&
+			   (k = usbep0_in(&e, b, sizeof b)) > 0)
+				print("usb: ep0 selftest device %d bytes state %d\n",
+					k, usbep0_state(&e));
+			else
+				print("usb: ep0 selftest failed\n");
+		}
 	}
 #else
 	print("usb: gadget no-connect (SftDiscon=1)\n");
