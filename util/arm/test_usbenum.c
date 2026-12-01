@@ -1,0 +1,77 @@
+#include <stdio.h>
+#include <string.h>
+#include "usbenum.h"
+
+static int fails;
+
+static void
+eq(char *what, unsigned got, unsigned want)
+{
+	if(got != want){
+		printf("FAIL %-22s got %#x want %#x\n", what, got, want);
+		fails++;
+	}
+}
+
+static void
+op(char *what, UsbInitOp *o, int i, int kind, unsigned reg, unsigned val)
+{
+	eq(what, (unsigned)o[i].op, (unsigned)kind);
+	eq(what, o[i].reg, reg);
+	eq(what, o[i].val, val);
+}
+
+int
+main(void)
+{
+	UsbGadget g;
+	UsbSetup u;
+	UsbInitOp o[8];
+	unsigned char d[64];
+	int n;
+
+	memset(&g, 0, sizeof g);
+	memset(d, 0, sizeof d);
+
+	/* Not configured: no endpoint activation. */
+	eq("before cfg", (unsigned)usbenum_config_ops(&g, o, 8),
+		(unsigned)-1);
+
+	/* Addressed, then configured, through the tested setup machine. */
+	u = (UsbSetup){ 0x00, UsbReqSetAddress, 5, 0, 0 };
+	eq("addr rc", (unsigned)usbgadget_setup(&g, &u, d, sizeof d, &n),
+		UsbSetupOk);
+	eq("addr", g.address, 5);
+	eq("addr cfg", g.configured, 0);
+	u = (UsbSetup){ 0x00, UsbReqSetConfiguration, UsbConfigValue, 0, 0 };
+	eq("cfg rc", (unsigned)usbgadget_setup(&g, &u, d, sizeof d, &n),
+		UsbSetupOk);
+	eq("cfg", g.configured, UsbConfigValue);
+
+	/* Full speed: FIFO 4/5 and the three DEPCTL activations. */
+	n = usbenum_config_ops(&g, o, 8);
+	eq("fs ops", n, 5);
+	op("fifo4", o, 0, UsbInitWrite, UsbRegDtxfiz4, 0x03000c30);
+	op("fifo5", o, 1, UsbInitWrite, UsbRegDtxfiz5, 0x03000f30);
+	op("notify", o, 2, UsbInitWrite, UsbRegDiepctl1, 0x114c800a);
+	op("bulk in", o, 3, UsbInitWrite, UsbRegDiepctl2, 0x11088040);
+	op("bulk out", o, 4, UsbInitWrite, UsbRegDoepctl2, 0x10088040);
+
+	/* High speed: 512-byte bulk packets, same notify. */
+	g.highspeed = 1;
+	n = usbenum_config_ops(&g, o, 8);
+	eq("hs ops", n, 5);
+	op("hs bulk in", o, 3, UsbInitWrite, UsbRegDiepctl2, 0x11088200);
+	op("hs bulk out", o, 4, UsbInitWrite, UsbRegDoepctl2, 0x10088200);
+	op("hs notify", o, 2, UsbInitWrite, UsbRegDiepctl1, 0x114c800a);
+
+	/* Buffer too small is reported, not overrun. */
+	eq("small buf", (unsigned)usbenum_config_ops(&g, o, 4),
+		(unsigned)-1);
+
+	if(fails)
+		printf("%d usbenum case(s) FAILED\n", fails);
+	else
+		printf("all usbenum cases PASS\n");
+	return fails != 0;
+}
