@@ -83,3 +83,19 @@ Same shape as the touch line (`touchirq_pure.c:49-56`, `timer.c:141-153`):
 | target (`GICD_ITARGETSR`) | `0x800 + 84 = 0x854` | `0x01010101` |
 | clear pending (`GICD_ICPENDR`) | `0x280 + (87/32)*4 = 0x288` | bit 23 |
 | enable (`GICD_ISENABLER`) | `0x100 + 8 = 0x108` | bit 23 |
+
+## 7. Bus reset, enumeration done, OUTEP complete
+
+| Event | Vendor | Our action |
+|---|---|---|
+| `GINTSTS.usbreset` (bit 12) | handler `dwc_otg_pcd_intr.c:834-1010`: flush TX/RX FIFOs and learning queue; `DAINTMSK` inep0/outep0; `DOEPMSK = setup\|xfercompl\|ahberr\|epdisabled`; `DIEPMSK = xfercompl\|timeout\|epdisabled\|ahberr\|intknepmis`; clear `DCFG.DevAddr`; clear the bit | `usbgrx_reset_seq` + `usbep0_init` |
+| `GINTSTS.enumdone` (bit 13) | handler `:1043-1064`: `dwc_otg_ep0_activate`, then `ep0_out_start` for cores >= 3.00a | `usbenum_connect_seq` (EP0 size + arm) |
+| `GINTSTS.outepintr` (bit 19) | `dwc_otg_pcd_handle_out_ep_intr` `:3863-3960`: clear `DOEPINTn` by write-1; EP0 transfer complete calls `handle_ep0` | clear `DOEPINT0` by write-1; when `xfercompl` and EP0 is in the status-OUT phase, `usbep0_out(e, nil, 0)` |
+| status phase complete | `handle_ep0` `EP0_IN_STATUS_PHASE`/`EP0_OUT_STATUS_PHASE`: `ep0_complete_request`, state IDLE | the same `usbep0_out` returns the pure machine to `UsbEp0Idle` |
+| other observed `GINTSTS` bits | write-1-to-clear | written back once, so unserviced level bits cannot storm the GIC |
+
+`DAINT` bits are inep0 = 0 and outep0 = 16 (`dwc_otg_regs.h:1353-1383`);
+`DOEPINT.xfercompl` is bit 0 (`:1299-1320`).  `GINTMSK` already enables
+`usbreset`, `enumdone`, `inepint` and `outepintr` through
+`usbinit_seq`; the missing piece was the endpoint mask (`DAINTMSK` was
+left 0) and clearing the endpoint bits.
