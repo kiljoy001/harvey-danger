@@ -274,6 +274,62 @@ usb_fmt_usbref(char *b, int n, unsigned v)
 	return i;
 }
 
+/*
+ * USB_REF_CFG is at AP clock base + 0x60.  The AP clock block is
+ * 0x71200000 (SPRD_APBCKG_PHYS, __hardware-sc8830.h:427-428); the APB
+ * register block is 0x71300000 (:431-432).  Reading 0x71300060 reads an
+ * unrelated APB register, which is the bug this function prevents.
+ */
+unsigned
+usb_refcfg_addr(int board)
+{
+	return board ? 0x71200060 : 0x90080060;
+}
+
+/*
+ * PHY tune fields, vendor __regs_ap_apb.h:87-97.  The DTS value 0x44073135
+ * decodes to OTG=4, COMPDIS=4, PREEMPPULSE=0, TXREST=1, TXHSXV=3,
+ * TXVREF=3, PREEMPAMP=0, TXRISE=1, TXFSLS=3, SQRX=5.
+ */
+unsigned
+usb_phytune_field(unsigned v, int field)
+{
+	switch(field){
+	case UsbTuneOtg:	return (v >> 28) & 7;
+	case UsbTuneCompdis:	return (v >> 24) & 7;
+	case UsbTunePreempPulse:	return (v >> 20) & 1;
+	case UsbTuneTxRest:	return (v >> 18) & 3;
+	case UsbTuneTxHsxv:	return (v >> 16) & 3;
+	case UsbTuneTxVref:	return (v >> 12) & 0xf;
+	case UsbTunePreempAmp:	return (v >> 10) & 3;
+	case UsbTuneTxRise:	return (v >> 8) & 3;
+	case UsbTuneTxFsls:	return (v >> 4) & 0xf;
+	case UsbTuneSqrx:	return v & 7;
+	}
+	return 0;
+}
+
+int
+usb_fmt_phytune(char *b, int n, unsigned v)
+{
+	int i = 0;
+
+	ps(b, n, &i, "phytune 0x");
+	px(b, n, &i, v, 8);
+	pf(b, n, &i, "otg", usb_phytune_field(v, UsbTuneOtg));
+	pf(b, n, &i, "compdis", usb_phytune_field(v, UsbTuneCompdis));
+	pf(b, n, &i, "preemppulse",
+		usb_phytune_field(v, UsbTunePreempPulse));
+	pf(b, n, &i, "txrest", usb_phytune_field(v, UsbTuneTxRest));
+	pf(b, n, &i, "txhsxv", usb_phytune_field(v, UsbTuneTxHsxv));
+	pf(b, n, &i, "txvref", usb_phytune_field(v, UsbTuneTxVref));
+	pf(b, n, &i, "preempamp", usb_phytune_field(v, UsbTunePreempAmp));
+	pf(b, n, &i, "txrise", usb_phytune_field(v, UsbTuneTxRise));
+	pf(b, n, &i, "txfsls", usb_phytune_field(v, UsbTuneTxFsls));
+	pf(b, n, &i, "sqrx", usb_phytune_field(v, UsbTuneSqrx));
+	return i;
+}
+
 int
 usb_fmt_ahb(char *b, int n, unsigned eb, unsigned rst)
 {

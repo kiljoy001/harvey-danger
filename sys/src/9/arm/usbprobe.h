@@ -48,6 +48,33 @@ int	usb_fmt_dctl(char *, int, unsigned);
 int	usb_fmt_dcfg(char *, int, unsigned);
 int	usb_fmt_dsts(char *, int, unsigned);
 int	usb_fmt_usbref(char *, int, unsigned);
+
+/*
+ * PHY tune fields (vendor __regs_ap_apb.h:87-97).  The goyave DTS value is
+ * 0x44073135 (sprd-scx35_goyave3g_rev04.dts:569).  The decoder is pure so
+ * the field positions are tested rather than copied from a table.
+ */
+enum {
+	UsbTuneOtg,
+	UsbTuneCompdis,
+	UsbTunePreempPulse,
+	UsbTuneTxRest,
+	UsbTuneTxHsxv,
+	UsbTuneTxVref,
+	UsbTunePreempAmp,
+	UsbTuneTxRise,
+	UsbTuneTxFsls,
+	UsbTuneSqrx,
+};
+unsigned usb_phytune_field(unsigned v, int field);
+int	usb_fmt_phytune(char *, int, unsigned);
+
+/*
+ * USB_REF_CFG is in the AP clock block: 0x71200060 on goyave.  The APB
+ * register block (0x71300000) is a different window; reading +0x60 there
+ * is an unrelated register.  board: 1 = goyave, 0 = QEMU virt.
+ */
+unsigned usb_refcfg_addr(int board);
 int	usb_fmt_ahb(char *, int, unsigned eb, unsigned rst);
 int	usb_fmt_gpio(char *, int, unsigned data, unsigned dir, unsigned dmsk,
 		unsigned inen, unsigned ris, unsigned mis);

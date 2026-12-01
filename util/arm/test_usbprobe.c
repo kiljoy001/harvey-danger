@@ -245,6 +245,29 @@ main(void)
 		eq("smbus nack value", v, 0);
 	}
 
+	/* PHY tune fields, vendor __regs_ap_apb.h:87-97, value from the
+	 * goyave DTS at sprd-scx35_goyave3g_rev04.dts:569. */
+	{
+		unsigned v = 0x44073135;
+
+		eq("tune otg", usb_phytune_field(v, UsbTuneOtg), 4);
+		eq("tune compdis", usb_phytune_field(v, UsbTuneCompdis), 4);
+		eq("tune preemppulse",
+		    usb_phytune_field(v, UsbTunePreempPulse), 0);
+		eq("tune txrest", usb_phytune_field(v, UsbTuneTxRest), 1);
+		eq("tune txhsxv", usb_phytune_field(v, UsbTuneTxHsxv), 3);
+		eq("tune txvref", usb_phytune_field(v, UsbTuneTxVref), 3);
+		eq("tune preempamp",
+		    usb_phytune_field(v, UsbTunePreempAmp), 0);
+		eq("tune txrise", usb_phytune_field(v, UsbTuneTxRise), 1);
+		eq("tune txfsls", usb_phytune_field(v, UsbTuneTxFsls), 3);
+		eq("tune sqrx", usb_phytune_field(v, UsbTuneSqrx), 5);
+	}
+
+	/* AP clock block vs APB register block (__hardware-sc8830.h:427,431). */
+	eq("refcfg goyave", usb_refcfg_addr(1), 0x71200060);
+	eq("refcfg virt", usb_refcfg_addr(0), 0x90080060);
+
 	if(fails)
 		printf("%d usb probe case(s) FAILED\n", fails);
 	else

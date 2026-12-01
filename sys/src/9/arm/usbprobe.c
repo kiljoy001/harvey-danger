@@ -110,6 +110,12 @@ enum {
 	MuicAddr	= 0x14,		/* DTS:150 */
 };
 
+#ifdef BOARD_GOYAVE
+#define ProbeBoard	1
+#else
+#define ProbeBoard	0
+#endif
+
 #define GPIOREG(n)	(GpioBase + ((n) / 16) * GPIO_GROUP)
 #define GPIOBIT(n)	(1u << ((n) % 16))
 
@@ -228,8 +234,14 @@ usbregs(void)
 	print("usb: %s\n", b);
 
 	/* PHY tune is read, never written by the probe. */
-	print("usb: phytune 0x%08x\n", hwrd(ApbReg + UsbPhyTune, "usb"));
-	usb_fmt_usbref(b, sizeof b, hwrd(ApbReg + UsbRefCfg, "usb"));
+	{
+		u32 tune;
+
+		tune = hwrd(ApbReg + UsbPhyTune, "usb");
+		usb_fmt_phytune(b, sizeof b, tune);
+		print("usb: %s\n", b);
+	}
+	usb_fmt_usbref(b, sizeof b, hwrd(usb_refcfg_addr(ProbeBoard), "usb"));
 	print("usb: %s\n", b);
 	usb_fmt_ahb(b, sizeof b, hwrd(ApAhb + 0x00, "usb"),
 		hwrd(ApAhb + 0x04, "usb"));
