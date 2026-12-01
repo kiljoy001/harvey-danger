@@ -216,6 +216,30 @@ main(void)
 			UsbSetupStall);
 	}
 
+	/* Endpoint/FIFO encoder, usb-console.md 13.1.3. */
+	{
+		/* DEPCTL bits: mps 0:10, eptype 18:19, txfnum 22:25,
+		 * snak 27, epena 31; usbactep 15 for data EPs. */
+		eq("ep0 out arm", usbgadget_depctl(0, UsbEpControl, 64, 0, 1,
+			1, 1), 0x88000000);
+		eq("bulk in", usbgadget_depctl(1, UsbEpBulk, 64, 4, 0, 1, 0),
+			0x81088040);
+		eq("bulk out", usbgadget_depctl(0, UsbEpBulk, 64, 0, 0, 1, 1),
+			0x88088040);
+		eq("notify in", usbgadget_depctl(1, UsbEpInterrupt, 10, 4, 0,
+			1, 0), 0x810c800a);
+
+		/* FIFO plan: 800 RX, 16 NP TX, 768 per data TX; FIFO 4 starts
+		 * at 800+16+3*768 = 3120. */
+		eq("grxfsiz", usbgadget_grxfsiz(800), 800);
+		eq("gnptxfsiz", usbgadget_gnptxfsiz(800, 16), 0x00100320);
+		eq("dtxfsiz", usbgadget_dtxfsiz(3120, 768), 0x03000c30);
+		eq("txfifo start", usbgadget_txfifo(800, 16, 4, 768, &n), 0);
+		eq("txfifo value", n, 3120);
+		eq("txfifo bad", usbgadget_data_fifo(3), -1);
+		eq("txfifo good", usbgadget_data_fifo(4), 4);
+	}
+
 	if(fails)
 		printf("%d usbgadget case(s) FAILED\n", fails);
 	else

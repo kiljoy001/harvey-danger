@@ -81,4 +81,25 @@ struct UsbGadget {
 int	usbgadget_setup(UsbGadget *, UsbSetup *, unsigned char *reply,
 		int max, int *replylen);
 
+/*
+ * Endpoint-control and FIFO encoders, from dwc_otg_regs.h:1529-1621
+ * (DEPCTL fields) and :572-580 (FIFO size), with the vendor FIFO plan at
+ * dwc_otg_cil.c:1700-1790 and dwc_otg_pcd.c:1424-1480.  SCX35 reserves
+ * TX FIFO 1..3 ("first 3 txfifos are 0x40 in shark", dwc_otg_cil.c:1709-1713).
+ */
+enum {
+	UsbEpControl	= 0,
+	UsbEpIso	= 1,
+	UsbEpBulk	= 2,
+	UsbEpInterrupt	= 3,
+};
+
+unsigned usbgadget_depctl(int in, int eptype, int maxpkt, int fifo, int ep0,
+		int enable, int snak);
+unsigned usbgadget_grxfsiz(int rx);
+unsigned usbgadget_gnptxfsiz(int rx, int nptx);
+unsigned usbgadget_dtxfsiz(int start, int depth);
+int	usbgadget_txfifo(int rx, int nptx, int index, int depth, int *start);
+int	usbgadget_data_fifo(int n);
+
 #endif

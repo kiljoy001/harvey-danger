@@ -289,3 +289,66 @@ usbgadget_setup(UsbGadget *g, UsbSetup *u, unsigned char *reply, int max,
 
 	return UsbSetupStall;
 }
+
+/* ---- endpoint / FIFO encoders ----------------------------------------- */
+
+unsigned
+usbgadget_depctl(int in, int eptype, int maxpkt, int fifo, int ep0,
+	int enable, int snak)
+{
+	unsigned v = 0;
+
+	if(!ep0){
+		v |= (unsigned)(maxpkt & 0x7ff);	/* mps 0:10 */
+		v |= 1u << 15;				/* usbactep */
+	}
+	v |= (unsigned)(eptype & 3) << 18;		/* eptype 18:19 */
+	if(in)
+		v |= (unsigned)(fifo & 0xf) << 22;	/* txfnum 22:25 */
+	if(snak)
+		v |= 1u << 27;
+	if(enable)
+		v |= 1u << 31;
+	return v;
+}
+
+unsigned
+usbgadget_grxfsiz(int rx)
+{
+	return (unsigned)(rx & 0xffff);
+}
+
+unsigned
+usbgadget_gnptxfsiz(int rx, int nptx)
+{
+	return ((unsigned)(nptx & 0xffff) << 16) | (unsigned)(rx & 0xffff);
+}
+
+unsigned
+usbgadget_dtxfsiz(int start, int depth)
+{
+	return ((unsigned)(depth & 0xffff) << 16) |
+		(unsigned)(start & 0xffff);
+}
+
+/* First data TX FIFO is 4: FIFO 1..3 are reserved on SCX35. */
+int
+usbgadget_txfifo(int rx, int nptx, int index, int depth, int *start)
+{
+	int s, i;
+
+	if(index < 1 || depth <= 0)
+		return -1;
+	s = rx + nptx;
+	for(i = 1; i < index; i++)
+		s += depth;
+	if(start != 0)
+		*start = s;
+	return 0;
+}
+
+int
+usbgadget_data_fifo(int n)
+{
+	return n >= 4 ? n : -1;
+}
