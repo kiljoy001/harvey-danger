@@ -38,7 +38,7 @@ main(void)
 {
 	UsbGrxStatus s;
 	UsbGrxGicOp g[8];
-	UsbInitOp o[4];
+	UsbInitOp o[16];
 	UsbEp0 e;
 	unsigned char buf[80], b[64];
 	int n, k;
@@ -93,6 +93,19 @@ main(void)
 	eq("ack op", o[1].op, UsbInitWrite);
 	eq("ack reg", o[1].reg, UsbRegGintsts);
 	eq("ack val", o[1].val, UsbGintRxFlvl);
+
+	/* Bus reset arms the EP0 endpoint masks and clears DevAddr
+	 * (dwc_otg_pcd_intr.c:901-1000). */
+	n = usbgrx_reset_seq(o, 16);
+	eq("reset n", n, 10);
+	eq("reset tx flush", o[0].val, UsbGrstTxAll);
+	eq("reset rx flush", o[2].val, UsbGrstRxfflsh);
+	eq("reset intknq", o[4].val, UsbGrstIntknq);
+	eq("reset daint", o[6].val, 0x00010001);
+	eq("reset doepmsk", o[7].val, 0x0f);
+	eq("reset diepmsk", o[8].val, 0x2f);
+	eq("reset dcfa", o[9].reg, UsbRegDcfg);
+	eq("reset dcfg mask", o[9].val, 0x3f8);
 
 	/* SETUP_UPDT feeds usbep0_setup: GET_DESCRIPTOR device. */
 	usbep0_init(&e, 1);

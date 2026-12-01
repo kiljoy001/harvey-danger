@@ -58,4 +58,13 @@ int	usbgrx_gic_seq(UsbGrxGicOp *, int max);
 int	usbgrx_mask_seq(UsbInitOp *, int max);
 int	usbgrx_unmask_seq(UsbInitOp *, int max);
 
+/*
+ * USB bus reset, from dwc_otg_pcd_handle_usb_reset_intr
+ * (dwc_otg_pcd_intr.c:834-1010): flush FIFOs, arm the EP0 endpoint
+ * masks (DAINTMSK inep0/outep0, DOEPMSK setup|xfercompl|ahberr|
+ * epdisabled, DIEPMSK xfercompl|timeout|epdisabled|ahberr|intknepmis)
+ * and clear DCFG.DevAddr.
+ */
+int	usbgrx_reset_seq(UsbInitOp *, int max);
+
 #endif
