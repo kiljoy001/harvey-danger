@@ -169,7 +169,20 @@ usbgadgetstart(void)
 		print("usb: gadget ep0..2 armed, FIFO 4/5\n");
 	}
 
+#ifdef ARM32USBNUM
+	{
+		UsbInitOp c[8];
+		int cn;
+
+		cn = usbenum_connect_seq(c, nelem(c));
+		if(usbinit_run(c, cn, &bus) == 0)
+			print("usb: gadget connected, EP0 armed\n");
+		else
+			print("usb: gadget connect failed\n");
+	}
+#else
 	print("usb: gadget no-connect (SftDiscon=1)\n");
+#endif
 	splx(pl);
 }
 #endif

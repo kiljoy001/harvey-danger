@@ -24,4 +24,14 @@ enum {
  * the buffer is too small, or the gadget is unset. */
 int	usbenum_config_ops(UsbGadget *, UsbInitOp *, int max);
 
+/*
+ * Next bring-up stages: connect (clear DCTL.SftDiscon, re-arm EP0 OUT)
+ * and the per-SETUP register ops (SET_ADDRESS updates DCFG.DevAddr;
+ * SET_CONFIGURATION runs the endpoint/FIFO sequence).  Vendor:
+ * dwc_otg_cil.c:1967-1978 (SftDiscon), dwc_otg_pcd_intr.c:734-801
+ * (EP0 arm), :1714-1732 (SET_ADDRESS), composite.c:629-723 (set_config).
+ */
+int	usbenum_connect_seq(UsbInitOp *, int max);
+int	usbenum_setup_ops(UsbGadget *, UsbSetup *, UsbInitOp *, int max);
+
 #endif
