@@ -1064,9 +1064,12 @@ def main() -> int:
     if len(sys.argv) == 1:
         base = Path(__file__).with_name("testdata")
         ok = run((base / "quad-fbd.log").read_text(errors="replace"))
-        # The real board logs: run 19 (the first all-six-vertex pass) and run
-        # 20 (the blended quad over blue).
+        # The real board logs: run 19 (the first all-six-vertex pass), run 20
+        # (the blended quad over blue) and the fixed variants.  The run-21
+        # log is the negative fixture the self-test uses.
         for hw in sorted(base.glob("quad-fbd-hw*.log")):
+            if "bad" in hw.name:
+                continue
             ok = run(hw.read_text(errors="replace")) and ok
         return 0 if ok else 1
 
