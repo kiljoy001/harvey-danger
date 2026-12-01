@@ -29,6 +29,34 @@ int	usb_i2c_put(UsbBus *, unsigned char b);	/* 0 ack, 1 nack */
 int	usb_i2c_get(UsbBus *, unsigned char *b, int ack);
 int	usb_smbus_read(UsbBus *, int addr, unsigned char reg,
 		unsigned char *val);		/* 0, -1 addr, -2 read addr */
+int	usb_i2c_recover(UsbBus *);		/* 9 clocks if SDA is low */
+int	usb_smbus_scan(UsbBus *, unsigned char *found, int max);
+
+/*
+ * MUIC pin-power bring-up: pins 150/151 are group 4 of the sprd,pinctrl
+ * map = vddsim2 (stock.dts:1700-1706; pin_switch.c:415-450).  Enable the
+ * rail and its 3.3 V pad select before any MUIC read.
+ */
+enum {
+	MuicPowClear = 0,
+	MuicPowSet,
+	MuicPowDelay,
+};
+
+enum {
+	MuicBankAna = 0,
+	MuicBankPin,
+};
+
+typedef struct MuicPowerOp MuicPowerOp;
+struct MuicPowerOp {
+	int op;
+	int bank;
+	unsigned off;
+	unsigned val;
+};
+
+int	usbmuic_power_seq(MuicPowerOp *, int max);
 
 /*
  * ADI readback mask: adi.c:__adi_init() derives it from GSSI_CFG0

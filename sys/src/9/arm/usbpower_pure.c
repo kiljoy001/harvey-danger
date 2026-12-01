@@ -38,6 +38,6 @@ usbpower_seq(UsbPowerOp *ops, int max)
 	n = addop(ops, max, n, UsbPowDelay, 0, 0, 5000);
 	n = addop(ops, max, n, UsbPowClear, UsbBankAhb, 0x04, 0xe0);
 	n = addop(ops, max, n, UsbPowDelay, 0, 0, 3000);
-	n = addop(ops, max, n, UsbPowWrite, UsbBankApb, 0x08, 0x44073135);
+	n = addop(ops, max, n, UsbPowWrite, UsbBankApb, 0x08, UsbPhyTuneVal);
 	return n;
 }

@@ -150,12 +150,13 @@ vendor's: `sec-reboot.c:93` (INFORM2 `0x12345678`), `:105-106` (INFORM3
 `system.h:24-28` -> `sprd_set_reboot_mode()` (`watchdog.c:47-49`) and
 `sprd_turnon_watchdog(50)` (`watchdog.c:55-70`).
 
-The path is **default in every goyave image** now: `#c/reboot` with
-`download`, panic/fault through `hardhalt()`, and the hang watchdog armed
-at boot.  `ARM32NODOWNLOAD=1` is the only opt-out: it disables the
-automatic panic/fault and hang arms (the explicit `#c/reboot download`
-command remains).  `ARM32TESTREBOOTDL=1` remains only as a build-only
-15 s countdown for a proof flash.
+`#c/reboot` with `download` and panic/fault through `hardhalt()` are
+default.  The **hang watchdog is opt-in only** (`ARM32WATCHDOG=1`): the
+21:08 probe image with it on by default looped, so it must not arm until
+the kick and the magic sequence are proven on hardware.
+`ARM32NODOWNLOAD=1` also disables the automatic panic/fault arm (the
+explicit `#c/reboot download` command remains).  `ARM32TESTREBOOTDL=1`
+remains only as a build-only 15 s countdown.
 
 - `arm32rebootdownload()`: disable interrupts, switch `TTBR0` to the
   kernel L1, write INFORM2/INFORM3, `dsb`, write `ANA_RST_STATUS` 0x40,

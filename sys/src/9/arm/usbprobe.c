@@ -23,6 +23,7 @@
 #include "fns.h"
 #include "hwguard.h"
 #include "usbprobe.h"
+#include "usbpower.h"
 
 #ifdef BOARD_GOYAVE
 enum {
@@ -198,6 +199,13 @@ usbpower(void)
 	hwwr(ApAhb + 0x04, v & ~(UsbRst | UtmiRst | PhyRst), "usb");
 	delay(3);
 
+	/* PHY tune: the vendor writes the DTS tune_value after the resets
+	 * (usb_hw.c:150-172; DTS:569).  The read-only probe previously left
+	 * it at 0; write and read back. */
+	hwwr(ApbReg + UsbPhyTune, UsbPhyTuneVal, "usb");
+	print("usb: phytune write %#x -> %#08x\n", UsbPhyTuneVal,
+		hwrd(ApbReg + UsbPhyTune, "usb"));
+
 	/* ADI and GPIO/EIC block clocks (adi.c:351; gpio-eic.c:654). */
 	v = hwrd(AonApb + Eb0, "usb");
 	hwwr(AonApb + Eb0, v | AdiEb | GpioEb | EicEb, "usb");
@@ -349,6 +357,23 @@ muicinit(void)
 }
 
 static void
+muicstate(char *tag)
+{
+	u32 a = GPIOREG(GpioSda), c = GPIOREG(GpioScl);
+
+	print("usb: muic %s sda %d scl %d dmsk %d/%d dir %d/%d inen %d/%d\n",
+		tag,
+		(hwrd(a + GPIO_DATA, "usb") & GPIOBIT(GpioSda)) != 0,
+		(hwrd(c + GPIO_DATA, "usb") & GPIOBIT(GpioScl)) != 0,
+		(hwrd(a + GPIO_DMSK, "usb") & GPIOBIT(GpioSda)) != 0,
+		(hwrd(c + GPIO_DMSK, "usb") & GPIOBIT(GpioScl)) != 0,
+		(hwrd(a + GPIO_DIR, "usb") & GPIOBIT(GpioSda)) != 0,
+		(hwrd(c + GPIO_DIR, "usb") & GPIOBIT(GpioScl)) != 0,
+		(hwrd(a + GPIO_INEN, "usb") & GPIOBIT(GpioSda)) != 0,
+		(hwrd(c + GPIO_INEN, "usb") & GPIOBIT(GpioScl)) != 0);
+}
+
+static void
 muicread(UsbBus *bus, char *name, int reg)
 {
 	char b[96];
@@ -374,6 +399,20 @@ usbmuic(void)
 	bus.get = bbget;
 	bus.delay = bbdelay;
 	bus.aux = nil;
+	muicstate("idle");
+	rc = usb_i2c_recover(&bus);
+	print("usb: muic recover %d\n", rc);
+	muicstate("after recover");
+	{
+		unsigned char found[16];
+		int i, n;
+
+		n = usb_smbus_scan(&bus, found, sizeof found);
+		print("usb: muic scan");
+		for(i = 0; i < n; i++)
+			print(" %02x", found[i]);
+		print(" (%d)\n", n);
+	}
 
 	muicread(&bus, "chip_id", 0x01);
 	muicread(&bus, "control", 0x02);
@@ -417,6 +456,13 @@ usbprobe(void)
 	usbregs();
 	usbgpio();
 	usbmuic();
-	print("usb: probe done\n");
+	/* Keep the identity visible: print it last and hold the panel. */
+	print("usb: GHWCFG2 %#08x GHWCFG3 %#08x GHWCFG4 %#08x GSNPSID %#08x\n",
+		hwrd(OtgBase + Ghwcfg2, "usb"),
+		hwrd(OtgBase + Ghwcfg3, "usb"),
+		hwrd(OtgBase + Ghwcfg4, "usb"),
+		hwrd(OtgBase + Gsnpsid, "usb"));
+	print("usb: probe done, pausing 15 s\n");
+	microdelay(15 * 1000 * 1000);
 	splx(spl);
 }

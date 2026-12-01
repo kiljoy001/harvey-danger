@@ -216,10 +216,14 @@ userprobe(void *arg)
 	/* Power/clock/reset, core init, fake SET_CONFIGURATION; no connect. */
 	usbgadgetstart();
 #endif
-#if defined(BOARD_GOYAVE) && !defined(ARM32NODOWNLOAD)
-	/* Default on every goyave image: magic first, then the hang watchdog.
-	 * ARM32NODOWNLOAD is the opt-out; the explicit command stays. */
-	arm32watchdoginit();
+#if defined(BOARD_GOYAVE) && defined(ARM32WATCHDOG)
+	/* Opt-in only: ARM32WATCHDOG=1.  The default image must not arm the
+	 * hang watchdog until the kick/magic are proven on hardware. */
+	if(arm32watchdoginit() == 0){
+#ifdef ARM32TESTHANG
+		arm32hangtest();
+#endif
+	}
 #endif
 #if defined(ARM32TESTREBOOTDL) && defined(BOARD_GOYAVE)
 	arm32rebootdltest();

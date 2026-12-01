@@ -39,3 +39,43 @@ usbenum_config_ops(UsbGadget *g, UsbInitOp *ops, int max)
 		usbgadget_depctl(0, UsbEpBulk, maxpkt, 0, 0, 0, 0) | d0, 0);
 	return n;
 }
+
+/*
+ * Connect and per-SETUP register ops.  Connect clears DCTL.SftDiscon
+ * (dwc_otg_cil.c:1967-1978) and re-arms EP0 OUT (dwc_otg_pcd_intr.c:
+ * 734-801).  SET_ADDRESS updates DCFG.DevAddr (dwc_otg_pcd_intr.c:
+ * 1714-1732); SET_CONFIGURATION runs the endpoint/FIFO sequence.
+ */
+int
+usbenum_connect_seq(UsbInitOp *ops, int max)
+{
+	int n = 0;
+
+	if(ops == 0)
+		return -1;
+	n = addop(ops, max, n, UsbInitAnd, UsbRegDctl, UsbDctlSftDiscon, 0);
+	n = addop(ops, max, n, UsbInitWrite, UsbRegDoeptsiz0,
+		UsbDoeptsiz0, 0);
+	n = addop(ops, max, n, UsbInitWrite, UsbRegDoepctl0,
+		UsbDoepctl0Arm, 0);
+	return n;
+}
+
+int
+usbenum_setup_ops(UsbGadget *g, UsbSetup *u, UsbInitOp *ops, int max)
+{
+	int n = 0;
+
+	if(g == 0 || u == 0 || ops == 0 || max <= 0)
+		return -1;
+	if(u->type == 0x00 && u->request == UsbReqSetAddress){
+		n = addop(ops, max, n, UsbInitAnd, UsbRegDcfg, 0x3f8, 0);
+		n = addop(ops, max, n, UsbInitOr, UsbRegDcfg,
+			(unsigned)(u->value & 0x7f) << 3, 0);
+		return n;
+	}
+	if(u->type == 0x00 && u->request == UsbReqSetConfiguration &&
+	   u->value == UsbConfigValue)
+		return usbenum_config_ops(g, ops, max);
+	return 0;
+}

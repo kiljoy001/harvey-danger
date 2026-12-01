@@ -69,6 +69,34 @@ main(void)
 	eq("small buf", (unsigned)usbenum_config_ops(&g, o, 4),
 		(unsigned)-1);
 
+	/* Connect: clear SftDiscon, re-arm EP0 OUT. */
+	n = usbenum_connect_seq(o, 8);
+	eq("connect n", n, 3);
+	op("connect sftdiscon", o, 0, UsbInitAnd, UsbRegDctl, UsbDctlSftDiscon);
+	op("connect ep0 size", o, 1, UsbInitWrite, UsbRegDoeptsiz0,
+		UsbDoeptsiz0);
+	op("connect ep0 arm", o, 2, UsbInitWrite, UsbRegDoepctl0,
+		UsbDoepctl0Arm);
+
+	/* SET_ADDRESS -> DCFG.DevAddr clear/set; SET_CONFIG -> EP ops. */
+	memset(&g, 0, sizeof g);
+	u = (UsbSetup){ 0x00, UsbReqSetAddress, 5, 0, 0 };
+	eq("setup addr rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+		UsbSetupOk);
+	n = usbenum_setup_ops(&g, &u, o, 8);
+	eq("addr ops", n, 2);
+	op("addr clr", o, 0, UsbInitAnd, UsbRegDcfg, 0x3f8);
+	op("addr set", o, 1, UsbInitOr, UsbRegDcfg, 5 << 3);
+	u = (UsbSetup){ 0x00, UsbReqSetConfiguration, UsbConfigValue, 0, 0 };
+	eq("setup cfg rc", usbgadget_setup(&g, &u, d, sizeof d, &n),
+		UsbSetupOk);
+	n = usbenum_setup_ops(&g, &u, o, 8);
+	eq("cfg ops", n, 5);
+	op("cfg fifo4", o, 0, UsbInitWrite, UsbRegDtxfiz4, 0x03000c30);
+	u = (UsbSetup){ 0x80, UsbReqGetDescriptor, 0x0100, 0, 64 };
+	n = usbenum_setup_ops(&g, &u, o, 8);
+	eq("desc ops", n, 0);
+
 	if(fails)
 		printf("%d usbenum case(s) FAILED\n", fails);
 	else

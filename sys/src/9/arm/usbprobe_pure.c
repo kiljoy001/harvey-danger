@@ -548,3 +548,83 @@ usb_smbus_read(UsbBus *b, int addr, unsigned char reg, unsigned char *val)
 	usb_i2c_stop(b);
 	return 0;
 }
+
+/*
+ * Bus recovery: if SDA is held low, clock SCL up to 9 times and issue a
+ * STOP.  Vendor i2c-gpio has no explicit recovery in the binding, but a
+ * stuck bus from a previous incomplete transfer is the first thing the
+ * probe must exclude before it blames the MUIC.
+ */
+int
+usb_i2c_recover(UsbBus *b)
+{
+	int i;
+
+	if(b == 0 || b->set == 0 || b->get == 0)
+		return -1;
+	if(b->get(b, UsbSda) & 1){
+		line(b, UsbScl, 1);
+		return 0;
+	}
+	for(i = 0; i < 9; i++){
+		line(b, UsbScl, 0);
+		line(b, UsbScl, 1);
+		if(b->get(b, UsbSda) & 1)
+			break;
+	}
+	usb_i2c_stop(b);
+	return (b->get(b, UsbSda) & 1) ? 0 : -1;
+}
+
+/* Address-only scan (START, address write, STOP); no register/data write. */
+int
+usb_smbus_scan(UsbBus *b, unsigned char *found, int max)
+{
+	int a, n = 0;
+
+	if(b == 0 || found == 0 || max <= 0)
+		return -1;
+	for(a = 0x08; a < 0x78; a++){
+		usb_i2c_start(b);
+		if(usb_i2c_put(b, (unsigned char)((a << 1) | 0)) == 0 &&
+		   n < max)
+			found[n++] = a;
+		usb_i2c_stop(b);
+	}
+	return n;
+}
+
+/*
+ * MUIC power before any read: pins 150/151 are group 4 of the sprd,pinctrl
+ * map = vddsim2 (stock.dts:1700-1706; pin_switch.c:415-450).  PD bit 3
+ * at 0x40038814, voltage bits 15:8 at 0x4003882c; 3.3 V trim 0xd2.  The
+ * pin-switch register 0x40284010 bit 4 selects the high-voltage (3.3 V)
+ * branch by clearing it (pin_switch.c:331-345).
+ */
+static int
+muicadd(MuicPowerOp *ops, int max, int n, int op, int bank, unsigned off,
+	unsigned val)
+{
+	if(n < 0 || n >= max)
+		return -1;
+	ops[n].op = op;
+	ops[n].bank = bank;
+	ops[n].off = off;
+	ops[n].val = val;
+	return n + 1;
+}
+
+int
+usbmuic_power_seq(MuicPowerOp *ops, int max)
+{
+	int n = 0;
+
+	if(ops == 0)
+		return -1;
+	n = muicadd(ops, max, n, MuicPowClear, MuicBankAna, 0x14, 1 << 3);
+	n = muicadd(ops, max, n, MuicPowClear, MuicBankAna, 0x2c, 0xff00);
+	n = muicadd(ops, max, n, MuicPowSet, MuicBankAna, 0x2c, 0xd200);
+	n = muicadd(ops, max, n, MuicPowClear, MuicBankPin, 0x10, 1 << 4);
+	n = muicadd(ops, max, n, MuicPowDelay, 0, 0, 50000);
+	return n;
+}

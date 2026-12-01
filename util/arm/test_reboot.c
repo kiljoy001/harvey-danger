@@ -71,13 +71,55 @@ main(void)
 		check("wdg low", o[5].val, 0x8000);
 
 		n = rebootdl_hang_seq(o, 16, 491520);
-		check("hang seq n", n, 10);
-		check("hang inform3", o[0].val, 0x12345671);
-		check("hang agen", o[1].reg, RebootRegAnaAgen);
+		check("hang seq n", n, 14);
+		check("hang inform2", o[0].reg, RebootRegInform2);
+		check("hang inform2 val", o[0].val, 0x12345678);
+		check("hang inform3", o[1].reg, RebootRegInform3);
+		check("hang inform3 val", o[1].val, 0x12345671);
+		check("hang rst", o[2].reg, RebootRegAnaRstStatus);
+		check("hang rst val", o[2].val, 0x40);
+		check("hang ap", o[3].reg, RebootRegApWdgCtrl);
+		check("hang ap op", o[3].op, RebootOpMmioClear);
+		check("hang ap val", o[3].val, 0xa);
+		check("hang ca7", o[4].reg, RebootRegCa7WdgCtrl);
+		check("hang ca7 op", o[4].op, RebootOpMmioClear);
+		check("hang ca7 val", o[4].val, 0xb);
+		check("hang agen", o[5].reg, RebootRegAnaAgen);
+		check("hang high", o[9].val, 7);
+		check("hang low", o[10].val, 0x8000);
 
 		check("seq too small",
 			(unsigned)rebootdl_reboot_seq(o, 11, RebootDownload),
 			(unsigned)-1);
+	}
+
+	/* Pre-arm part and read-back verification. */
+	{
+		RebootOp o[16];
+		int n;
+
+		n = rebootdl_hang_prepare_seq(o, 16);
+		check("prep n", n, 5);
+		check("prep inf2", o[0].reg, RebootRegInform2);
+		check("prep inf2 v", o[0].val, 0x12345678);
+		check("prep inf3", o[1].reg, RebootRegInform3);
+		check("prep inf3 v", o[1].val, 0x12345671);
+		check("prep rst", o[2].val, 0x40);
+		check("prep ap", o[3].op, RebootOpMmioClear);
+		check("prep ca7", o[4].val, 0xb);
+
+		check("verify ok",
+			rebootdl_verify(0x12345678, 0x12345671, 0x40, 0, 0), 0);
+		check("verify inf2",
+			rebootdl_verify(0, 0x12345671, 0x40, 0, 0), 1);
+		check("verify inf3",
+			rebootdl_verify(0x12345678, 0, 0x40, 0, 0), 2);
+		check("verify rst",
+			rebootdl_verify(0x12345678, 0x12345671, 0, 0, 0), 3);
+		check("verify ap",
+			rebootdl_verify(0x12345678, 0x12345671, 0x40, 0xa, 0), 4);
+		check("verify ca7",
+			rebootdl_verify(0x12345678, 0x12345671, 0x40, 0, 0xb), 5);
 	}
 
 	/* Console/rc command parser, host-testable part. */

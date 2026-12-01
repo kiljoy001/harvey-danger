@@ -33,10 +33,12 @@ enum {
 	UsbRegGrstctl	= 0x010,
 	UsbRegGintsts	= 0x014,
 	UsbRegGintmsk	= 0x018,
+	UsbRegGrxstsp	= 0x020,	/* GRXSTSP read&pop, dwc_otg_regs.h:97-98 */
 	UsbRegGrxfsiz	= 0x024,
 	UsbRegGnptxfsiz	= 0x028,
 	UsbRegGsnpsid	= 0x040,
 	UsbRegDtxfiz4	= 0x110,
+	UsbRegDataFifo0	= 0x1000,	/* DWC_OTG_DATA_FIFO_OFFSET, dwc_otg_cil.h:842 */
 	UsbRegDcfg	= 0x800,
 	UsbRegDctl	= 0x804,
 	UsbRegDiepmsk	= 0x810,
@@ -65,6 +67,12 @@ enum {
 	UsbGrstAhbIdle	= 1u << 31,
 	UsbGrstTxAll	= (0x10 << 6) | UsbGrstTxfflsh,
 	UsbGahbIncr4Dma	= (3 << 1) | (1 << 5),	/* INCR4 + DMAEnable */
+	UsbGahbGlblIntr	= 1 << 0,	/* GAHBCFG.glblintrmsk, :237; cil.c:331-338 */
+	UsbGintRxFlvl	= 1 << 4,	/* GINTSTS/GINTMSK.rxstsqlvl, :440,486 */
+	UsbGintUsbReset	= 1 << 12,	/* GINTSTS.usbreset, :471-510 */
+	UsbGintEnumDone	= 1 << 13,	/* GINTSTS.enumdone */
+	UsbGintInEp	= 1 << 18,	/* GINTSTS.inepint */
+	UsbGintOutEp	= 1 << 19,	/* GINTSTS.outepintr */
 	UsbDctlSftDiscon = 1 << 1,	/* DCTL.sftdiscon, :1177-1230 */
 	UsbDiepTxFiFoUnder = 1 << 8,	/* DIEPMSK.txfifoundrn, :1230-1290 */
 	UsbDoeptsiz0	= (3u << 29) | (1u << 19) | 24,

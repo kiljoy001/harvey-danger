@@ -44,7 +44,7 @@ enum {
 
 typedef struct Slave Slave;
 struct Slave {
-	int sda, scl, active, bit, inack, expect, nack;
+	int sda, scl, active, bit, inack, expect, nack, ackaddr;
 	unsigned sh;
 	unsigned char reg, data;
 	unsigned char seen[8];
@@ -106,8 +106,11 @@ slave_get(UsbBus *b, int line)
 
 	if(line != UsbSda)
 		return 1;
-	if(s->inack || s->bit == 8)
+	if(s->inack || s->bit == 8){
+		if(s->ackaddr != 0 && (int)(s->sh >> 1) != s->ackaddr)
+			return 1;
 		return s->nack ? 1 : 0;		/* ack clock */
+	}
 	if(s->expect == SData && s->bit > 0)
 		return bitof(s->data, s->bit - 1);
 	return 1;
@@ -115,6 +118,38 @@ slave_get(UsbBus *b, int line)
 
 static void
 slave_delay(UsbBus *b)
+{
+	(void)b;
+}
+
+typedef struct Rec Rec;
+struct Rec {
+	int sda, scl, rising;
+};
+
+static void
+rec_set(UsbBus *b, int line, int level)
+{
+	Rec *r = b->aux;
+
+	if(line == UsbScl){
+		if(level && !r->scl && ++r->rising >= 3)
+			r->sda = 1;
+		r->scl = level;
+	}else
+		r->sda = level;
+}
+
+static int
+rec_get(UsbBus *b, int line)
+{
+	Rec *r = b->aux;
+
+	return line == UsbSda ? r->sda : r->scl;
+}
+
+static void
+rec_delay(UsbBus *b)
 {
 	(void)b;
 }
@@ -267,6 +302,64 @@ main(void)
 	/* AP clock block vs APB register block (__hardware-sc8830.h:427,431). */
 	eq("refcfg goyave", usb_refcfg_addr(1), 0x71200060);
 	eq("refcfg virt", usb_refcfg_addr(0), 0x90080060);
+
+	/* Address-only scan finds exactly 0x14. */
+	{
+		Slave s;
+		UsbBus b;
+		unsigned char found[8];
+		int n;
+
+		memset(&s, 0, sizeof s);
+		s.sda = s.scl = 1;
+		s.ackaddr = 0x14;
+		b.set = slave_set;
+		b.get = slave_get;
+		b.delay = slave_delay;
+		b.aux = &s;
+		n = usb_smbus_scan(&b, found, sizeof found);
+		eq("scan n", n, 1);
+		eq("scan addr", found[0], 0x14);
+	}
+
+	/* Recovery clocks SDA free after three rising edges. */
+	{
+		Rec r;
+		UsbBus b;
+		int rc;
+
+		memset(&r, 0, sizeof r);
+		r.sda = 0;
+		r.scl = 1;
+		b.set = rec_set;
+		b.get = rec_get;
+		b.delay = rec_delay;
+		b.aux = &r;
+		rc = usb_i2c_recover(&b);
+		eq("recover rc", rc, 0);
+		if(r.rising < 3){
+			printf("FAIL recover clocks %d\n", r.rising);
+			fails++;
+		}
+	}
+
+	/* MUIC pin power: vddsim2 PD/voltage + pin-switch 3.3 V select. */
+	{
+		MuicPowerOp o[8];
+		int n;
+
+		n = usbmuic_power_seq(o, 8);
+		eq("muicpow n", n, 5);
+		eq("muicpow pd op", o[0].op, MuicPowClear);
+		eq("muicpow pd off", o[0].off, 0x14);
+		eq("muicpow pd val", o[0].val, 1 << 3);
+		eq("muicpow v clr", o[1].val, 0xff00);
+		eq("muicpow v set", o[2].val, 0xd200);
+		eq("muicpow pin", o[3].bank, MuicBankPin);
+		eq("muicpow pin off", o[3].off, 0x10);
+		eq("muicpow pin bit", o[3].val, 1 << 4);
+		eq("muicpow delay", o[4].val, 50000);
+	}
 
 	if(fails)
 		printf("%d usb probe case(s) FAILED\n", fails);

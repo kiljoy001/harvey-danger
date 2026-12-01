@@ -139,6 +139,8 @@ rebootdl_regaddr(int reg)
 	case RebootRegWdgLoadLow:	return Wdg + WdgLoadLow;
 	case RebootRegWdgIntRaw:	return Wdg + WdgIntRaw;
 	case RebootRegWdgLock:		return Wdg + WdgLock;
+	case RebootRegApWdgCtrl:	return RebootApWdgCtrl;
+	case RebootRegCa7WdgCtrl:	return RebootCa7WdgCtrl;
 	}
 	return 0;
 }
@@ -165,6 +167,14 @@ rebootdl_runop(RebootOp *op)
 			microdelay(1);
 		}
 		return -1;
+	case RebootOpMmioClear:
+		mmwr(a, mmrd(a) & ~op->val);
+		return 0;
+	case RebootOpClear:
+		if(adird(a, &v) < 0)
+			return -1;
+		adiwr(a, v & ~op->val);
+		return 0;
 	}
 	return -1;
 }
@@ -267,24 +277,69 @@ arm32rebootcmd(int argc, char **argv)
  * the chip watchdog resets to download.  A normal reboot clears the
  * magic first (arm32rebootnormal).
  */
-void
+int
 arm32watchdoginit(void)
 {
 	RebootOp ops[16];
+	RebootOp off = { RebootOpClear, RebootRegWdgCtrl,
+		RebootWdgCntEn | RebootWdgRstEn };
 	Mpl pl;
-	int n;
+	u32 v2, v3, rst, ap, ca7;
+	int n, why;
 
 	if(!arm32rebootready)
-		return;
+		return -1;
 	pl = splhi();
 	rebootdl_kernelmap();
 	rebootdl_hangcnt = rebootdl_wdgcount_hang(HangMs);
 	rebootdl_ticks = 0;
-	n = rebootdl_hang_seq(ops, nelem(ops), rebootdl_hangcnt);
-	if(rebootdl_runseq(ops, n) == 0)
-		rebootdl_armed = 1;
+
+	/* Magic + AP/CA7 disable first, then read back before arming. */
+	n = rebootdl_hang_prepare_seq(ops, nelem(ops));
+	if(rebootdl_runseq(ops, n) < 0){
+		print("reboot: prepare failed\n");
+		goto fail;
+	}
+	v2 = mmrd(Inform2);
+	v3 = mmrd(Inform3);
+	rst = 0;
+	if(adird(AnaRstStatus, &rst) < 0)
+		rst = ~0u;
+	ap = mmrd(RebootApWdgCtrl);
+	ca7 = mmrd(RebootCa7WdgCtrl);
+	why = rebootdl_verify(v2, v3, rst, ap, ca7);
+	if(why != 0){
+		print("reboot: verify failed %d (inf2 %#x inf3 %#x rst %#x "
+			"ap %#x ca7 %#x)\n", why, v2, v3, rst, ap, ca7);
+		goto fail;
+	}
+
+	n = rebootdl_wdg_seq(ops, nelem(ops), rebootdl_hangcnt);
+	if(rebootdl_runseq(ops, n) < 0){
+		print("reboot: arm failed\n");
+		goto fail;
+	}
+	rebootdl_armed = 1;
 	splx(pl);
+	return 0;
+
+fail:
+	rebootdl_runseq(&off, 1);
+	rebootdl_armed = 0;
+	splx(pl);
+	return -1;
 }
+
+#ifdef ARM32TESTHANG
+void
+arm32hangtest(void)
+{
+	splhi();
+	print("hang: watchdog armed, interrupts off, no kicks\n");
+	for(;;)
+		__asm__ volatile("wfi");
+}
+#endif
 
 /* Once a second from the timer interrupt; the load registers reload it. */
 void
