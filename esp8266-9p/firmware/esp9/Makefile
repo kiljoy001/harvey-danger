@@ -16,6 +16,7 @@ EXTRA_LDFLAGS += $(BUILD_DIR_BASE)/freertos/esf_buf.o \
 	$(BUILD_DIR_BASE)/freertos/pp.o \
 	$(BUILD_DIR_BASE)/freertos/pm.o \
 	$(BUILD_DIR_BASE)/freertos/if_hwctrl.o \
+	$(BUILD_DIR_BASE)/freertos/lmac.o \
 
 
 include $(IDF_PATH)/make/project.mk
