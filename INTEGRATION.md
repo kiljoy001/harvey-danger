@@ -111,6 +111,41 @@ merge at `6988d258b`; `dtb-pdma` adds the EL0-entry fix and `vmm-hypervisor`
 adds stopac.  Arch code follows the arm32 lineage; `port/` and userland
 follow whichever side changed them deliberately.
 
+## OPEN DECISION: Dis engine
+
+The Dis step merged `disvm-threads` and then `416583033` took its
+`util/arm64/emu` tree whole, which **dropped the infernode 64-bit
+import** that item 4 had built on Scott's 2026-11-29 decision (use
+infernode's 64-bit VM, pointer-sized `WORD`).  That is a reversal of a
+recorded decision, not a settled integration result.  Both engines are in
+this history; this section records what each side has so the decision can
+be made explicitly.
+
+| Side | What it is | What works / evidence | What it needs | Where it lives |
+| --- | --- | --- | --- | --- |
+| **Purgatorio 32-bit canonic** (`dis32` / `disvm-threads`, merged at `630274160`, tree taken at `416583033`) | `util/arm64/emu` (95 files): purgatorio `libinterp` + `emu/port`, `canonical-refs.patch`, `gen/PURGATORIO` = `2d63c302`, canonic `Frame`/`Ref32` (offset from `refbase`), the runner's own namespace, `devharvey`/`#U` | Runs unmodified 32-bit Dis modules: 17 command/library modules, 56 `hello` modules; `test_dis.py`, `test_disnet.py`, `test_js.py`, `test_virtio9p.py`; VM thread, `Sys->mount/export/file2chan`, ORCLOSE, V8/d8 in the boot image.  Branch commits record test20-test27, `test_js`, `test_virtio9p` PASS in QEMU; host syntax checks OK; `build_emu.py` links against a patched purgatorio. | A purgatorio tree at `2d63c302` with `canonical-refs.patch` applied and its generated `libinterp/runt.h`/`sysmod.h` (the committed `gen/` copies) in place; build with `ARM64_EMU_CANONICAL=1` (gate 3b does this). | Current `util/arm64/emu` and `util/arm64/build_emu.py`. |
+| **Infernode 64-bit, pointer-sized word** (dtb-pdma lineage; item 4, Scott's 2026-11-29 decision) | `util/arm64/emu/inferno` (infernode's `libinterp` + `emu/port`), `gen/INFERNODE`, `gen/LIMBO`, `gen/panelif.h`, `gen/panelmod.h`, `panel.m`, `import_infernode.py`, `hello.dis` built with 64-bit limbo; `WORD`/pointers are pointer-sized | The tree built and booted at gate 2b (before the disvm merge) and is the base for the draw9/panel documents (`doc/drivers/draw9-harvey.md`, `doc/drivers/caldev-design.md`); the 64-bit VM is the recorded direction for item 4. | Nothing extra beyond the tree and its `build_emu.py`; it does **not** run the 32-bit purgatorio module corpus. | In git history, intact at `dtb-pdma` tip `ecab15e6d` and at merge `4a5890845` (last state before `630274160`). |
+
+What `416583033` removed: 88 files — all of `util/arm64/emu/inferno/`,
+`util/arm64/emu/import_infernode.py`, `util/arm64/emu/panel.m`,
+`gen/INFERNODE`, `gen/LIMBO`, `gen/panelif.h`, `gen/panelmod.h` — and it
+replaced the infernode-derived `gen/{runt.h,sysmod.h,loadermod.h,mathmod.h}`
+and `hello/hello.dis` with the purgatorio versions.
+
+To restore the infernode engine, put its tree and build glue back from
+history; nothing else has to change in the Dis-adjacent kernel files:
+
+```
+git checkout 4a5890845 -- util/arm64/emu util/arm64/build_emu.py
+# or the same tree at the branch tip:
+git checkout ecab15e6d -- util/arm64/emu util/arm64/build_emu.py
+```
+
+Then rebuild with the old (non-canonical) `build_emu.py`.  If the
+purgatorio engine is kept instead, the 2026-11-29 64-bit decision and the
+draw9/panel documents need an explicit update.  **No further change was
+made to `util/arm64/emu` after `416583033`.**
+
 ## Files changed by more than one tip
 
 These are the likely conflict points, confirmed with `git merge-tree`
@@ -226,4 +261,26 @@ conflicts and resolution, gate result.)
   Final gate: arm32 libc/userland/virt build OK; QEMU virt `USERLAND
   PASS`, `RC START`, `RC-OK done`; goyave build OK; all eight host tests
   PASS; arm64 libc/emu/kernel build OK (image 20641677 bytes);
+  `test_gpufs_fbd.py` exit 0.
+* **Step 3: `disvm-threads`.**  Tip at merge time `8b22e6dbe`; merge
+  `630274160` ("merge disvm-threads into integration").  Conflicts:
+  `util/arm64/build_emu.py`, `util/arm64/emu/k9.c`,
+  `util/arm64/emu/stubs.c`, resolved to the Dis lineage (the newer
+  purgatorio engine, real `kproc`, and the namespace sources).
+  The first post-merge gate showed the mixed tree was not coherent: the
+  arm64 build had used the pre-merge `disvm`, and `build_emu.py` failed
+  against the unpatched purgatorio (`refbase` undeclared, `poolsetsize`
+  signature).  Fix-forward `416583033` ("emu: use the disvm-threads
+  runner and its sibling purgatorio headers") took the whole
+  `util/arm64/emu` tree from `disvm-threads`, removed the old infernode
+  import, and pointed the `pool.h`/`libsec.h` shims at
+  `../../../../purgatorio`.  **See "OPEN DECISION: Dis engine": this
+  dropped the infernode 64-bit import from item 4 and is not settled.**
+  Build environment for the gate: purgatorio `2d63c302` plus
+  `util/arm64/emu/canonical-refs.patch`, with `gen/{runt.h,sysmod.h}`
+  copied into its `libinterp/`, and `ARM64_EMU_CANONICAL=1`.
+  Final gate (`/tmp/opencode/gate-3b.log`, step 3b at `416583033`):
+  arm32 libc/userland/virt build OK; QEMU virt `USERLAND PASS`,
+  `RC START`, `RC-OK done`; goyave build OK; all eight host tests PASS;
+  arm64 libc/emu/kernel build OK (image 21048869 bytes);
   `test_gpufs_fbd.py` exit 0.
