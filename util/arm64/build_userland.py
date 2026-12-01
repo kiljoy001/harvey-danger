@@ -2886,6 +2886,12 @@ main(int argc, char **argv)
         lines.append("static const u8 arm64d8elf[1];")
         lines.append("")
     emit_array(lines, "arm64hellodis", hellodis)
+    spawndis = _optional(ROOT / "util/arm64/emu/hello/spawn.dis")
+    if spawndis is not None:
+        emit_array(lines, "arm64spawndis", spawndis)
+    else:
+        lines.append("static const u8 arm64spawndis[1];")
+        lines.append("")
     testdis = _optional(ROOT / "util/arm64/emu/hello/test.dis")
     if testdis is not None:
         emit_array(lines, "arm64testdis", testdis)
@@ -3055,6 +3061,7 @@ main(int argc, char **argv)
         "netexport": netexport,
         "disvm": _optional(ROOT / "build/arm64-emu/disvm"),
         "hello.dis": _optional(ROOT / "util/arm64/emu/hello/hello.dis"),
+        "spawn.dis": _optional(ROOT / "util/arm64/emu/hello/spawn.dis"),
         "echo.dis": _optional(ROOT / "util/arm64/emu/cmd/echo.dis"),
         "ls.dis": _optional(ROOT / "util/arm64/emu/cmd/ls.dis"),
         "cat.dis": _optional(ROOT / "util/arm64/emu/cmd/cat.dis"),

@@ -756,6 +756,8 @@ arm64kernelstart(Fdtinfo *info)
 	if(sizeof(arm64d8elf) > 1)	/* build/arm64-v8/d8 */
 		addbootfile("d8", (u8 *)arm64d8elf, sizeof(arm64d8elf));
 	addbootfile("hello.dis", (u8 *)arm64hellodis, sizeof(arm64hellodis));
+	if(sizeof(arm64spawndis) > 1)	/* the Dis threading self-test */
+		addbootfile("spawn.dis", (u8 *)arm64spawndis, sizeof(arm64spawndis));
 	addbootfile("usbpower", (u8 *)arm64usbpowerelf, sizeof(arm64usbpowerelf));
 	addbootfile("rc", (u8 *)arm64rcelf, sizeof(arm64rcelf));
 	addbootfile("echo", (u8 *)arm64echoelf, sizeof(arm64echoelf));
