@@ -40,6 +40,7 @@ def main() -> None:
              # The blended quad's ctl syntax parses without a GPU: the
              # handler prints the request before it fails to power on.
              "echo quad 10 10 64 64 0x80ff0000 blend 0xff0000ff > /mnt/fb/ctl; "
+             "echo quadtex 20 30 128 128 > /mnt/fb/ctl; "
              "echo fbdump > /mnt/fb/ctl; "
              # the marker must not appear in the line rc echoes back, or the
              # transcript is complete before the command has run
@@ -60,6 +61,8 @@ def main() -> None:
     if ("gpufs: ctl quad 10,10 64 x 64 0x80ff0000 -> 0x80ff0000 "
             "blend over 0xff0000ff") not in transcript:
         fails.append("the blended quad's ctl syntax did not parse")
+    if "gpufs: ctl quadtex 20,30 128 x 128" not in transcript:
+        fails.append("the textured quad's ctl syntax did not parse")
     if "gpufs: fbdump" not in transcript:
         fails.append("fbdump did not run")
     if fails:

@@ -33,6 +33,12 @@ reported rather than failed: the tiles a quad covers are cleared to the
 target clear colour first, so up to 15 pixels of that colour survive around
 the quad at tile granularity.
 
+A textured quad (mode 10) prints `draw quad tex target ... src ...` and
+`fbd texdraw tex=... samp=...`, with the texture, surface and sampler
+descriptors.  Its fragment RSD carries word 2 (one sampler and one texture)
+and word 15 (the compiler's VAR_TEX message preload), and `quadtest tex`
+reports TL/TR/BL/BR, which must be the blit's red/blue/green/white.
+
     test_gpufs_fbd.py quad.log
     test_gpufs_fbd.py --self-test
 """
@@ -49,6 +55,9 @@ FRAME_TILES = (FRAME_W // TILE, FRAME_H // TILE)   # 120 x 68
 TARGET = re.compile(
     r"draw quad target (0x[0-9a-f]+) pa (0x[0-9a-f]+) stride (\d+) "
     r"rect (-?\d+),(-?\d+) (\d+)x(\d+)")
+TEXTARGET = re.compile(
+    r"draw quad tex target (0x[0-9a-f]+) pa (0x[0-9a-f]+) stride (\d+) "
+    r"rect (-?\d+),(-?\d+) (\d+)x(\d+) src (0x[0-9a-f]+)")
 BOUND = re.compile(
     r"draw quad bound px (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+) "
     r"tiles (-?\d+),(-?\d+)\.\.(-?\d+),(-?\d+)")
@@ -77,8 +86,18 @@ MEM = re.compile(r"fbd mem pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
                  r"var=(0x[0-9a-f]+)")
 VARBASE = re.compile(r"fbd varbase drawbuf=(0x[0-9a-f]+) dbase=(0x[0-9a-f]+)")
 FRAGRSD = re.compile(
-    r"fbd fragrsd 0=(0x[0-9a-f]+) 3=(0x[0-9a-f]+) 4=(0x[0-9a-f]+) "
-    r"blend (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)")
+    r"fbd fragrsd 0=(0x[0-9a-f]+)(?: 2=(0x[0-9a-f]+))? "
+    r"3=(0x[0-9a-f]+) 4=(0x[0-9a-f]+) "
+    r"blend (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)"
+    r"(?: 15=(0x[0-9a-f]+))?")
+TEXDRAW = re.compile(
+    r"fbd texdraw tex=(0x[0-9a-f]+) samp=(0x[0-9a-f]+)")
+TEXDESC = re.compile(
+    r"fbd texdesc tex ((?:0x[0-9a-f]+ ?){8}) "
+    r"surf ((?:0x[0-9a-f]+ ?){4}) samp ((?:0x[0-9a-f]+ ?){8})")
+TEXSMPL = re.compile(
+    r"quadtest tex (-?\d+),(-?\d+) (\d+)x(\d+) -> TL (0x[0-9a-f]+) "
+    r"TR (0x[0-9a-f]+) BL (0x[0-9a-f]+) BR (0x[0-9a-f]+) (ok|WRONG)")
 QUADBLEND = re.compile(
     r"draw quad blend (alpha|opaque) src (0x[0-9a-f]+)"
     r"(?: dst (0x[0-9a-f]+))?")
@@ -121,6 +140,7 @@ def f16(f):
 def parse(log):
     quads = []
     samples = []
+    texsamples = []
     for line in log.splitlines():
         m = BLENDSMPL.search(line)
         if m:
@@ -129,6 +149,22 @@ def parse(log):
                 "x": int(m.group(3)), "y": int(m.group(4)),
                 "v": [int(m.group(k), 16) for k in (5, 6, 7)],
                 "expect": int(m.group(8), 16), "verdict": m.group(9)})
+            continue
+        m = TEXSMPL.search(line)
+        if m:
+            texsamples.append({
+                "rect": tuple(int(m.group(k)) for k in (1, 2, 3, 4)),
+                "v": [int(m.group(k), 16) for k in (5, 6, 7, 8)],
+                "verdict": m.group(9)})
+            continue
+        m = TEXTARGET.search(line)
+        if m:
+            va, pa, stride, x, y, w, h, src = (
+                int(m.group(1), 16), int(m.group(2), 16), int(m.group(3)),
+                int(m.group(4)), int(m.group(5)), int(m.group(6)),
+                int(m.group(7)), int(m.group(8), 16))
+            quads.append({"va": va, "pa": pa, "stride": stride,
+                          "rect": (x, y, w, h), "tex": True, "src": src})
             continue
         m = TARGET.search(line)
         if m:
@@ -177,7 +213,13 @@ def parse(log):
             continue
         m = FRAGRSD.search(line)
         if m:
-            quads[-1]["fr"] = [int(g, 16) for g in m.groups()]
+            g = m.groups()
+            quads[-1]["fr"] = {
+                "0": int(g[0], 16),
+                "2": int(g[1], 16) if g[1] is not None else None,
+                "3": int(g[2], 16), "4": int(g[3], 16),
+                "blend": [int(v, 16) for v in g[4:8]],
+                "15": int(g[8], 16) if g[8] is not None else None}
             continue
         m = POSTT.search(line)
         if m:
@@ -200,6 +242,16 @@ def parse(log):
         if m:
             quads[-1]["vary"] = [int(w, 16) for w in m.group(1).split()]
             continue
+        m = TEXDRAW.search(line)
+        if m:
+            quads[-1]["texdraw"] = (int(m.group(1), 16),
+                                    int(m.group(2), 16))
+            continue
+        m = TEXDESC.search(line)
+        if m:
+            quads[-1]["texdesc"] = [
+                [int(w, 16) for w in m.group(k).split()] for k in (1, 2, 3)]
+            continue
         m = SHADERS.search(line)
         if m:
             quads[-1]["sh"] = {
@@ -214,7 +266,7 @@ def parse(log):
             w = words(line, name)
             if w is not None:
                 quads[-1][key] = w
-    return quads, samples
+    return quads, samples, texsamples
 
 
 def check(q, i):
@@ -289,7 +341,7 @@ def check(q, i):
         bad(f"job framebuffer {jp.get(2, 0):#x} is not the FBD at 0xa009000")
     if (tw, th) == FRAME_TILES:
         bad("job bound is the whole frame")
-    if tw * th > 64 or tw > 16 or th > 16:
+    if tw * th > 256 or tw > 16 or th > 16:
         bad(f"job bound {tw}x{th} tiles is much more than the quad")
 
     # The printed bound line must agree with the decoded words.
@@ -462,11 +514,11 @@ def check(q, i):
             "dump read a different pool")
     fr = q.get("fr")
     if fr is not None:
-        if fr[0] != 0xA003200:
-            bad(f"frag RSD shader {fr[0]:#x} is not 0xa003200")
-        if (fr[1] & 0xFFFF) != 0 or ((fr[1] >> 16) & 0xFFFF) != 1:
-            bad(f"frag RSD counts {fr[1]:#x} are not 0 attributes / 1 varying")
-        bl = tuple(fr[3:7])
+        if fr["0"] != 0xA003200:
+            bad(f"frag RSD shader {fr['0']:#x} is not 0xa003200")
+        if (fr["3"] & 0xFFFF) != 0 or ((fr["3"] >> 16) & 0xFFFF) != 1:
+            bad(f"frag RSD counts {fr['3']:#x} are not 0 attributes / 1 varying")
+        bl = tuple(fr["blend"])
         mode = q.get("blend", "opaque")
         if mode == "alpha":
             if bl != ALPHA_BLEND:
@@ -483,6 +535,19 @@ def check(q, i):
                     f"descriptor {[hex(v) for v in OPAQUE_BLEND]}")
         notes.append(f"quad {i}: blend {mode} "
                      f"{[hex(v) for v in bl]}")
+        if q.get("tex"):
+            # The textured fragment reads no varying in the shader: the
+            # compiler folded the fetch into a VAR_TEX message preload.
+            # Word 2 is the sampler/texture count the draw's pointers
+            # feed, 0x00010001 for one of each; word 15 is the preload
+            # (VAR_TEX, varying 0, texture 0, zero LOD, F32).
+            if fr.get("2") != 0x00010001:
+                bad(f"frag RSD word 2 {fr.get('2')} is not 0x10001 "
+                    "(one sampler, one texture)")
+            if fr.get("15") != 0x8002:
+                bad(f"frag RSD preload {fr.get('15')} is not 0x8002 "
+                    "(VAR_TEX varying 0 texture 0, zero LOD, F32)")
+            notes.append(f"quad {i}: tex preload {fr.get('15')}")
     pt = q.get("pt", {})
     if "pos" in pt:
         x1q, y1q = x + w, y + w
@@ -522,27 +587,79 @@ def check(q, i):
             bad(f"tiler ctx heap {tc[4]:#x}/{tc[5]:#x} is not 0xa009480")
         notes.append(f"quad {i}: tiler ctx mask {mask:#x}")
 
-    qcol = q.get("bsrc")
-    if qcol is None:
-        qcol = [0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF][i % 4]
-    # quadverts' attribute colour is (c & 0xff, c>>8, c>>16, c>>24) =
-    # (B, G, R, A); the fp16 varying words are [B | G<<16, R | A<<16].
-    r = (qcol >> 16) & 0xFF
-    g = (qcol >> 8) & 0xFF
-    b = qcol & 0xFF
-    a = (qcol >> 24) & 0xFF
-    vw0 = f16(b / 255.0) | (f16(g / 255.0) << 16)
-    vw1 = f16(r / 255.0) | (f16(a / 255.0) << 16)
-    vr = q.get("vary")
-    if vr is not None:
-        want = [vw0, vw1] * 6
-        if vr[:12] != want:
-            bad(f"varying buffer {[hex(x) for x in vr[:4]]} is not the "
-                f"fp16 quad colour {[hex(x) for x in want]} "
-                "(position data would be 0x...4328)")
+    if q.get("tex"):
+        # The second attribute is (u, v, 0, 1); the fragment descriptor
+        # is the same RGBA16F varying, so the buffer holds
+        # [u | v<<16, 0 | 1<<16] per vertex.
+        verts = [(x, y), (x + w, y), (x, y + h),
+                 (x + w, y), (x + w, y + h), (x, y + h)]
+        vw = []
+        for vx, vy in verts:
+            vw += [f16((vx - x) / w) | (f16((vy - y) / h) << 16),
+                   f16(1.0) << 16]
+        vr = q.get("vary")
+        if vr is not None:
+            if vr[:12] != vw:
+                bad(f"textured varying {[hex(v) for v in vr[:6]]} is not "
+                    f"the UVs {[hex(v) for v in vw[:6]]}")
+            else:
+                notes.append(f"quad {i}: varying is the quad UVs")
+        # The texture, its surface and the sampler, as the blit packed
+        # them; only the surface pointer and the texture's surfaces
+        # field change at submit time.
+        td = q.get("texdesc")
+        if td is None:
+            bad("missing fbd texdesc line")
         else:
-            notes.append(f"quad {i}: varying is the quad colour "
-                         f"{[hex(x) for x in want]}")
+            t, sf, sm = td
+            wantt = [0x2EC00022, 0x003F003F, 0x00002688, 0x00000000]
+            if t[:4] != wantt:
+                bad(f"texture descriptor {[hex(v) for v in t[:4]]} is not "
+                    f"{[hex(v) for v in wantt]} (2D RGBA8 linear 64x64)")
+            if t[4] != 0xA004000 or t[5] != 0:
+                bad(f"texture surfaces {t[5]:#x}{t[4]:08x} is not the "
+                    "surface descriptor at 0xa004000")
+            if t[6] != 0 or t[7] != 0:
+                bad(f"texture array/depth {[hex(v) for v in t[6:]]} is not "
+                    "1/1")
+            if sf[0] != q.get("src") or sf[1] != 0:
+                bad(f"surface pointer {sf[1]:#x}{sf[0]:08x} is not the "
+                    f"source {q.get('src'):#x}")
+            if sf[2] != 256 or sf[3] != 16384:
+                bad(f"surface strides {[hex(v) for v in sf[2:]]} are not "
+                    "256/16384")
+            wants = [0x5EA99901, 0x1FFF0000, 0, 0, 0, 0, 0, 0]
+            if sm != wants:
+                bad(f"sampler {[hex(v) for v in sm]} is not "
+                    f"{[hex(v) for v in wants]} (clamp, nearest, LOD 0)")
+            notes.append(f"quad {i}: texture 64x64 RGBA8 linear, "
+                         f"surface {sf[0]:#x}")
+        tw = q.get("texdraw")
+        if tw != (0xA004100, 0xA004200):
+            bad(f"fragment texture/sampler {tw} is not "
+                "(0xa004100, 0xa004200)")
+    else:
+        qcol = q.get("bsrc")
+        if qcol is None:
+            qcol = [0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF][i % 4]
+        # quadverts' attribute colour is (c & 0xff, c>>8, c>>16, c>>24) =
+        # (B, G, R, A); the fp16 varying words are [B | G<<16, R | A<<16].
+        r = (qcol >> 16) & 0xFF
+        g = (qcol >> 8) & 0xFF
+        b = qcol & 0xFF
+        a = (qcol >> 24) & 0xFF
+        vw0 = f16(b / 255.0) | (f16(g / 255.0) << 16)
+        vw1 = f16(r / 255.0) | (f16(a / 255.0) << 16)
+        vr = q.get("vary")
+        if vr is not None:
+            want = [vw0, vw1] * 6
+            if vr[:12] != want:
+                bad(f"varying buffer {[hex(x) for x in vr[:4]]} is not the "
+                    f"fp16 quad colour {[hex(x) for x in want]} "
+                    "(position data would be 0x...4328)")
+            else:
+                notes.append(f"quad {i}: varying is the quad colour "
+                             f"{[hex(x) for x in want]}")
 
     notes.append(f"quad {i}: va {va:#x} pa {q['pa']:#x} stride {stride} "
                  f"rect {x},{y} {w}x{h} bound {tw}x{th} tiles")
@@ -601,8 +718,40 @@ def check_blend(samples, quads):
     return fails, notes
 
 
+def check_tex(samples, quads):
+    """The textured quad's quadrant readback.
+
+    The quad maps the blit's 64x64 four-quadrant source 0..1 across its
+    rect, so the same edges the blit has always shown must appear inside
+    it: TL red, TR blue, BL green, BR white.  A flipped v or a sampler
+    index off by one swaps or repeats them.
+    """
+    fails, notes = [], []
+    texq = [q for q in quads if q.get("tex")]
+    if len(texq) != len(samples):
+        fails.append(f"{len(texq)} textured quad(s) but {len(samples)} "
+                     "texture sample line(s)")
+    want = [0x00FF0000, 0x000000FF, 0x0000FF00, 0x00FFFFFF]
+    names = ("TL", "TR", "BL", "BR")
+    for s in samples:
+        if s["rect"] not in [q["rect"] for q in texq]:
+            fails.append(f"texture sample rect {s['rect']} is not a "
+                         "textured quad")
+        for name, v, wv in zip(names, s["v"], want):
+            if (v & 0xFFFFFF) != wv:
+                fails.append(f"texture {name} {v:#010x} is not {wv:#08x}")
+        if s["verdict"] != "ok":
+            fails.append(f"texture sample {s['rect']} reported "
+                         f"{s['verdict']}")
+        notes.append(f"tex quad {s['rect'][0]},{s['rect'][1]} "
+                     f"{s['rect'][2]}x{s['rect'][3]}: "
+                     + ", ".join(f"{n} {v:#08x}"
+                                 for n, v in zip(names, s["v"])))
+    return fails, notes
+
+
 def run(log, expect_pass=True):
-    quads, samples = parse(log)
+    quads, samples, texsamples = parse(log)
     if not quads:
         print("FAIL: no quad target lines")
         return False
@@ -614,6 +763,9 @@ def run(log, expect_pass=True):
     f, n = check_blend(samples, quads)
     fails += f
     notes += n
+    f, n = check_tex(texsamples, quads)
+    fails += f
+    notes += n
     for n in notes:
         print(n)
     for f in fails:
@@ -623,6 +775,72 @@ def run(log, expect_pass=True):
           f": {len(quads)} quad(s), {len(fails)} problem(s)" +
           ("" if expect_pass else " (rejection expected)"))
     return ok
+
+
+def tex_quad():
+    """The textured quad quadtest draws after the blended one."""
+    x, y, w = 900, 500, 128
+    x1, y1 = x + w - 1, y + w - 1
+    tx, ty = x // TILE, y // TILE
+    mx, my = x1 // TILE, y1 // TILE
+    px0, px1 = x | (y << 16), x1 | (y1 << 16)
+    t0, t1 = tx | (ty << 16), mx | (my << 16)
+    verts = [(x, y), (x + w, y), (x, y + w),
+             (x + w, y), (x + w, y + w), (x, y + w)]
+    fbits = lambda f: struct.unpack("<I", struct.pack("<f", f))[0]
+    one = 0x3F800000
+    attr = []
+    uv = []
+    pos = []
+    for vx, vy in verts:
+        u, v = (vx - x) / w, (vy - y) / w
+        attr += [fbits(2.0 * vx / FRAME_W - 1.0),
+                 fbits(2.0 * vy / FRAME_H - 1.0), 0, one,
+                 fbits(u), fbits(v), 0, one]
+        uv += [f16(u) | (f16(v) << 16), f16(1.0) << 16]
+        pos += [fbits(float(vx)), fbits(float(vy)),
+                fbits(0.5), fbits(1.0)]
+    return [
+        f"gpufs: draw quad tex target 0x20000000 pa 0x49400000 stride 7680 "
+        f"rect {x},{y} {w}x{w} src 0xb000000",
+        "gpufs: draw quad tex blend opaque",
+        f"gpufs: draw quad bound px {x},{y}..{x1},{y1} "
+        f"tiles {tx},{ty}..{mx},{my}",
+        f"gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0x{px0:x} "
+        f"10=0x{px1:x} 11=0x1001080 12=0x10000",
+        "gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 "
+        "10=0x1e00 12=0x0 13=0x0 14=0x0 15=0x0",
+        f"gpufs: fbd fragjob 0=0x{t0:x} 1=0x{t1:x} 2=0xa009001 3=0x0",
+        "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18070008 "
+        "13=0x5 18=0xa0094c0",
+        "gpufs: fbd vsrsd 0=0xa003000 3=0x30002 12=0x6c00 "
+        "13=0x6000 14=0xa003090 15=0x0",
+        "gpufs: fbd fragdraw 0=0x1000003 4=0xd000000 20=0xa0092a0 22=0xa002080",
+        "gpufs: fbd shaders vs 0xa003000+304 sec 0xa003090 "
+        "frag 0xa003200+144",
+        "gpufs: fbd vertdraw 4=0x0 16=0xa009140 18=0xa009160 "
+        "20=0xa0092a0 22=0xa002040",
+        "gpufs: fbd attrib " + " ".join(f"0x{b:x}" for b in attr),
+        "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
+        "attr 0x2fc00000 0x0 0x2fc00000 0x10",
+        "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000 pos=0x8700000",
+        "gpufs: fbd tilerctx 0=0x0 1=0x0 2=0xff 3=0x437077f "
+        "6=0xa009480 7=0x0",
+        "gpufs: fbd varbase drawbuf=0x8100000 dbase=0x8100000",
+        "gpufs: fbd vartab gen=0xc000001 pos=0xd000001 v0=0x2fc00001 "
+        "v1=0x17c39c00 v2=0x37c00000 f0=0x37c00000",
+        "gpufs: fbd fragrsd 0=0xa003200 2=0x10001 3=0x10000 4=0x40102200 "
+        "blend 0x200 0xf0122122 0x19 0xed000 15=0x8002",
+        "gpufs: fbd posttiler pos " + " ".join(f"0x{b:x}" for b in pos),
+        "gpufs: fbd posttiler var " + " ".join(f"0x{b:x}" for b in uv),
+        "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in uv),
+        "gpufs: fbd texdesc tex 0x2ec00022 0x3f003f 0x2688 0x0 "
+        "0xa004000 0x0 0x0 0x0 surf 0xb000000 0x0 0x100 0x4000 "
+        "samp 0x5ea99901 0x1fff0000 0x0 0x0 0x0 0x0 0x0 0x0",
+        "gpufs: fbd texdraw tex=0xa004100 samp=0xa004200",
+        "gpufs: quadtest tex 900,500 128x128 -> TL 0xff0000 TR 0xff "
+        "BL 0xff00 BR 0xffffff ok",
+    ]
 
 
 def good_log():
@@ -723,6 +941,7 @@ def good_log():
                 f"gpufs: quadtest blend 0x{qcol:x} over 0x{dst:x} at "
                 f"{x + 32},200 -> 0x{want:x} 0x{want:x} 0x{want:x} "
                 f"expect 0x{want:x} ok")
+            lines += tex_quad()
     return "\n".join(lines) + "\n"
 
 
@@ -791,11 +1010,19 @@ def main() -> int:
     nosrc = good.replace("-> 0x80007f 0x80007f 0x80007f expect 0x80007f ok",
                          "-> 0x80ff0000 0x80ff0000 0x80ff0000 "
                          "expect 0x80007f ok")
+    # The untextured fragment state has no sampler or texture; drawing the
+    # textured quad with it must be rejected.
+    notex = good.replace("2=0x10001", "2=0x0").replace("15=0x8002", "15=0x0")
+    # A flipped texture: the quadrant colours are swapped.
+    flip = good.replace("TL 0xff0000 TR 0xff BL 0xff00 BR 0xffffff ok",
+                        "TL 0xff00 TR 0xff BL 0xff0000 BR 0xffffff ok")
     with tempfile.TemporaryDirectory() as d:
         Path(d, "good.log").write_text(good)
         Path(d, "bad.log").write_text(bad)
         Path(d, "old.log").write_text(old)
         Path(d, "nosrc.log").write_text(nosrc)
+        Path(d, "notex.log").write_text(notex)
+        Path(d, "flip.log").write_text(flip)
         if not run(good, expect_pass=True):
             print("SELFTEST FAIL: the quad-bounded log was rejected")
             return 1
@@ -808,6 +1035,13 @@ def main() -> int:
             return 1
         if not run(nosrc, expect_pass=False):
             print("SELFTEST FAIL: an unblended sample was accepted")
+            return 1
+        if not run(notex, expect_pass=False):
+            print("SELFTEST FAIL: the textured quad was accepted without "
+                  "a sampler or texture")
+            return 1
+        if not run(flip, expect_pass=False):
+            print("SELFTEST FAIL: a flipped texture was accepted")
             return 1
     print("SELFTEST PASS")
     return 0
