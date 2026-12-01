@@ -28,6 +28,10 @@ enum {
 	AhbBase		= 0x20d00000,
 	ApbBase		= 0x71300000,
 	OtgBase		= 0x20200000,
+	AdiBase		= 0x40030000,
+	AdiRdCmd	= 0x24,
+	AdiRdData	= 0x28,
+	AdiBusy		= 1u << 31,
 };
 
 static u32
@@ -42,10 +46,29 @@ usbbankbase(int bank)
 	return 0;
 }
 
+/* adi.c:163-192: ANA registers are read through the ADI command. */
+static int
+anard(u32 pa, u32 *vp)
+{
+	u32 v;
+	int i;
+
+	hwwr(AdiBase + AdiRdCmd, pa, "usb");
+	for(i = 0; i < 2000; i++){
+		v = hwrd(AdiBase + AdiRdData, "usb");
+		if((v & AdiBusy) == 0){
+			*vp = v & 0xffff;
+			return 0;
+		}
+		microdelay(1);
+	}
+	return -1;
+}
+
 static void
 usbpowrun(UsbPowerOp *ops, int n)
 {
-	u32 a;
+	u32 a, v;
 	int i;
 
 	for(i = 0; i < n; i++){
@@ -54,12 +77,17 @@ usbpowrun(UsbPowerOp *ops, int n)
 			continue;
 		}
 		a = usbbankbase(ops[i].bank) + ops[i].off;
+		if(ops[i].bank == UsbBankAna){
+			if(anard(a, &v) < 0)
+				v = 0;
+		}else
+			v = hwrd(a, "usb");
 		switch(ops[i].op){
 		case UsbPowSet:
-			hwwr(a, hwrd(a, "usb") | ops[i].val, "usb");
+			hwwr(a, v | ops[i].val, "usb");
 			break;
 		case UsbPowClear:
-			hwwr(a, hwrd(a, "usb") & ~ops[i].val, "usb");
+			hwwr(a, v & ~ops[i].val, "usb");
 			break;
 		case UsbPowWrite:
 			hwwr(a, ops[i].val, "usb");

@@ -18,6 +18,7 @@ three resets asserted 5 ms, released 3 ms; PHY tune
 
 | # | Action | Register | Value / bit | Delay | Vendor |
 |---|---|---|---|---|---|
+| 0 | ADI clock on (ANA reads use the ADI command) | AON `APB_EB0` `0x402e0000` | bit 16 = 1 | 10 us | `adi.c:351`; `__regs_aon_apb.h:88` |
 | 1 | `vddusb` power-down clear | ANA `0x40038814` | bit 8 = 0 | none | `usb_hw.c:69-104,245`; DTS `sc2723-regulators.dtsi:306-315` |
 | 2 | `vddusb` voltage | ANA `0x4003883c` | bits 7:0 = `0xD2` (3.3 V, trim 210) | none | same; `sc2723-regulator_dt.c:223-247` |
 | 3 | LDO settle | — | — | 10 ms | `usb_hw.c:245-246` |

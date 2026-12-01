@@ -25,6 +25,8 @@ usbpower_seq(UsbPowerOp *ops, int max)
 
 	if(ops == 0)
 		return -1;
+	n = addop(ops, max, n, UsbPowSet, UsbBankAon, 0x00, 1 << 16);
+	n = addop(ops, max, n, UsbPowDelay, 0, 0, 10);
 	n = addop(ops, max, n, UsbPowClear, UsbBankAna, 0x14, 1 << 8);
 	n = addop(ops, max, n, UsbPowClear, UsbBankAna, 0x3c, 0xff);
 	n = addop(ops, max, n, UsbPowSet, UsbBankAna, 0x3c, 0xd2);
