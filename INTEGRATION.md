@@ -509,3 +509,26 @@ ancestors of newer tips).  `main` and `upstream-2022-main` are untouched;
 nothing was pushed.  The browser build remains blocked on building
 `libcxx`/`apex` artifacts, which fails identically at the pre-follow-up
 tip; it is a build-prerequisite gap, not a merge regression.
+
+## Browser build gate: real result
+
+The previous `exit=1` was four absent archives, not a source failure.  The
+repo's own scripts build them:
+
+* `apex/` is gitignored (`.gitignore:92`) and is not in this tree; the
+  vmm worktree carries the source.  Copied it into this worktree only
+  (`cp -a ~/Repo/harvey/apex ./apex`, untracked/gitignored), then
+  `python3 util/arm64/build_apex.py` -> `build/arm64-apex/libap.a`
+  (3094900 bytes) and `libbuiltins.a` (144618 bytes), plus the APEX
+  `hello.elf` link PASS.
+* `python3 util/arm64/build_libunwind.py` ->
+  `build/arm64-libcxx/lib/libunwind.a` (303614 bytes).
+* `python3 util/arm64/build_libcxx.py` ->
+  `build/arm64-libcxx/lib/libc++.a` (12241796 bytes).
+
+`python3 util/browser/build-browser.py` then exits **0**
+(`/tmp/opencode/browser-build.log`) and produces
+`build/arm64-browser/{browsertest,cs,apexfree}`.  The gate's browser step
+now has a real pass; the earlier pre-tip comparison is moot because the
+integration build succeeds.  Only `build/` outputs and the gitignored
+`apex/` source were added; no tracked source changed.
