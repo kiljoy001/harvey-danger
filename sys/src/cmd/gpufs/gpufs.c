@@ -137,6 +137,7 @@ enum {
 	SrcVa		= 0x0b000000ULL,	/* blit source surface */
 	VarVa		= 0x0c000000ULL,	/* general (colour) varying buffer */
 	PosVa		= 0x0d000000ULL,	/* position varying buffer */
+	SurfVa		= 0x0e000000ULL,	/* off-screen submit surface */
 	Heapsize	= 16*1024*1024,
 	TileShift	= 4,			/* 16x16 pixel tiles */
 	FbMaxPages	= 4096,
@@ -178,6 +179,9 @@ struct Gpu {
 	u64	varpa;
 	void	*posbuf;		/* position varying buffer */
 	u64	pospa;
+	void	*surfbuf;		/* off-screen render target */
+	u64	surfpa;
+	u64	surflen;
 	void	*data;
 	int	jobok;
 	u64	jobval;
@@ -362,6 +366,8 @@ static u32 quaddst;
  * an arbitrary source rectangle, not just the whole texture.
  */
 static float quadu0, quadv0, quadu1 = 1, quadv1 = 1;
+/* The off-screen submit surface is the whole quad: surface == draw rect. */
+static int surfw = 128, surfh = 128;
 
 static char *
 statustext(Gpu *g, char *buf, int nbuf)
@@ -1475,7 +1481,7 @@ gpudraw(Gpu *g, int mode)
 		        sizeof shader_fillfrag_bin);
 		memmove(pool + 0x9240, shader_fillfrag_rsd,
 		        sizeof shader_fillfrag_rsd);
-	} else if(mode == 10){
+	} else if(mode == 10 || mode == 11){
 		memmove(pool + 0x3200, shader_texfrag_bin,
 		        sizeof shader_texfrag_bin);
 		memmove(pool + 0x9240, shader_texfrag_rsd,
@@ -1498,7 +1504,7 @@ gpudraw(Gpu *g, int mode)
 		        sizeof shader_fillvert_bin);
 		memmove(pool + 0x2000, shader_fillvert_rsd,
 		        sizeof shader_fillvert_rsd);
-	} else if(mode == 10){
+	} else if(mode == 10 || mode == 11){
 		memmove(pool + 0x3000, shader_texvert_bin,
 		        sizeof shader_texvert_bin);
 		memmove(pool + 0x2000, shader_texvert_rsd,
@@ -1529,7 +1535,7 @@ gpudraw(Gpu *g, int mode)
 			rsd[0x0E] = 0xA003000 + (rsd[0x0E] & 0xFFF);
 	}
 
-	if(mode == 9 || mode == 10){
+	if(mode == 9 || mode == 10 || mode == 11){
 		/*
 		 * The position and varying buffer is its own chunk, as the
 		 * panfrost/panvk driver allocates PANVK_VARY_BUF_POSITION
@@ -1559,7 +1565,7 @@ gpudraw(Gpu *g, int mode)
 			return;
 		}
 		/* Two attributes in one buffer, six vertices of varyings. */
-		if(mode == 10){
+		if(mode == 10 || mode == 11){
 			memmove(pool + 0x9140, shader_texabuf,
 			        sizeof shader_texabuf);
 			memmove(pool + 0x9160, shader_texattr,
@@ -1590,7 +1596,7 @@ gpudraw(Gpu *g, int mode)
 		*(u32 *)(pool + 0x92a0) = (u32)VarVa | 1;	/* general buffer */
 		*(u32 *)(pool + 0x92b0) = (u32)PosVa | 1;	/* position buffer */
 		*(u32 *)(pool + 0x9380 + 0x10) = (u32)PosVa;	/* tiler DCD position */
-		quadverts(pool + 0x8000, mode == 10);
+		quadverts(pool + 0x8000, mode == 10 || mode == 11);
 	}
 	print("gpufs: draw mode %d\n", mode);
 
@@ -1641,22 +1647,53 @@ gpudraw(Gpu *g, int mode)
 	 * read the clear colour.  The nested 7/8/9 block below was already
 	 * setting a 1920x1080 bound, on a 64x64 target.
 	 */
-	if(mode == 6 || mode == 7 || mode == 8 || mode == 9 || mode == 10){
+	if(mode == 6 || mode == 7 || mode == 8 || mode == 9 || mode == 10 ||
+	   mode == 11){
 		Fbinfo fi;
-		if(fbinfo(&fi) < 0){
-			print("gpufs: draw: no scanout buffer\n");
-			return;
-		}
-		if(mapgpu(g, FbVa, fi.pa, fi.size) < 0){
-			print("gpufs: draw: cannot map the scanout buffer\n");
-			return;
+		u64 fva, fpa;
+		u32 fstride, fw, fh;
+
+		if(mode == 11){
+			/*
+			 * Off-screen submit surface: the render target is a
+			 * cached DMA surface of surfw x surfh, not the
+			 * scanout.  Only the render-target base and row
+			 * stride (v7.xml "RGB Render Target": Writeback
+			 * Buffer Base at 8:0, Row Stride at 2:0 of its RT
+			 * Buffer; pan_desc.c pan_emit_rt packs them) and the
+			 * framebuffer size (v7.xml "Framebuffer Parameters":
+			 * Width/Height at 8:0, packed by pan_emit_fbd) change.
+			 */
+			fw = surfw - 1;
+			fh = surfh - 1;
+			fstride = surfw * 4;
+			fva = SurfVa;
+			fpa = g->surfpa;
+			if(mapgpu(g, SurfVa, g->surfpa, g->surflen) < 0){
+				print("gpufs: draw: cannot map the surface\n");
+				return;
+			}
+		}else{
+			if(fbinfo(&fi) < 0){
+				print("gpufs: draw: no scanout buffer\n");
+				return;
+			}
+			if(mapgpu(g, FbVa, fi.pa, fi.size) < 0){
+				print("gpufs: draw: cannot map the scanout buffer\n");
+				return;
+			}
+			fw = 1919;
+			fh = 1079;
+			fstride = fi.stride;
+			fva = FbVa;
+			fpa = fi.pa;
 		}
 		/* Render target base at FBD+0x80+0x20, row stride at +0x28. */
-		d[0xA0/4] = (u32)FbVa;
+		d[0xA0/4] = (u32)fva;
 		d[0xA4/4] = 0;
-		d[0xA8/4] = (u32)fi.stride;
-		if(mode == 7 || mode == 8 || mode == 9 || mode == 10){
-			u32 wh = 1919 | (1079 << 16);
+		d[0xA8/4] = fstride;
+		if(mode == 7 || mode == 8 || mode == 9 || mode == 10 || mode == 11){
+			u32 wh = fw | (fh << 16);
 			d[8] = wh;			/* FBD width/height */
 			d[10] = wh;			/* bound max */
 			d[0x4CC/4] = wh;		/* tiler context fb size */
@@ -1667,13 +1704,19 @@ gpudraw(Gpu *g, int mode)
 			 * the Polygon List pointer.
 			 */
 			d[0x4C8/4] = (d[0x4C8/4] & ~0x1fffu) |
-			             tilermask(g, 1920, 1080);
-			d[0x5A0/4 + 1] = 119 | (67 << 16);	/* tile max */
+			             tilermask(g, fw + 1, fh + 1);
+			d[0x5A0/4 + 1] = (fw >> TileShift) |
+			                 ((fh >> TileShift) << 16);
 			d[0x13C/4] = wh;		/* viewport scissor max */
-			if(mode == 9 || mode == 10){
+			if(mode == 9 || mode == 10 || mode == 11){
 				u32 tx = (u32)(quadx >> TileShift);
 
-				if(mode == 10){
+				if(mode == 11){
+					print("gpufs: draw surf target %#llux pa %#llux stride %ud rect %d,%d %udx%ud src %#llux\n",
+					      fva, fpa, fstride, quadx, quady,
+					      quadw, quadh, SrcVa);
+					print("gpufs: draw surf tex blend opaque\n");
+				}else if(mode == 10){
 					print("gpufs: draw quad tex target %#llux pa %#llux stride %ud rect %d,%d %udx%ud src %#llux tex %d,%d %udx%ud\n",
 					      FbVa, fi.pa, fi.stride, quadx, quady,
 					      quadw, quadh, SrcVa,
@@ -1775,17 +1818,18 @@ gpudraw(Gpu *g, int mode)
 				fbddump(g, d, (u32 *)(pool + 0x2000));
 			}
 		}
-		print("gpufs: draw target scanout %#llux stride %ud %s\n",
-		      FbVa, fi.stride,
-		      (mode == 7 || mode == 8 || mode == 9 || mode == 10) ? "full" : "64x64");
+		print("gpufs: draw target %s %#llux stride %ud %s\n",
+		      mode == 11 ? "surface" : "scanout", fva, fstride,
+		      (mode == 7 || mode == 8 || mode == 9 || mode == 10 ||
+		       mode == 11) ? "full" : "64x64");
 	}
-	if(mode == 8 || mode == 10){
+	if(mode == 8 || mode == 10 || mode == 11){
 		u32 *src;
 		/* Descriptors live in the page that used to hold the test
 		 * render target: surf at 0xa004000, texture at 0xa004100,
 		 * sampler at 0xa004200.  The textured quad uses the pack
 		 * gpucc -t generated; the blit uses the capture's. */
-		if(mode == 10){
+		if(mode == 10 || mode == 11){
 			memmove(pool + 0x4000, shader_texsurf,
 			        sizeof shader_texsurf);
 			memmove(pool + 0x4100, shader_texdesc,
@@ -1824,7 +1868,7 @@ gpudraw(Gpu *g, int mode)
 		d[0x380/4 + 9] = 0;
 		d[0x380/4 + 10] = 0xa004200;		/* fragment Samplers */
 		d[0x380/4 + 11] = 0;
-		if(mode == 10){
+		if(mode == 10 || mode == 11){
 			u32 *t = (u32 *)(pool + 0x4100);
 			u32 *sf = (u32 *)(pool + 0x4000);
 			u32 *sm = (u32 *)(pool + 0x4200);
@@ -1859,11 +1903,14 @@ gpudraw(Gpu *g, int mode)
 	 * the same reason; these two were the only CPU-written chunks left
 	 * out.
 	 */
-	if(mode == 9 || mode == 10){
+	if(mode == 9 || mode == 10 || mode == 11){
 		drvdmacache(DrvClean, g->varpa, 4096);
 		drvdmacache(DrvClean, g->pospa, 4096);
-		print("gpufs: fbd dma clean pool=%#llux heap=%#llux var=%#llux pos=%#llux\n",
+		print("gpufs: fbd dma clean pool=%#llux heap=%#llux var=%#llux pos=%#llux",
 		      g->drawpa, g->heappa, g->varpa, g->pospa);
+		if(mode == 11)
+			print(" surface=%#llux+%#llud", g->surfpa, g->surflen);
+		print("\n");
 	}
 
 	r = submitat(g, 1, 0xa009300, 0x87b00, &raw, &stat);
@@ -1871,7 +1918,7 @@ gpudraw(Gpu *g, int mode)
 	      r == 0 ? "PASS" : (r == -1 ? "FAIL" : "TIMEOUT"), raw, stat, jsname(stat),
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
-	if((mode == 9 || mode == 10) && r == 0){
+	if((mode == 9 || mode == 10 || mode == 11) && r == 0){
 		u32 *pb;
 		int i;
 
@@ -1896,7 +1943,7 @@ gpudraw(Gpu *g, int mode)
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
 
-	if(mode == 9 || mode == 10){
+	if(mode == 9 || mode == 10 || mode == 11){
 		/* The IDVS varying pass writes buffer 0 at 0xa019000. */
 		if(r == 0){
 			u32 *vv;
@@ -2424,6 +2471,86 @@ textest(Gpu *g, Fbinfo *fi, int x, int y, int w,
 	   (got[2] & 0xffffff) != expect[2] ||
 	   (got[3] & 0xffffff) != expect[3])
 		*ok = 0;
+}
+
+/*
+ * The off-screen submit surface: a cached DMA chunk the GPU renders into
+ * instead of the scanout.  It is the whole draw rect, so a 128x128 surface
+ * holds the textured quad 1:1.
+ */
+static int
+surfensure(Gpu *g, int w, int h)
+{
+	u64 len;
+
+	if(g->surfbuf != nil && surfw == w && surfh == h)
+		return 0;
+	if(g->surfbuf != nil){
+		drvdmafree(g->surfpa, g->surflen);
+		g->surfbuf = nil;
+	}
+	len = (u64)w * h * 4;
+	g->surfbuf = drvdma(&g->d, len, 4096, &g->surfpa);
+	if(g->surfbuf == nil)
+		return -1;
+	g->surflen = len;
+	surfw = w;
+	surfh = h;
+	return 0;
+}
+
+/*
+ * Milestone D: render the textured quad into the off-screen surface and
+ * read the four quadrant colours back from the CPU.  The render target is
+ * the surface (base SurfVa, stride w*4) rather than FbVa; the four samples
+ * are the same red/blue/green/white the scanout textured quad shows.
+ */
+static void
+surftest(Gpu *g, int w, int h)
+{
+	u32 got[4], v;
+	int qx[4], qy[4], k, ok;
+
+	if(w < 16 || h < 16 || w > 1024 || h > 1024){
+		print("gpufs: surf: %dx%d out of range\n", w, h);
+		return;
+	}
+	if(surfensure(g, w, h) < 0){
+		print("gpufs: surf: no surface: %r\n");
+		return;
+	}
+	quadx = 0;
+	quady = 0;
+	quadw = w;
+	quadh = h;
+	quadu0 = quadv0 = 0;
+	quadu1 = quadv1 = 1;
+	quadblend = 0;
+	/* The CPU zeroes the surface; that must reach DRAM before the GPU
+	 * writes it (the same ownership rule as the varying chunks). */
+	memset(g->surfbuf, 0, g->surflen);
+	drvdmacache(DrvClean, g->surfpa, g->surflen);
+	gpudraw(g, 11);
+	/* The GPU wrote it: drop the CPU's lines before the readback. */
+	drvdmacache(DrvInval, g->surfpa, g->surflen);
+	print("gpufs: fbd dma inval surface=%#llux+%#llud\n",
+	      g->surfpa, g->surflen);
+	qx[0] = w/4;		qy[0] = h/4;
+	qx[1] = 3*w/4;	qy[1] = h/4;
+	qx[2] = w/4;		qy[2] = 3*h/4;
+	qx[3] = 3*w/4;	qy[3] = 3*h/4;
+	for(k = 0; k < 4; k++){
+		memmove(&v, (u8 *)g->surfbuf + (u64)qy[k]*(w*4) +
+		        (u64)qx[k]*4, 4);
+		got[k] = v;
+	}
+	/* UV 0..1 over the 64x64 source: red, blue, green, white. */
+	ok = (got[0] & 0xffffff) == 0x00ff0000 &&
+	     (got[1] & 0xffffff) == 0x000000ff &&
+	     (got[2] & 0xffffff) == 0x0000ff00 &&
+	     (got[3] & 0xffffff) == 0x00ffffff;
+	print("gpufs: quadtest surf %dx%d -> TL %#ux TR %#ux BL %#ux BR %#ux %s\n",
+	      w, h, got[0], got[1], got[2], got[3], ok ? "ok" : "WRONG");
 }
 
 static void
@@ -3279,6 +3406,26 @@ fswrite(Req *r, void *aux)
 		print("gpufs: ctl quadtest\n");
 		if(fbonly || g->powered || pmuon(g) == 0){
 			quadtest(g);
+			r->ofcall.count = r->ifcall.count;
+			respond(r, nil);
+		}else
+			respond(r, g->why);
+		qunlock(&g->lk);
+		return;
+	}
+	/* "surface" alone, or "surface <w> <h>": render the textured quad
+	 * into an off-screen DMA surface and read the four quadrants back. */
+	if(strcmp(cmd, "surface") == 0 || strncmp(cmd, "surface ", 8) == 0){
+		char *q;
+		int w = 128, h = 128;
+
+		if(cmd[7] == ' '){
+			w = strtoul(cmd + 8, &q, 0);
+			h = strtoul(q, &q, 0);
+		}
+		print("gpufs: ctl surface %dx%d\n", w, h);
+		if(g->powered || pmuon(g) == 0){
+			surftest(g, w, h);
 			r->ofcall.count = r->ifcall.count;
 			respond(r, nil);
 		}else

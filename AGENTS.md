@@ -385,10 +385,13 @@ true when written: check the code and `git log` before relying on them.
   negative fixture (truncated positions + zeroed varying must be named).
   Board run 22 (image `fcc8c802`) passed: seven quads, `fbd dma clean` on
   every draw, `test_gpufs_fbd.py` `PASS: 7 quad(s), 0 problem(s)`
-  (`testdata/quad-fbd-hw22.log`).  The board procedure and expected lines
-  are in `doc/drivers/gpu-bringup.md`.  The next item (a real submit
-  interface) needs the display service and a fence, so it has no host-only
-  step.
+  (`testdata/quad-fbd-hw22.log`).  Mode 11 (`echo surface [<w> <h>]`)
+  renders the same quad into a cached DMA surface (base `SurfVa`, stride
+  `w*4`) and reads the quadrants back; the checker validates the surface
+  target, bases/stride/size, clean/invalidate pair and colours.  The board
+  procedure for run 23 and expected lines are in
+  `doc/drivers/gpu-bringup.md`; the fence/display handoff still needs the
+  board.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The
