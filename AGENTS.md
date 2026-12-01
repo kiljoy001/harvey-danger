@@ -401,6 +401,14 @@ true when written: check the code and `git log` before relying on them.
   --elf build/arm64-lkl/lklboot`.
 - QEMU tests that type at the shell must wait until after
   `HARVEY-ARM64 RC START` (init starts an LKL guest first; about 50 s).
+- `python3 util/arm64/test_userentry_irq.py` builds a kernel with the
+  ELR_EL1-to-SPSR_EL1 window in `arm64enteruser` widened
+  (`ARM64_TEST_USERENTRY_WINDOW`) and boots it: the EL0 entry must survive
+  a timer interrupt.  Without the `daifset` mask the IRQ vector restores
+  ELR_EL1 to the interrupted kernel pc and the eret enters EL0 there; the
+  test then panics at `FILE-EXEC START` with a user fault whose pc is
+  inside `arm64enteruser` (seen once on a QEMU boot of image `9fa8059`,
+  reproduced deterministically by this test).
 - `build/arm64/test-fdt <dtb> inspect` prints the board class, early
   ranges and every device the kernel would discover.  A U-Boot control
   DTB may lack `/memory`; add one with `fdtput` before inspecting.  The
