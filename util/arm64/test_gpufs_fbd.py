@@ -79,6 +79,24 @@ VARBASE = re.compile(r"fbd varbase drawbuf=(0x[0-9a-f]+) dbase=(0x[0-9a-f]+)")
 FRAGRSD = re.compile(
     r"fbd fragrsd 0=(0x[0-9a-f]+) 3=(0x[0-9a-f]+) 4=(0x[0-9a-f]+) "
     r"blend (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+)")
+QUADBLEND = re.compile(
+    r"draw quad blend (alpha|opaque) src (0x[0-9a-f]+)"
+    r"(?: dst (0x[0-9a-f]+))?")
+BLENDSMPL = re.compile(
+    r"quadtest blend (0x[0-9a-f]+) over (0x[0-9a-f]+) at (-?\d+),(-?\d+) "
+    r"-> (0x[0-9a-f]+) (0x[0-9a-f]+) (0x[0-9a-f]+) expect (0x[0-9a-f]+) "
+    r"(ok|WRONG)")
+
+# The BLEND descriptor (v7.xml:590-599), packed with pan_pack from
+# v7.xml:497-534 and 574-582.  The opaque one is the capture's; the alpha
+# one is src_alpha/one_minus_src_alpha as pan_blend.c packs it
+# (A=Dest, B=Src-Minus-Dest, C=Src-Alpha):
+#   D + (S - D)*Sa = S*Sa + D*(1 - Sa).
+# Word 0: load destination, enable.  Word 1: RGB and alpha functions and the
+# 15 colour mask.  Word 2: fixed-function mode, 4 components, alpha-one
+# store.  Word 3: conversion, R8G8B8A8 memory at F16 register format.
+OPAQUE_BLEND = (0x200, 0xF0122122, 0x19, 0xED000)
+ALPHA_BLEND = (0x201, 0xF0503503, 0x5A, 0xED000)
 POSTT = re.compile(r"fbd posttiler (pos|var) ((?:0x[0-9a-f]+ ?){4,24})")
 VARTAB = re.compile(
     r"fbd vartab gen=(0x[0-9a-f]+) pos=(0x[0-9a-f]+) v0=(0x[0-9a-f]+) "
@@ -95,9 +113,23 @@ def fbits(f):
     return struct.unpack("<I", struct.pack("<f", f))[0]
 
 
+def f16(f):
+    """An IEEE half, as the vertex shader's F2F16 stores a varying."""
+    return struct.unpack("<H", struct.pack("<e", f))[0]
+
+
 def parse(log):
     quads = []
+    samples = []
     for line in log.splitlines():
+        m = BLENDSMPL.search(line)
+        if m:
+            samples.append({
+                "src": int(m.group(1), 16), "dst": int(m.group(2), 16),
+                "x": int(m.group(3)), "y": int(m.group(4)),
+                "v": [int(m.group(k), 16) for k in (5, 6, 7)],
+                "expect": int(m.group(8), 16), "verdict": m.group(9)})
+            continue
         m = TARGET.search(line)
         if m:
             va, pa, stride, x, y, w, h = (
@@ -108,6 +140,13 @@ def parse(log):
                           "rect": (x, y, w, h)})
             continue
         if not quads:
+            continue
+        m = QUADBLEND.search(line)
+        if m:
+            quads[-1]["blend"] = m.group(1)
+            quads[-1]["bsrc"] = int(m.group(2), 16)
+            if m.group(3) is not None:
+                quads[-1]["bdst"] = int(m.group(3), 16)
             continue
         m = BOUND.search(line)
         if m:
@@ -175,7 +214,7 @@ def parse(log):
             w = words(line, name)
             if w is not None:
                 quads[-1][key] = w
-    return quads
+    return quads, samples
 
 
 def check(q, i):
@@ -227,8 +266,18 @@ def check(q, i):
     if len(set(clear)) != 1:
         bad(f"rt clear colour words differ: {clear}")
     # Mode 9 clears to black and the shader writes the quad colour, so a
-    # shaded pixel differs from the clear.
-    if (clear[0] & 0xFFFFFF) != 0:
+    # shaded pixel differs from the clear.  A blended quad instead starts
+    # from the destination it blends over, which the draw names and sets as
+    # the per-draw clear (the tilebuffer's initial contents): the shader
+    # writes src*Sa and the tile supplies dst*(1-Sa).
+    if q.get("blend") == "alpha":
+        dst = q.get("bdst")
+        if dst is None:
+            bad("alpha-blended quad does not print its destination")
+        elif (clear[0] & 0xFFFFFF) != (dst & 0xFFFFFF):
+            bad(f"rt clear {clear[0]:#010x} is not the blend destination "
+                f"{dst:#010x}")
+    elif (clear[0] & 0xFFFFFF) != 0:
         bad(f"rt clear {clear[0]:#010x} is not black")
     notes.append(f"quad {i}: tile clear colour {clear[0]:#010x}")
 
@@ -417,6 +466,23 @@ def check(q, i):
             bad(f"frag RSD shader {fr[0]:#x} is not 0xa003200")
         if (fr[1] & 0xFFFF) != 0 or ((fr[1] >> 16) & 0xFFFF) != 1:
             bad(f"frag RSD counts {fr[1]:#x} are not 0 attributes / 1 varying")
+        bl = tuple(fr[3:7])
+        mode = q.get("blend", "opaque")
+        if mode == "alpha":
+            if bl != ALPHA_BLEND:
+                bad(f"blend {[hex(v) for v in bl]} is not the "
+                    f"src-alpha descriptor {[hex(v) for v in ALPHA_BLEND]}")
+            if not bl[0] & 1:
+                bad(f"blend {bl[0]:#x} does not load the destination")
+            if (bl[1] >> 28) & 0xF != 0xF:
+                bad(f"blend equation {bl[1]:#x} does not write all four "
+                    "channels")
+        else:
+            if bl != OPAQUE_BLEND:
+                bad(f"blend {[hex(v) for v in bl]} is not the opaque "
+                    f"descriptor {[hex(v) for v in OPAQUE_BLEND]}")
+        notes.append(f"quad {i}: blend {mode} "
+                     f"{[hex(v) for v in bl]}")
     pt = q.get("pt", {})
     if "pos" in pt:
         x1q, y1q = x + w, y + w
@@ -456,15 +522,17 @@ def check(q, i):
             bad(f"tiler ctx heap {tc[4]:#x}/{tc[5]:#x} is not 0xa009480")
         notes.append(f"quad {i}: tiler ctx mask {mask:#x}")
 
-    qcol = [0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF][i % 4]
+    qcol = q.get("bsrc")
+    if qcol is None:
+        qcol = [0x00FF0000, 0x0000FF00, 0x000000FF, 0x00FFFFFF][i % 4]
     # quadverts' attribute colour is (c & 0xff, c>>8, c>>16, c>>24) =
     # (B, G, R, A); the fp16 varying words are [B | G<<16, R | A<<16].
     r = (qcol >> 16) & 0xFF
     g = (qcol >> 8) & 0xFF
     b = qcol & 0xFF
-    one = 0x3C00
-    vw0 = (one if b else 0) | ((one if g else 0) << 16)
-    vw1 = (one if r else 0)
+    a = (qcol >> 24) & 0xFF
+    vw0 = f16(b / 255.0) | (f16(g / 255.0) << 16)
+    vw1 = f16(r / 255.0) | (f16(a / 255.0) << 16)
     vr = q.get("vary")
     if vr is not None:
         want = [vw0, vw1] * 6
@@ -481,8 +549,60 @@ def check(q, i):
     return fails, notes
 
 
+def check_blend(samples, quads):
+    """The blended quad's readback: src*Sa + dst*(1-Sa), per channel.
+
+    quadtest samples three points of the blended quad and prints them.  The
+    arithmetic is done in integers the same way the hardware's 8-bit
+    conversion rounds, and the samples are allowed two counts of rounding
+    either way (the varying carries alpha as fp16).
+    """
+    fails, notes = [], []
+    alpha = [q for q in quads if q.get("blend") == "alpha"]
+    if len(alpha) != len(samples):
+        fails.append(f"{len(alpha)} alpha-blended quad(s) but "
+                     f"{len(samples)} blend sample line(s)")
+    for s in samples:
+        src, dst = s["src"], s["dst"]
+        sa = (src >> 24) & 0xFF
+        want = 0
+        for sh in (16, 8, 0):
+            sc = (src >> sh) & 0xFF
+            dc = (dst >> sh) & 0xFF
+            want |= ((sc * sa + dc * (255 - sa) + 127) // 255) << sh
+        if want & 0xFFFFFF != s["expect"] & 0xFFFFFF:
+            fails.append(f"blend expect {s['expect']:#08x} is not "
+                         f"{want:#08x} for src {src:#010x} over "
+                         f"{dst:#010x}")
+        for v in s["v"]:
+            for sh in (16, 8, 0):
+                if abs(((v >> sh) & 0xFF) -
+                       ((want >> sh) & 0xFF)) > 2:
+                    fails.append(f"blend sample {v:#010x} is not "
+                                 f"{want:#08x}")
+                    break
+            if (v & 0xFFFFFF) in (src & 0xFFFFFF, dst & 0xFFFFFF):
+                fails.append(f"blend sample {v:#010x} is the source or "
+                             "the destination, not a blend of them")
+        if s["verdict"] != "ok":
+            fails.append(f"blend sample {s['src']:#010x} over "
+                         f"{s['dst']:#010x} reported {s['verdict']}")
+        for q in alpha:
+            x, y, w, h = q["rect"]
+            if not (x <= s["x"] < x + w and y <= s["y"] < y + h):
+                fails.append(f"blend sample at {s['x']},{s['y']} is outside "
+                             f"the blended quad {x},{y} {w}x{h}")
+            if q.get("bsrc") != src or q.get("bdst") != dst:
+                fails.append(f"blend sample {src:#010x}/{dst:#010x} does "
+                             "not match the draw's")
+        notes.append(f"blend {src:#010x} over {dst:#010x} -> "
+                     f"{want:#08x} (samples "
+                     f"{', '.join(f'{v:#08x}' for v in s['v'])})")
+    return fails, notes
+
+
 def run(log, expect_pass=True):
-    quads = parse(log)
+    quads, samples = parse(log)
     if not quads:
         print("FAIL: no quad target lines")
         return False
@@ -491,6 +611,9 @@ def run(log, expect_pass=True):
         f, n = check(q, i)
         fails += f
         notes += n
+    f, n = check_blend(samples, quads)
+    fails += f
+    notes += n
     for n in notes:
         print(n)
     for f in fails:
@@ -498,50 +621,58 @@ def run(log, expect_pass=True):
     ok = bool(not fails) == expect_pass
     print(("PASS" if ok else "FAIL") +
           f": {len(quads)} quad(s), {len(fails)} problem(s)" +
-          ("" if expect_pass else " (full-frame case, failure is expected)"))
+          ("" if expect_pass else " (rejection expected)"))
     return ok
 
 
 def good_log():
-    """Four quads as quadtest asks for them, with the words gpufs writes."""
+    """quadtest's draws, in its order: the blended quad, then four opaque."""
     lines = []
     fbdva = 0xA009000
-    for name, x in (("red", 168), ("green", 568), ("blue", 968),
-                    ("white", 1368)):
-        y, w = 168, 64
+    y, w = 168, 64
+    # name, centre x, colour word (XRGB with the alpha byte), blend, dest
+    quads = [
+        ("blend", 1800, 0x80FF0000, "alpha", 0xFF0000FF),
+        ("red", 200, 0x00FF0000, "opaque", 0),
+        ("green", 600, 0x0000FF00, "opaque", 0),
+        ("blue", 1000, 0x000000FF, "opaque", 0),
+        ("white", 1400, 0x00FFFFFF, "opaque", 0),
+    ]
+    for name, cx, qcol, blend, dst in quads:
+        x = cx - 32
         x1, y1 = x + w - 1, y + w - 1
         x1q, y1q = x + w, y + w
         tx, ty = x // TILE, y // TILE
         mx, my = x1 // TILE, y1 // TILE
         px0, px1 = x | (y << 16), x1 | (y1 << 16)
         t0, t1 = tx | (ty << 16), mx | (my << 16)
-        col = {"red": (0, 0, 1, 0), "green": (0, 1, 0, 0),
-               "blue": (1, 0, 0, 0), "white": (1, 1, 1, 0)}[name]
-        clearw = {"red": 0x00FF0000, "green": 0x0000FF00,
-                  "blue": 0x000000FF, "white": 0x00FFFFFF}[name]
         fx = 2.0 * x / FRAME_W - 1.0
         fy = 2.0 * y / FRAME_H - 1.0
         fbits = lambda f: struct.unpack("<I", struct.pack("<f", f))[0]
         one = 0x3F800000
-        attr = [fbits(fx), fbits(fy), 0, one] + \
-               [one if c else 0 for c in col]
-        r = (clearw >> 16) & 0xFF
-        g = (clearw >> 8) & 0xFF
-        b = clearw & 0xFF
-        one16 = 0x3C00
-        vw0 = (one16 if b else 0) | ((one16 if g else 0) << 16)
-        vw1 = (one16 if r else 0)
+        r = (qcol >> 16) & 0xFF
+        g = (qcol >> 8) & 0xFF
+        b = qcol & 0xFF
+        a = (qcol >> 24) & 0xFF
+        attrcol = [fbits(b / 255.0), fbits(g / 255.0),
+                   fbits(r / 255.0), fbits(a / 255.0)]
+        vw0 = f16(b / 255.0) | (f16(g / 255.0) << 16)
+        vw1 = f16(r / 255.0) | (f16(a / 255.0) << 16)
         vary = [vw0, vw1] * 6
+        clearw = dst if blend == "alpha" else 0
+        bl = ALPHA_BLEND if blend == "alpha" else OPAQUE_BLEND
         lines += [
             f"gpufs: draw quad target 0x20000000 pa 0x49400000 stride 7680 "
             f"rect {x},{y} {w}x{w}",
+            f"gpufs: draw quad blend {blend} src 0x{qcol:x}"
+            + (f" dst 0x{dst:x}" if blend == "alpha" else ""),
             f"gpufs: draw quad bound px {x},{y}..{x1},{y1} "
             f"tiles {tx},{ty}..{mx},{my}",
             f"gpufs: fbd params 0=0x0 4=0xa000000 8=0x437077f 9=0x{px0:x} "
             f"10=0x{px1:x} 11=0x1001080 12=0x10000",
             f"gpufs: fbd rt 0=0x4000000 1=0x86888299 8=0x20000000 9=0x0 "
-            f"10=0x1e00 12=0x0 13=0x0 "
-            f"14=0x0 15=0x0",
+            f"10=0x1e00 12=0x{clearw:x} 13=0x{clearw:x} "
+            f"14=0x{clearw:x} 15=0x{clearw:x}",
             f"gpufs: fbd fragjob 0=0x{t0:x} 1=0x{t1:x} 2=0x{fbdva | 1:x} 3=0x0",
             "gpufs: fbd ivj 4=0x10015 8=0x5 9=0x28000000 10=0x18070008 "
             "13=0x5 18=0xa0094c0",
@@ -558,7 +689,7 @@ def good_log():
                                   (x1q, y), (x1q, y1q), (x, y1q))
                  for z in (fbits(2.0 * vx / FRAME_W - 1.0),
                            fbits(2.0 * vy / FRAME_H - 1.0), 0, one,
-                           *[one if c else 0 for c in col])]),
+                           *attrcol)]),
             "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
             "attr 0x2fc00000 0x0 0x2fc00000 0x10",
             "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000 pos=0x8700000",
@@ -568,7 +699,7 @@ def good_log():
             "gpufs: fbd vartab gen=0xc000001 pos=0xd000001 v0=0x2fc00001 "
             "v1=0x17c39c00 v2=0x37c00000 f0=0x37c00000",
             "gpufs: fbd fragrsd 0=0xa003200 3=0x10000 4=0x40102200 "
-            "blend 0x200 0xf0122122 0x19 0xed000",
+            "blend " + " ".join(f"0x{v:x}" for v in bl),
             "gpufs: fbd posttiler pos " +
             " ".join(f"0x{b:x}" for b in
                      [z for vx, vy in ((x, y), (x1q, y), (x, y1q),
@@ -577,8 +708,21 @@ def good_log():
                                 fbits(0.5), fbits(1.0))]),
             "gpufs: fbd posttiler var " + " ".join(f"0x{b:x}" for b in vary),
             "gpufs: fbd vary " + " ".join(f"0x{b:x}" for b in vary),
-            f"gpufs: quadtest {name} ok at {x + 32},200",
+            f"gpufs: quadtest {name} 0x{qcol:x} at {x + 32},200 "
+            f"-> 0x{qcol & 0xffffff:x} 0x{qcol & 0xffffff:x} "
+            f"0x{qcol & 0xffffff:x} ok",
         ]
+        if blend == "alpha":
+            sa = a
+            want = 0
+            for sh in (16, 8, 0):
+                sc = (qcol >> sh) & 0xFF
+                dc = (dst >> sh) & 0xFF
+                want |= ((sc * sa + dc * (255 - sa) + 127) // 255) << sh
+            lines.append(
+                f"gpufs: quadtest blend 0x{qcol:x} over 0x{dst:x} at "
+                f"{x + 32},200 -> 0x{want:x} 0x{want:x} 0x{want:x} "
+                f"expect 0x{want:x} ok")
     return "\n".join(lines) + "\n"
 
 
@@ -635,14 +779,35 @@ def main() -> int:
 
     good = good_log()
     bad = full_frame(good)
+    # The old shape: the blended quad drawn with the opaque descriptor (the
+    # source written straight to memory) and a black clear, so half of the
+    # quad's pixels are the destination and the other half is the source.
+    old = good.replace("blend 0x201 0xf0503503 0x5a 0xed000",
+                       "blend 0x200 0xf0122122 0x19 0xed000")
+    old = old.replace(
+        "12=0xff0000ff 13=0xff0000ff 14=0xff0000ff 15=0xff0000ff",
+        "12=0x0 13=0x0 14=0x0 15=0x0")
+    # A run where the blend did nothing: the sample is the source itself.
+    nosrc = good.replace("-> 0x80007f 0x80007f 0x80007f expect 0x80007f ok",
+                         "-> 0x80ff0000 0x80ff0000 0x80ff0000 "
+                         "expect 0x80007f ok")
     with tempfile.TemporaryDirectory() as d:
         Path(d, "good.log").write_text(good)
         Path(d, "bad.log").write_text(bad)
+        Path(d, "old.log").write_text(old)
+        Path(d, "nosrc.log").write_text(nosrc)
         if not run(good, expect_pass=True):
             print("SELFTEST FAIL: the quad-bounded log was rejected")
             return 1
         if not run(bad, expect_pass=False):
             print("SELFTEST FAIL: the full-frame log was accepted")
+            return 1
+        if not run(old, expect_pass=False):
+            print("SELFTEST FAIL: the opaque descriptor was accepted for "
+                  "the blended quad")
+            return 1
+        if not run(nosrc, expect_pass=False):
+            print("SELFTEST FAIL: an unblended sample was accepted")
             return 1
     print("SELFTEST PASS")
     return 0
