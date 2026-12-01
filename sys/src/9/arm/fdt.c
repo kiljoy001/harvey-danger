@@ -128,6 +128,8 @@ compatclass(const char *c)
 		{ "sprd,d-eic-gpio", Fdtclassgpio },
 		{ "sprd,a-eic-gpio", Fdtclassgpio },
 		{ "sprd,scx35", Fdtclasssoc },
+		/* An i2c child with reg=<addr>; the kernel owns the bus. */
+		{ "melfas,mms_ts", Fdtclasstouch },
 	};
 	const char *s;
 	unsigned i, n;
@@ -181,6 +183,7 @@ fdtclassname(unsigned clas)
 	[Fdtclassrtc] = "rtc",
 	[Fdtclassrga] = "rga",
 	[Fdtclasscrypto] = "crypto",
+	[Fdtclasstouch] = "touch",
 	[Fdtclassvirtio] = "virtio",
 	[Fdtclassgic] = "gic",
 	[Fdtclasstimer] = "timer",
@@ -204,7 +207,7 @@ readcells(const unsigned char *p, unsigned len, unsigned acells,
 {
 	unsigned o;
 
-	if((acells != 1 && acells != 2) || (scells != 1 && scells != 2))
+	if((acells != 1 && acells != 2) || scells > 2)
 		return -1;
 	if(len < (acells + scells) * 4)
 		return -1;
@@ -214,6 +217,13 @@ readcells(const unsigned char *p, unsigned len, unsigned acells,
 		if(be32(p) != 0)
 			return -1;
 		*base = be32(p + 4);
+	}
+	/* An i2c/spi child has only an address: reg = <0x48> under a parent
+	 * with #size-cells = <0>.  It must still become a unit, so the touch
+	 * driver can queue packets to it by compatible. */
+	if(scells == 0){
+		*size = 0;
+		return 0;
 	}
 	o = acells * 4;
 	if(scells == 1)

@@ -149,12 +149,15 @@ void arm32setentry(char *, u32);
 void todtestjump(i64);
 void arm32testfastjump(u64);
 #endif
-#ifdef ARM32TESTTOUCHIRQ
+#if defined(ARM32TESTTOUCHIRQ) || defined(ARM32TOUCH)
 int touchirqid(void);
 void touchirq(void);
 void touchirqtest(void);
 int touchirqcount(void);
 int touchpktcount(void);
+#endif
+#ifdef ARM32TOUCH
+void touchstart(void);
 #endif
 int hwfault(u32);
 void usbprobe(void);
@@ -162,6 +165,9 @@ void usbprobe(void);
 void proftest(void);
 #endif
 int pnpqueue(char *, u8 *, int);
+int pnpqueuecompat(char *, u8 *, int);
+void pnpsetrearm(void (*)(void));
+void pnpsettouchirq(int (*)(int *));
 void dumpmmuwalk(void);
 u32 cr3get(void);
 void stacksnippet(void);

@@ -117,6 +117,21 @@ main(int argc, char **argv)
 		check("uart base", (int)d->base, 0xf5360000);
 		check("uart size", (int)d->size, 0x1000);
 	}
+	/*
+	 * The touch node is an i2c child: reg = <0x48> with the parent's
+	 * #size-cells = <0>.  It must still become a #P unit (the driver
+	 * queues raw packets to it by compatible), so the parser has to
+	 * accept a size-less reg.
+	 */
+	d = find(&fi, "mms_ts@48");
+	if(d == NULL){
+		printf("FAIL no mms_ts@48\n");
+		fails++;
+	}else{
+		check("touch base", (int)d->base, 0x48);
+		check("touch size", (int)d->size, 0);
+		check("touch class", (int)d->clas, Fdtclasstouch);
+	}
 	free(b);
 
 	/* Optional: a QEMU virt DTB, the units the virt board exposes. */

@@ -570,6 +570,24 @@ WM binds `/srv/input` to `/dev/input`.
    (`irq selftest`, `irq` rising, packet hex); then the driver runs with
    the same parser and input9core profile.
 
+### Implemented (2026-11-30)
+
+`sys/src/9/arm/touchhw.c` now runs the driver described above:
+`touchirq()` acknowledges and masks GPIO82 and wakes `touchkproc`, which
+reads the vendor packet (`touch_packet_read`, the same framing the
+diagnostic uses) and queues it to `#P/mms_ts@48/packet` by compatible
+`melfas,mms_ts`.  The line is re-armed only after the read to the packet
+end.  `ctl rearm`/`reset` drive the GPIO IE/IC, and the unit's `irq` file
+reports `67 irqs N`.  The loader FDT reader now accepts an i2c child
+`reg = <0x48>` under a parent `#size-cells = <0>` (the touch node was
+previously dropped), and the node's class is `touch`.
+
+Build with `ARM32TOUCH=1`.  The host tests are `util/arm/test_touchhw.c`
+(packet framing against the fake Sprd controller: one event, continuation,
+alert, too large, too small) and `util/arm/test_fdt.c` (the touch unit at
+`0x48`).  The MMIO/IRQ half is exercised only on hardware; QEMU virt has
+neither the SC8830 GPIO block nor the I2C1 controller.
+
 ## Plan
 
 ### 1. Physical bases and controller facts (no device)

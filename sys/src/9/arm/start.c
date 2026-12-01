@@ -182,6 +182,11 @@ userprobe(void *arg)
 #ifdef ARM32TOUCHDIAG
 	touchdiag();
 #endif
+#if defined(ARM32TOUCH) && defined(BOARD_GOYAVE)
+	/* The interrupt-driven #P touch driver: GPIO82 level-low, the vendor
+	 * packet read in a bottom half, packet queue in #P. */
+	touchstart();
+#endif
 #ifdef ARM32TESTPROF
 	/*
 	 * The profiling clock's exact call with no trap frame, then real

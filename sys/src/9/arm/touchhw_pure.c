@@ -188,6 +188,43 @@ i2c_seq_read_cont(I2cBus *b, int addr, unsigned char *v, int n)
 	return 0;
 }
 
+/*
+ * One MIP packet, the vendor's ISR read: 1+event_size bytes at R0=2/R1=0x10
+ * (info byte plus the first event; melfas_mms400.c:493-499), then a
+ * continuation read with no register phase for the rest
+ * (mms_i2c_read_next, melfas_mms400.c:111-147, called at :514-516).  The
+ * info byte's low 7 bits are the total event-data length; reading to the
+ * end is what deasserts INT (M4HP 0x5bf0 -> 0x375c).
+ *
+ * A size smaller than event_size is legal for an alert packet (info bit 7,
+ * one type byte); the caller's parser decides.  A size that does not fit
+ * the buffer is rejected before the first read, so the caller's array is
+ * never overrun.
+ */
+int
+touch_packet_read(I2cBus *b, int addr, int esize, unsigned char *v, int max,
+	int *size)
+{
+	int sz, rc;
+
+	if(b == 0 || v == 0 || size == 0)
+		return -1;
+	if(esize <= 0 || esize > 128 || max < 1 + esize)
+		return -1;
+	if(i2c_seq_reg_read(b, addr, 2, 0x10, v, 1 + esize) < 0)
+		return -1;
+	sz = v[0] & 0x7f;
+	if(sz > max - 1)
+		return -1;
+	if(sz > esize){
+		rc = i2c_seq_read_cont(b, addr, v + 1 + esize, sz - esize);
+		if(rc < 0)
+			return -1;
+	}
+	*size = 1 + sz;
+	return 0;
+}
+
 int
 i2c_seq_reg_read(I2cBus *b, int addr, unsigned char r0, unsigned char r1,
 	unsigned char *v, int n)

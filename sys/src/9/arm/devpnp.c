@@ -84,6 +84,15 @@ struct Pnpunit {
 
 static Pnpunit pnpunit[Maxfdtdev];
 
+/*
+ * The touch driver registers the two hardware actions the #P interface
+ * exposes: re-arm the level-low GPIO interrupt (ctl "rearm"/"reset") and
+ * report the GIC id plus the interrupt count (the irq file).  Keeping them
+ * as hooks means #P still builds on boards without a touch controller.
+ */
+static void (*pnprearm)(void);
+static int (*pnptouchirq)(int *);
+
 static Dirtab pnpdir[] = {
 	{".", {Qdir, 0, QTDIR}, 0, DMDIR | 0555},
 	{"enumerate", {Qenumerate, 0, 0}, 0, 0444},
@@ -214,6 +223,7 @@ pnpclose(Chan *c)
 	}
 }
 
+#ifdef ARM32TESTPNPPKT
 static int
 hexval(int c)
 {
@@ -225,6 +235,7 @@ hexval(int c)
 		return c - 'A' + 10;
 	return -1;
 }
+#endif
 
 /* Queue one raw packet for the user driver.  The kernel touch read calls
  * this after the vendor transfer (info + 1+size, continuation); the ctl
@@ -250,6 +261,36 @@ pnpqueue(char *name, u8 *b, int n)
 	u->pktn++;
 	wakeup(&u->pktrend);
 	return n;
+}
+
+/* The touch driver registers its hardware actions here. */
+void
+pnpsetrearm(void (*f)(void))
+{
+	pnprearm = f;
+}
+
+void
+pnpsettouchirq(int (*f)(int *))
+{
+	pnptouchirq = f;
+}
+
+/* Queue by device-tree compatible string.  The touch node has no
+ * "interrupts" property (its INT is a GPIO), so the GIC id cannot find it;
+ * compatible "melfas,mms_ts" is the contract in input-plan.md. */
+int
+pnpqueuecompat(char *compat, u8 *b, int n)
+{
+	int i, clen;
+
+	if(compat == 0 || b == 0 || n <= 0 || n > Pktlen)
+		return -1;
+	clen = strlen(compat);
+	for(i = 0; i < fdtinfo.ndev; i++)
+		if(strncmp(fdtinfo.dev[i].compat, compat, clen) == 0)
+			return pnpqueue(fdtinfo.dev[i].name, b, n);
+	return -1;
 }
 
 static int
@@ -306,7 +347,14 @@ unittext(Chan *c)
 		snprint(buf, sizeof buf, "%#ux\n", d->size);
 		break;
 	case Qunitirq:
-		snprint(buf, sizeof buf, "%ud\n", d->irq);
+		if(pnptouchirq != nil &&
+		   strcmp(d->compat, "melfas,mms_ts") == 0){
+			int id, count;
+
+			count = pnptouchirq(&id);
+			snprint(buf, sizeof buf, "%d irqs %d\n", id, count);
+		}else
+			snprint(buf, sizeof buf, "%ud\n", d->irq);
 		break;
 	case Qunitowner:
 		if(u->faulted)
@@ -414,11 +462,15 @@ pnpwrite(Chan *c, void *va, i32 n, i64 off)
 			if(!u->held)
 				error("device not claimed");
 			u->pktn = 0;
+			if(pnprearm != nil)
+				pnprearm();
 			return n;
 		}
 		if(strncmp(buf, "rearm", 5) == 0){
 			if(!u->held)
 				error("device not claimed");
+			if(pnprearm != nil)
+				pnprearm();
 			return n;
 		}
 #ifdef ARM32TESTPNPPKT

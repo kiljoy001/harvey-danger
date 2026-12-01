@@ -140,6 +140,56 @@ fdelay(I2cBus *b)
 	(void)b;
 }
 
+/*
+ * Drive touch_packet_read against the fake controller.  regs[0x10..] is
+ * the chip's EVENT packet buffer; the pointer is 0x0210 after the R0/R1
+ * register writes, and the fake auto-increments it per byte.
+ */
+static void
+packetcase(char *name, unsigned char *pkt, int n, int esize, int max,
+	int wantrc, int wantsize)
+{
+	Fake f;
+	I2cBus b;
+	unsigned char buf[64];
+	int rc, size, i;
+
+	memset(&f, 0, sizeof f);
+	memset(buf, 0xa5, sizeof buf);
+	for(i = 0; i < n && i < (int)sizeof f.regs - 0x10; i++)
+		f.regs[0x10 + i] = pkt[i];
+	f.expect = 0x48;
+	b.rd = frd;
+	b.wr = fwr;
+	b.delay = fdelay;
+	b.aux = &f;
+	size = -1;
+	rc = touch_packet_read(&b, 0x48, esize, buf, max, &size);
+	if((rc == 0) != (wantrc == 0)){
+		printf("FAIL %-18s rc %d want %d\n", name, rc, wantrc);
+		fails++;
+		return;
+	}
+	if(rc == 0){
+		if(size != wantsize){
+			printf("FAIL %-18s size %d want %d\n",
+				name, size, wantsize);
+			fails++;
+		}
+		for(i = 0; i < wantsize; i++)
+			if(buf[i] != pkt[i]){
+				printf("FAIL %-18s byte %d %02x want %02x\n",
+					name, i, buf[i], pkt[i]);
+				fails++;
+				break;
+			}
+	}
+	if(f.lost){
+		printf("FAIL %-18s lost %d commands\n", name, f.lost);
+		fails++;
+	}
+}
+
 int
 main(void)
 {
@@ -233,6 +283,29 @@ main(void)
 			fails++;
 		}
 		eq("i2c nack value", v, 0);
+	}
+
+	/*
+	 * Packet framing, exactly what the IRQ bottom half runs: the first
+	 * read is 1+esize at R0=2/R1=0x10, and a larger info size continues
+	 * with a plain read (the final read deasserts INT).
+	 */
+	{
+		static unsigned char one[] = {
+			0x06, 0xc1, 0x20, 0xfe, 0x10, 0x26, 0x72,
+		};
+		static unsigned char two[] = {
+			0x0c, 0xc1, 0x21, 0x23, 0x34, 0x0a, 0x14,
+			0xc2, 0x43, 0x45, 0x56, 0x0b, 0x15,
+		};
+		static unsigned char alert[] = { 0x81, 0x01 };
+		static unsigned char big[] = { 0x7f };
+
+		packetcase("pkt one event", one, sizeof one, 6, 64, 0, 7);
+		packetcase("pkt two events", two, sizeof two, 6, 64, 0, 13);
+		packetcase("pkt alert", alert, sizeof alert, 6, 64, 0, 2);
+		packetcase("pkt too big", big, sizeof big, 6, 64, -1, 0);
+		packetcase("pkt small buf", one, sizeof one, 6, 4, -1, 0);
 	}
 
 	if(fails)

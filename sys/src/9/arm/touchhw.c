@@ -191,18 +191,6 @@ i2creg(int addr, u8 r0, u8 r1, u8 *b, int n)
 	return rc;
 }
 
-/* mms_i2c_read_next (melfas_mms400.c:111-147): no register phase. */
-static int
-i2cregcont(int addr, u8 *b, int n)
-{
-	int rc;
-
-	rc = i2c_seq_read_cont(&i2cbus, addr, b, n);
-	if(rc < 0)
-		print("touch: i2c continue error %d at %#x\n", rc, addr);
-	return rc;
-}
-
 static int
 i2cinit(void)
 {
@@ -324,7 +312,7 @@ gpio82input(void)
 		(rd(GpioReg + GpioData) & GpioBit) != 0);
 }
 
-#ifdef ARM32TESTTOUCHIRQ
+#if defined(ARM32TESTTOUCHIRQ) || defined(ARM32TOUCH)
 /*
  * GPIO82 interrupt path, per the vendor and the DT:
  *   - pin 82 is on d_gpio (phandle 0x34, gpiobase 0, 256 pins;
@@ -366,14 +354,24 @@ touchpktcount(void)
 	return touchpkts;
 }
 
+#ifdef ARM32TOUCH
+static Rendez touchrend;
+static int touchpending;	/* packets seen by the handler, not yet read */
+static int toucheventsize = 6;
+#endif
+
 void
 touchirq(void)
 {
 	touchirqs++;
 	wr(GpioReg + GpioIc, GpioBit);
 	/* Level-low would re-fire until the packet is read; mask here and
-	 * let the watch re-arm after the vendor read. */
+	 * let the bottom half re-arm after the vendor read. */
 	wr(GpioReg + GpioIe, rd(GpioReg + GpioIe) & ~GpioBit);
+#ifdef ARM32TOUCH
+	touchpending++;
+	wakeup(&touchrend);
+#endif
 }
 
 static void
@@ -384,7 +382,7 @@ touchirqrearm(void)
 }
 
 static void
-touchirqsetup(void)
+touchirqsetup(int selftest)
 {
 	u32 v;
 
@@ -411,20 +409,117 @@ touchirqsetup(void)
 	print("touch: irq mis %#x ris %#x gic %d\n",
 		rd(GpioReg + GpioMis), rd(GpioReg + GpioRis), Touchirq);
 
-	/* Prove the GIC line even before a touch: force one SPI pending. */
-	touchirqs = 0;
-	GICD32(GicdIspendr + (Touchirq / 32) * 4) = 1u << (Touchirq % 32);
-	microdelay(1000);
-	print("touch: irq selftest %d\n", touchirqs);
-	touchirqrearm();
-	touchirqs = 0;
+	if(selftest){
+		/* Prove the GIC line even before a touch: force one SPI
+		 * pending. */
+		touchirqs = 0;
+		GICD32(GicdIspendr + (Touchirq / 32) * 4) = 1u << (Touchirq % 32);
+		microdelay(1000);
+		print("touch: irq selftest %d\n", touchirqs);
+		touchirqrearm();
+		touchirqs = 0;
+	}
 }
 
 void
 touchirqtest(void)
 {
-	touchirqsetup();
+	touchirqsetup(1);
 }
+
+#ifdef ARM32TOUCH
+/*
+ * The interrupt-driven #P touch driver.  The handler (touchirq) only
+ * acknowledges the GPIO, masks the level-low line and wakes this process;
+ * the I2C read runs here, where a slow bus does not extend the interrupt.
+ * The raw packet is handed to #P and the line is re-armed only after the
+ * vendor read to the end of the packet, so INT deassert and the next edge
+ * keep the vendor's timing.  The user driver parses it (input-plan.md).
+ */
+static int
+touchready(void *arg)
+{
+	USED(arg);
+	return touchpending != 0;
+}
+
+static void
+touchservice(void)
+{
+	u8 pkt[1 + 128];
+	int size;
+
+	if(touch_packet_read(&i2cbus, TouchAddr, toucheventsize, pkt,
+	    sizeof pkt, &size) < 0){
+		touchirqrearm();
+		return;
+	}
+	pnpqueuecompat("melfas,mms_ts", pkt, size);
+	touchirqrearm();
+}
+
+static void
+touchkproc(void *arg)
+{
+	USED(arg);
+	for(;;){
+		sleep(&touchrend, touchready, nil);
+		while(touchpending > 0){
+			touchpending--;
+			touchservice();
+		}
+	}
+}
+
+static int
+touchirqinfo(int *id)
+{
+	if(id != nil)
+		*id = Touchirq;
+	return touchirqs;
+}
+
+void
+touchstart(void)
+{
+	u8 b[4];
+	Proc *p;
+	int format, esize;
+
+	print("touch: driver start\n");
+	i2cinit();
+	gpio82input();
+	touchpowercycle();
+	if(i2creg(TouchAddr, 1, 0, b, 1) < 0){
+		print("touch: driver no ack at %#x; not starting\n", TouchAddr);
+		return;
+	}
+
+	/* Event size: format at R0=2/R1=4, size at R1=6; the vendor
+	 * hardcodes 6 for this image, the 8-byte layout is format 1. */
+	esize = 6;
+	if(i2creg(TouchAddr, 2, 0x04, b, 2) == 0){
+		format = b[0] | (b[1] << 8);
+		if(format == 1)
+			esize = 8;
+	}
+	if(i2creg(TouchAddr, 2, 0x06, b, 1) == 0 && b[0] == 8)
+		esize = 8;
+	toucheventsize = esize;
+
+	touchirqsetup(0);
+	pnpsetrearm(touchirqrearm);
+	pnpsettouchirq(touchirqinfo);
+
+	p = newproc();
+	p->kp = 1;
+	p->noswap = 1;
+	kprocchild(p, touchkproc, nil);
+	ready(p);
+	print("touch: driver event size %d, irq %d, waiting\n",
+		esize, Touchirq);
+}
+#endif
 #endif
 
 static void
@@ -550,18 +645,13 @@ touchpoll(int haveTouch, int esize)
 				ready = i2creg(TouchAddr, 6, 0x01, &info, 1) == 0 &&
 					info != 0;
 			if(ready){
-				if(i2creg(TouchAddr, 2, 0x10, pkt, 1 + esize) == 0){
-					size = pkt[0] & 0x7f;
-					if(size > (int)sizeof pkt - 1)
-						print("touch: packet size %d too large\n",
-							size);
-					else if(size > esize &&
-					   i2cregcont(TouchAddr, pkt + 1 + esize,
-						size - esize) != 0)
-						;	/* error already printed */
-					else if(size > 0)
-						handlepkt(pkt, size, esize, &pkts);
-				}
+				if(touch_packet_read(&i2cbus, TouchAddr, esize,
+				    pkt, sizeof pkt, &size) == 0){
+					if(size > 1)
+						handlepkt(pkt, size - 1, esize,
+							&pkts);
+				}else
+					print("touch: packet read error\n");
 			}
 #ifdef ARM32TESTTOUCHIRQ
 			touchirqrearm();

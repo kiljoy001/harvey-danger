@@ -57,6 +57,7 @@ enum {
 	Fdtclassrtc,
 	Fdtclassrga,
 	Fdtclasscrypto,
+	Fdtclasstouch,
 	/* Classes that only the virtual board needs. */
 	Fdtclassvirtio,
 	Fdtclassgic,

@@ -28,4 +28,15 @@ int	i2c_seq_reg_read(I2cBus *, int addr, unsigned char r0, unsigned char r1,
 	unsigned char *b, int n);
 int	i2c_seq_read_cont(I2cBus *, int addr, unsigned char *b, int n);
 
+/*
+ * One MIP packet from the EVENT registers: 1+esize bytes at R0=2/R1=0x10
+ * (info + first event), then a continuation read for the remaining
+ * info_size-esize bytes.  The whole packet must be read: the final read is
+ * what deasserts INT (M4HP 0x5bf0 -> 0x375c).  Returns 0 and *size (the
+ * info byte plus its event data) on success, -1 on an I2C error or a size
+ * that does not fit the caller's buffer.
+ */
+int	touch_packet_read(I2cBus *, int addr, int esize, unsigned char *b,
+	int max, int *size);
+
 #endif
