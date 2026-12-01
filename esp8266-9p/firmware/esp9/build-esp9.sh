@@ -20,7 +20,7 @@ make -j4
 # them, then relink.
 OBJCOPY="$ROOT/tools/xtensa-lx106-elf-rtos/bin/xtensa-lx106-elf-objcopy"
 OBJDUMP="$ROOT/tools/xtensa-lx106-elf-rtos/bin/xtensa-lx106-elf-objdump"
-for o in esf_buf pp_esf pp_lldesc rate_control trc trc_tables pp pm if_hwctrl lmac; do
+for o in esf_buf pp_esf pp_lldesc rate_control trc trc_tables pp pm if_hwctrl lmac wdev; do
 	f="build/freertos/$o.o"
 	[ -f "$f" ] || continue
 	args=""

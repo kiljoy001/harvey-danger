@@ -77,7 +77,7 @@ evidence (u16-indexed decompiler offsets converted to bytes):
 | +0x04 | byte, set to 7 at init | 0x4021ff18 |
 | +0x08 | ptr, output of lldesc_build_chain #1; stored to WDEV 0x3ff20008 | init |
 | +0x0c | ptr, second output of chain #1 | init |
-| +0x18 | word with descriptor-style flag bits set/cleared at init (bit2 set, then owner-style bit31 set, bits 30/29 cleared) - an embedded control/descriptor word | init |
+| +0x18 | chain #2 output (see section 7; the flag word is +0x08) | init helper (linked) |
 | +0x1c | ptr, set to ctrl+0x24 (self-referential list anchor) | init |
 | +0x20 | word, zeroed at init | init |
 | +0x28/+0x2c | chain #2 output slots (their addresses are passed to lldesc_build_chain: ushort offsets +0x14/+0x16) | init |
@@ -331,3 +331,54 @@ from the FIQ/NMI path as a stall cause on the RTOS blobs.
   the FIQ walk never reads it, but TX paths may use it as a
   second address/offset field.
 
+
+## 7. Corrections from the wdev.o swap (B42, 2026-11-30)
+
+The clean-room `wdev.c` was written from the RTOS-generation
+`wdev.o` (re/inventory/b42) and cross-checked against the linked stock
+image.  Where this section contradicts sections 1-2, this section is
+the newer evidence.
+
+- **Control-block outputs.** The init helper (`FUN_40264980`) stores
+  chain #1's head in `wDevCtrl+0x04` and chain #3's (TX) in
+  `wDevCtrl+0x20`; chain #2 (the `g_wifi_menuconfig[0x11]` block) puts
+  its outputs in `+0x18`/`+0x1c`.  The embedded flag word is `+0x08`
+  (bits 2, 31, 30, 29 as section 1 says), not `+0x18`.  `+0x0c` is
+  set to the address `wDevCtrl+0x14`, and `+0x10` is zeroed.
+- **Three chains.** The helper calls the ROM `lldesc_build_chain`
+  three times: (RX descriptors, `cfg[2]*12`, RX buffers, `cfg[2]*cfg[8]`,
+  `cfg[8]`, flag 1, `wDevCtrl+4`, out); (`cfg[0x11]*12`,
+  `cfg[0x11]*4`, flag 0, `wDevCtrl+0x18/0x1c`); and (TX descriptors,
+  `cfg[1]*12`, TX buffers, `cfg[1]*cfg[4]`, `cfg[4]`, flag 1,
+  `wDevCtrl+0x20`, out).  The arena holds
+  `cfg[2]*cfg[8] + cfg[1]*cfg[4] + cfg[0xc] + (cfg[1]+cfg[2])*12 +
+  cfg[0x11]*16` bytes.
+- **0x3ff2000c.** It receives the TX chain head when
+  `g_wifi_menuconfig[0] != 0`, otherwise the *address* `wDevCtrl+8`
+  (linked literal 0x40264970 = 0x3ffea630).  This is observed blob
+  behaviour, kept.
+- **RX buffer header.** The descriptor's `buf` points at an 8-byte RX
+  header, not directly at the frame: word0 len at bits 16..27 with
+  flags 12:13, word1 flags (bit 27 aggregate), byte +8 class/channel
+  (channel at word bits 16..19), byte +0xc rate, frame at +0xc.
+  `wdev_frame_process`/pp's `rx_len()` consume exactly this.
+- **Key table.** 25 slots of 0x28 at 0x3ff21400; word0 MAC[0..3],
+  word1 MAC[4..5] | ifidx&1<<24 | keyid<<30 | extra<<16 | alg<<18 |
+  slottype<<21; key bytes at +8; presence in 0x3ff2080c and in
+  `wDevCtrl+0x24/0x28` per interface.
+- **Per-AC window.** `wDev_EnableTransmit(ac, aifs, backoff)` writes
+  `((backoff & 0x3ff) << 12)` to `0x3ff20dc0 - ac*0x18` and sets bits
+  31:30 of `0x3ff20dc4 - ac*0x18`; `aifs` is ignored.  `lmac` supplies
+  the same arguments as the blob (third word zero on retransmit).
+- **FIQ status.** `0x3ff20c20` bit 31 is the NMI/timer gate (calls
+  `MacTimerCb[0]`), bit 26 calls `MacTimerCb[1]`, bits 19:16+15:12 are
+  TX completion (AC at `0x3ff20c84` bits 8..11, result 28..31), bits
+  3:2 are the "NOW" path, bit 8 is RX-done, bit 8 of 0x3ff20038 (with
+  `status & 0x100`) is the RX ring, bit 29 posts pp(12), bits 20/28
+  assert.
+- **Blob defects kept or bounded.** `wdev_hw_mac_reset` and
+  `wdev_print_mac` allocate 0x169 bytes but store 0x169 words; the
+  clean-room code allocates the used size (0x5a4).  `RxNodeNum`'s
+  bit-fold is not an exact popcount (0x7d and 0x7f both return 7).
+  `esp_wifi_get_promiscuous_len_filter` returns the minimum global in
+  both outputs.

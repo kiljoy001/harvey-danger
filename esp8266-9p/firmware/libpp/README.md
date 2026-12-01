@@ -43,6 +43,15 @@ only against `../../doc/SPEC-WDEV-DMA.md` (derived from the RE in
   tx_buf_num). esp9 links this object directly so the blob
   member is never pulled. Also exports the RX pool level
   (`pp_esf_rx_free_count`) the blob kept unreadable.
+- `if_hwctrl.h` / `if_hwctrl.c` - link-compatible replacement for
+  the blob `if_hwctrl.o` (B39): interface table, opmode, keys.
+- `lmac.h` / `lmac.c` - link-compatible replacement for the blob
+  `lmac.o` (B41): per-AC EDCA state, TXOP frame-exchange sequences,
+  ACK/CTS timeout and retry handling, the 0x3ff20dc0+ AC registers.
+- `wdev.h` / `wdev.c` - link-compatible replacement for the blob
+  `wdev.o` (B42): MAC register bank, descriptor rings built by the
+  ROM `lldesc_build_chain`, the FIQ dispatcher, the key table, RXBA
+  and the sniffer.
 - `pp_arena.h` / `pp_arena.c` - Goose-style data stack (PLAN9-OS
   section 4.5): bump allocation in a fixed slab, scoped
   mark/release, one growable buffer that never moves, high-water
@@ -71,21 +80,24 @@ only against `../../doc/SPEC-WDEV-DMA.md` (derived from the RE in
     cc -std=c99 -Wall -Wextra -Werror -o /tmp/test_trc_tables \
       trc_tables.c test/test_trc_tables.c
     /tmp/test_trc_tables
-    cc -m32 -std=c99 -Wall -Wextra -Werror -DTRC_HOST_TEST \
+    cc -m32 -std=c99 -Wall -Wextra -Werror -I. -DTRC_HOST_TEST \
       -o /tmp/test_trc trc.c trc_tables.c test/test_trc.c
     /tmp/test_trc
-    cc -m32 -std=c99 -Wall -Wextra -Werror -DPP_HOST_TEST \
+    cc -m32 -std=c99 -Wall -Wextra -Werror -I. -DPP_HOST_TEST \
       -o /tmp/test_ppqueue pp.c test/test_ppqueue.c
     /tmp/test_ppqueue
-    cc -m32 -std=c99 -Wall -Wextra -Werror -DPM_HOST_TEST \
+    cc -m32 -std=c99 -Wall -Wextra -Werror -I. -DPM_HOST_TEST \
       -o /tmp/test_pm pm.c test/test_pm.c
     /tmp/test_pm
-    cc -m32 -std=c99 -Wall -Wextra -Werror -DIFHW_HOST_TEST \
+    cc -m32 -std=c99 -Wall -Wextra -Werror -I. -DIFHW_HOST_TEST \
       -o /tmp/test_ifhw if_hwctrl.c test/test_ifhw.c
     /tmp/test_ifhw
-    cc -m32 -std=c99 -Wall -Wextra -Werror -DLMAC_HOST_TEST \
+    cc -m32 -std=c99 -Wall -Wextra -Werror -I. -DLMAC_HOST_TEST \
       -o /tmp/test_lmac lmac.c test/test_lmac.c
     /tmp/test_lmac
+    cc -m32 -std=c99 -Wall -Wextra -Werror -I. -DWDEV_HOST_TEST \
+      -o /tmp/test_wdev wdev.c test/test_wdev.c
+    /tmp/test_wdev
 
 Expected: `test_pp: all tests passed`.
 

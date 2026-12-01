@@ -4,6 +4,10 @@
 
 #include <string.h>
 
+#ifdef PP_HOST_TEST
+uint32_t lmac_dbg[16];	/* provided by lmac.o on target */
+#endif
+
 /* ---- blob-owned externs (same set pp.o references) ---- */
 extern char g_ic;
 extern char g_wifi_menuconfig;
@@ -80,7 +84,7 @@ void vPortEnterCritical(void);
 void vPortETSIntrLock(void);
 void vPortETSIntrUnlock(void);
 void vPortExitCritical(void);
-void wDev_recycle_hw_rx_buf(void);
+void wDev_recycle_hw_rx_buf(void *esf);
 uint32_t __wifi_queue_create(uint32_t len, uint32_t itemsize);
 uint32_t __wifi_queue_msg_num(uint32_t q);
 int __wifi_queue_recv(uint32_t q, void *msg, uint32_t timeout);
@@ -238,7 +242,7 @@ ppRollBackTxQ(PpNode *node)
 void
 ppRecycleRxPkt(PpNode *node)
 {
-		wDev_recycle_hw_rx_buf();
+	wDev_recycle_hw_rx_buf(node);
 	esf_buf_recycle(node, 7);
 }
 

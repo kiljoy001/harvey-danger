@@ -1,0 +1,4921 @@
+
+/tmp/opencode/wdevwork/wdev.o:     file format elf32-xtensa-le
+
+
+Disassembly of section .text2.5:
+
+00000000 <wDev_Option_Init-0x3c>:
+   0:	88 0c f2 3f 	
+   4:	00 a0 84 80 	
+   8:	f7 bf df ff 	
+   c:	90 0c f2 3f 	
+  10:	94 0c f2 3f 	
+  14:	08 0e f2 3f 	
+  18:	68 0c f2 3f 	
+  1c:	ff ff 00 ff 	
+  20:	6c 0c f2 3f 	
+  24:	ff 00 ff ff 	
+  28:	00 16 00 00 	
+  2c:	14 0c f2 3f 	
+  30:	00 f0 ff ff 	
+  34:	00 00 00 80 	
+  38:	00 00 00 40 	
+
+0000003c <wDev_Option_Init>:
+  3c:	fff121        	l32r	a2, 0 <wDev_Option_Init-0x3c>
+  3f:	fff131        	l32r	a3, 4 <wDev_Option_Init-0x38>
+  42:	0020c0        	memw
+  45:	0248      	l32i.n	a4, a2, 0
+  47:	203430        	or	a3, a4, a3
+  4a:	0020c0        	memw
+  4d:	0239      	s32i.n	a3, a2, 0
+  4f:	0020c0        	memw
+  52:	0248      	l32i.n	a4, a2, 0
+  54:	ffed31        	l32r	a3, 8 <wDev_Option_Init-0x34>
+  57:	103430        	and	a3, a4, a3
+  5a:	0020c0        	memw
+  5d:	0239      	s32i.n	a3, a2, 0
+  5f:	ffeb31        	l32r	a3, c <wDev_Option_Init-0x30>
+  62:	820c      	movi.n	a2, 8
+  64:	0020c0        	memw
+  67:	0348      	l32i.n	a4, a3, 0
+  69:	202420        	or	a2, a4, a2
+  6c:	0020c0        	memw
+  6f:	0329      	s32i.n	a2, a3, 0
+  71:	ffe731        	l32r	a3, 10 <wDev_Option_Init-0x2c>
+  74:	320c      	movi.n	a2, 3
+  76:	0020c0        	memw
+  79:	0348      	l32i.n	a4, a3, 0
+  7b:	202420        	or	a2, a4, a2
+  7e:	0020c0        	memw
+  81:	0329      	s32i.n	a2, a3, 0
+  83:	ffe431        	l32r	a3, 14 <wDev_Option_Init-0x28>
+  86:	0faf22        	movi	a2, -241
+  89:	0020c0        	memw
+  8c:	0348      	l32i.n	a4, a3, 0
+  8e:	102420        	and	a2, a4, a2
+  91:	ffe141        	l32r	a4, 18 <wDev_Option_Init-0x24>
+  94:	0020c0        	memw
+  97:	0329      	s32i.n	a2, a3, 0
+  99:	0020c0        	memw
+  9c:	0458      	l32i.n	a5, a4, 0
+  9e:	0020c0        	memw
+  a1:	0428      	l32i.n	a2, a4, 0
+  a3:	ffde31        	l32r	a3, 1c <wDev_Option_Init-0x20>
+  a6:	f52020        	extui	a2, a2, 16, 16
+  a9:	12c222        	addi	a2, a2, 18
+  ac:	742020        	extui	a2, a2, 0, 8
+  af:	103530        	and	a3, a5, a3
+  b2:	112200        	slli	a2, a2, 16
+  b5:	202230        	or	a2, a2, a3
+  b8:	0020c0        	memw
+  bb:	0429      	s32i.n	a2, a4, 0
+  bd:	ffd821        	l32r	a2, 20 <wDev_Option_Init-0x1c>
+  c0:	00af32        	movi	a3, 0xffffff00
+  c3:	0020c0        	memw
+  c6:	0248      	l32i.n	a4, a2, 0
+  c8:	104430        	and	a4, a4, a3
+  cb:	631c      	movi.n	a3, 22
+  cd:	203430        	or	a3, a4, a3
+  d0:	0020c0        	memw
+  d3:	0239      	s32i.n	a3, a2, 0
+  d5:	0020c0        	memw
+  d8:	0248      	l32i.n	a4, a2, 0
+  da:	ffd231        	l32r	a3, 24 <wDev_Option_Init-0x18>
+  dd:	104430        	and	a4, a4, a3
+  e0:	ffd231        	l32r	a3, 28 <wDev_Option_Init-0x14>
+  e3:	203430        	or	a3, a4, a3
+  e6:	0020c0        	memw
+  e9:	0239      	s32i.n	a3, a2, 0
+  eb:	ffd021        	l32r	a2, 2c <wDev_Option_Init-0x10>
+  ee:	ffd031        	l32r	a3, 30 <wDev_Option_Init-0xc>
+  f1:	0020c0        	memw
+  f4:	0248      	l32i.n	a4, a2, 0
+  f6:	104430        	and	a4, a4, a3
+  f9:	f0a032        	movi	a3, 240
+  fc:	203430        	or	a3, a4, a3
+  ff:	0020c0        	memw
+ 102:	0239      	s32i.n	a3, a2, 0
+ 104:	0020c0        	memw
+ 107:	0248      	l32i.n	a4, a2, 0
+ 109:	ffca31        	l32r	a3, 34 <wDev_Option_Init-0x8>
+ 10c:	203430        	or	a3, a4, a3
+ 10f:	0020c0        	memw
+ 112:	0239      	s32i.n	a3, a2, 0
+ 114:	0020c0        	memw
+ 117:	0248      	l32i.n	a4, a2, 0
+ 119:	ffc731        	l32r	a3, 38 <wDev_Option_Init-0x4>
+ 11c:	203430        	or	a3, a4, a3
+ 11f:	0020c0        	memw
+ 122:	0239      	s32i.n	a3, a2, 0
+ 124:	f00d      	ret.n
+
+Disassembly of section .text2.6:
+
+00000000 <wDev_Enable_Beacon_Tsf-0x8>:
+   0:	58 10 f2 3f 	
+   4:	00 00 00 c4 	
+
+00000008 <wDev_Enable_Beacon_Tsf>:
+   8:	fffe31        	l32r	a3, 0 <wDev_Enable_Beacon_Tsf-0x8>
+   b:	fffe21        	l32r	a2, 4 <wDev_Enable_Beacon_Tsf-0x4>
+   e:	0020c0        	memw
+  11:	0348      	l32i.n	a4, a3, 0
+  13:	202420        	or	a2, a4, a2
+  16:	0020c0        	memw
+  19:	0329      	s32i.n	a2, a3, 0
+  1b:	f00d      	ret.n
+
+Disassembly of section .text2.7:
+
+00000000 <wDev_Disable_Beacon_Tsf-0x8>:
+   0:	58 10 f2 3f 	
+   4:	ff ff ff 3b 	
+
+00000008 <wDev_Disable_Beacon_Tsf>:
+   8:	fffe31        	l32r	a3, 0 <wDev_Disable_Beacon_Tsf-0x8>
+   b:	fffe21        	l32r	a2, 4 <wDev_Disable_Beacon_Tsf-0x4>
+   e:	0020c0        	memw
+  11:	0348      	l32i.n	a4, a3, 0
+  13:	102420        	and	a2, a4, a2
+  16:	0020c0        	memw
+  19:	0329      	s32i.n	a2, a3, 0
+  1b:	f00d      	ret.n
+
+Disassembly of section .text2.8:
+
+00000000 <wDev_Set_Beacon_Int-0x4>:
+   0:	00 00 00 00 	
+
+00000004 <wDev_Set_Beacon_Int>:
+   4:	ffff31        	l32r	a3, 0 <wDev_Set_Beacon_Int-0x4>
+   7:	0329      	s32i.n	a2, a3, 0
+   9:	f00d      	ret.n
+
+Disassembly of section .text2.9:
+
+00000000 <wDev_Reset_TBTT-0x14>:
+   0:	00 00 00 00 	
+   4:	5c 10 f2 3f 	
+   8:	60 10 f2 3f 	
+	...
+
+00000014 <wDev_Reset_TBTT>:
+  14:	f0c112        	addi	a1, a1, -16
+  17:	036102        	s32i	a0, a1, 12
+  1a:	fffc01        	l32r	a0, c <wDev_Reset_TBTT-0x8>
+  1d:	0000c0        	callx0	a0
+  20:	fff831        	l32r	a3, 0 <wDev_Reset_TBTT-0x14>
+  23:	020c      	movi.n	a2, 0
+  25:	0329      	s32i.n	a2, a3, 0
+  27:	fff731        	l32r	a3, 4 <wDev_Reset_TBTT-0x10>
+  2a:	0020c0        	memw
+  2d:	0329      	s32i.n	a2, a3, 0
+  2f:	fff631        	l32r	a3, 8 <wDev_Reset_TBTT-0xc>
+  32:	0020c0        	memw
+  35:	0329      	s32i.n	a2, a3, 0
+  37:	fff601        	l32r	a0, 10 <wDev_Reset_TBTT-0x4>
+  3a:	0000c0        	callx0	a0
+  3d:	3108      	l32i.n	a0, a1, 12
+  3f:	10c112        	addi	a1, a1, 16
+  42:	f00d      	ret.n
+
+Disassembly of section .text2.10:
+
+00000000 <wDev_Get_Next_TBTT-0xc>:
+	...
+   8:	48 10 f2 3f 	
+
+0000000c <wDev_Get_Next_TBTT>:
+   c:	fffd21        	l32r	a2, 0 <wDev_Get_Next_TBTT-0xc>
+   f:	fffd41        	l32r	a4, 4 <wDev_Get_Next_TBTT-0x8>
+  12:	002232        	l32i	a3, a2, 0
+  15:	fffc61        	l32r	a6, 8 <wDev_Get_Next_TBTT-0x4>
+  18:	0428      	l32i.n	a2, a4, 0
+  1a:	232a      	add.n	a2, a3, a2
+  1c:	0429      	s32i.n	a2, a4, 0
+  1e:	0020c0        	memw
+  21:	0658      	l32i.n	a5, a6, 0
+  23:	c02250        	sub	a2, a2, a5
+  26:	ee3327        	bltu	a3, a2, 18 <wDev_Get_Next_TBTT+0xc>
+  29:	f00d      	ret.n
+
+Disassembly of section .text.wDev_Check_And_Move_hwbuf:
+
+00000000 <wDev_Check_And_Move_hwbuf-0x18>:
+	...
+  10:	1c 00 f2 3f 	
+  14:	08 00 f2 3f 	
+
+00000018 <wDev_Check_And_Move_hwbuf>:
+  18:	fffa41        	l32r	a4, 0 <wDev_Check_And_Move_hwbuf-0x18>
+  1b:	1458      	l32i.n	a5, a4, 4
+  1d:	f59c      	beqz.n	a5, 40 <wDev_Check_And_Move_hwbuf+0x28>
+  1f:	0020c0        	memw
+  22:	0528      	l32i.n	a2, a5, 0
+  24:	0182d6        	bgez	a2, 40 <wDev_Check_And_Move_hwbuf+0x28>
+  27:	2528      	l32i.n	a2, a5, 8
+  29:	329c      	beqz.n	a2, 40 <wDev_Check_And_Move_hwbuf+0x28>
+  2b:	0020c0        	memw
+  2e:	0238      	l32i.n	a3, a2, 0
+  30:	00c3d6        	bgez	a3, 40 <wDev_Check_And_Move_hwbuf+0x28>
+  33:	2228      	l32i.n	a2, a2, 8
+  35:	728c      	beqz.n	a2, 40 <wDev_Check_And_Move_hwbuf+0x28>
+  37:	0020c0        	memw
+  3a:	002222        	l32i	a2, a2, 0
+  3d:	063296        	bltz	a2, a4 <wDev_Check_And_Move_hwbuf+0x8c>
+  40:	fff231        	l32r	a3, 8 <wDev_Check_And_Move_hwbuf-0x10>
+  43:	fff021        	l32r	a2, 4 <wDev_Check_And_Move_hwbuf-0x14>
+  46:	020362        	l8ui	a6, a3, 2
+  49:	0228      	l32i.n	a2, a2, 0
+  4b:	401600        	ssl	a6
+  4e:	a13200        	sll	a3, a2
+  51:	203320        	or	a3, a3, a2
+  54:	000086        	j	5a <wDev_Check_And_Move_hwbuf+0x42>
+  57:	00          	.byte 00
+  58:	023d      	mov.n	a3, a2
+  5a:	412130        	srli	a2, a3, 1
+  5d:	102320        	and	a2, a3, a2
+  60:	ff4256        	bnez	a2, 58 <wDev_Check_And_Move_hwbuf+0x40>
+  63:	606060        	neg	a6, a6
+  66:	f77c      	movi.n	a7, -1
+  68:	400600        	ssr	a6
+  6b:	916070        	srl	a6, a7
+  6e:	103630        	and	a3, a6, a3
+  71:	000206        	j	7d <wDev_Check_And_Move_hwbuf+0x65>
+  74:	00          	.byte 00
+  75:	221b      	addi.n	a2, a2, 1
+  77:	742020        	extui	a2, a2, 0, 8
+  7a:	413130        	srli	a3, a3, 1
+  7d:	ff4356        	bnez	a3, 75 <wDev_Check_And_Move_hwbuf+0x5d>
+  80:	02ac      	beqz.n	a2, a4 <wDev_Check_And_Move_hwbuf+0x8c>
+  82:	ffe231        	l32r	a3, c <wDev_Check_And_Move_hwbuf-0xc>
+  85:	220b      	addi.n	a2, a2, -1
+  87:	0338      	l32i.n	a3, a3, 0
+  89:	902220        	addx2	a2, a2, a2
+  8c:	a02230        	addx4	a2, a2, a3
+  8f:	ffe031        	l32r	a3, 10 <wDev_Check_And_Move_hwbuf-0x8>
+  92:	0020c0        	memw
+  95:	0338      	l32i.n	a3, a3, 0
+  97:	091537        	beq	a5, a3, a4 <wDev_Check_And_Move_hwbuf+0x8c>
+  9a:	ffde31        	l32r	a3, 14 <wDev_Check_And_Move_hwbuf-0x4>
+  9d:	1429      	s32i.n	a2, a4, 4
+  9f:	0020c0        	memw
+  a2:	0329      	s32i.n	a2, a3, 0
+  a4:	f00d      	ret.n
+
+Disassembly of section .text.wDev_Set_hwrxdescbit:
+
+00000000 <wDev_Set_hwrxdescbit-0x10>:
+	...
+
+00000010 <wDev_Set_hwrxdescbit>:
+  10:	f0c112        	addi	a1, a1, -16
+  13:	11d9      	s32i.n	a13, a1, 4
+  15:	02dd      	mov.n	a13, a2
+  17:	fffa21        	l32r	a2, 0 <wDev_Set_hwrxdescbit-0x10>
+  1a:	21c9      	s32i.n	a12, a1, 8
+  1c:	02c8      	l32i.n	a12, a2, 0
+  1e:	c30c      	movi.n	a3, 12
+  20:	c02dc0        	sub	a2, a13, a12
+  23:	036102        	s32i	a0, a1, 12
+  26:	fff901        	l32r	a0, c <wDev_Set_hwrxdescbit-0x4>
+  29:	0000c0        	callx0	a0
+  2c:	743020        	extui	a3, a2, 0, 8
+  2f:	742020        	extui	a2, a2, 0, 8
+  32:	a3cc      	bnez.n	a3, 40 <wDev_Set_hwrxdescbit+0x30>
+  34:	fff431        	l32r	a3, 4 <wDev_Set_hwrxdescbit-0xc>
+  37:	020332        	l8ui	a3, a3, 2
+  3a:	330b      	addi.n	a3, a3, -1
+  3c:	000086        	j	42 <wDev_Set_hwrxdescbit+0x32>
+  3f:	00          	.byte 00
+  40:	320b      	addi.n	a3, a2, -1
+  42:	903330        	addx2	a3, a3, a3
+  45:	fff041        	l32r	a4, 8 <wDev_Set_hwrxdescbit-0x8>
+  48:	a0c3c0        	addx4	a12, a3, a12
+  4b:	130c      	movi.n	a3, 1
+  4d:	2cd9      	s32i.n	a13, a12, 8
+  4f:	401200        	ssl	a2
+  52:	a12300        	sll	a2, a3
+  55:	0438      	l32i.n	a3, a4, 0
+  57:	3108      	l32i.n	a0, a1, 12
+  59:	202230        	or	a2, a2, a3
+  5c:	21c8      	l32i.n	a12, a1, 8
+  5e:	11d8      	l32i.n	a13, a1, 4
+  60:	0429      	s32i.n	a2, a4, 0
+  62:	10c112        	addi	a1, a1, 16
+  65:	f00d      	ret.n
+
+Disassembly of section .text2.12:
+
+00000000 <.text2.12>:
+	...
+   c:	07 00 00 00 	
+  10:	23 00 00 00 	
+	...
+  30:	00 f0 ff ff 	
+  34:	00 00 00 80 	
+  38:	ff ff ff bf 	
+  3c:	ff ff ff df 	
+  40:	00 00 00 00 	
+  44:	80 00 f2 3f 	
+  48:	7c 00 f2 3f 	
+  4c:	88 00 f2 3f 	
+  50:	84 00 f2 3f 	
+  54:	00 00 f2 3f 	
+  58:	08 00 f2 3f 	
+  5c:	0c 00 f2 3f 	
+  60:	00 00 00 00 	
+  64:	10 00 f2 3f 	
+	...
+  80:	a0c112        	addi	a1, a1, -96
+  83:	1561d2        	s32i	a13, a1, 84
+  86:	ffded1        	l32r	a13, 0 <.text2.12>
+  89:	1461e2        	s32i	a14, a1, 80
+  8c:	0d28      	l32i.n	a2, a13, 0
+  8e:	1361f2        	s32i	a15, a1, 76
+  91:	176102        	s32i	a0, a1, 92
+  94:	1661c2        	s32i	a12, a1, 88
+  97:	0ded      	mov.n	a14, a13
+  99:	ffdaf1        	l32r	a15, 4 <.text2.12+0x4>
+  9c:	04d256        	bnez	a2, ed <.text2.12+0xed>
+  9f:	020f52        	l8ui	a5, a15, 2
+  a2:	010f22        	l8ui	a2, a15, 1
+  a5:	2fc8      	l32i.n	a12, a15, 8
+  a7:	1f48      	l32i.n	a4, a15, 4
+  a9:	82c5c0        	mull	a12, a5, a12
+  ac:	824240        	mull	a4, a2, a4
+  af:	110f32        	l8ui	a3, a15, 17
+  b2:	cc4a      	add.n	a12, a12, a4
+  b4:	3f48      	l32i.n	a4, a15, 12
+  b6:	252a      	add.n	a2, a5, a2
+  b8:	cc4a      	add.n	a12, a12, a4
+  ba:	223a      	add.n	a2, a2, a3
+  bc:	a0c3c0        	addx4	a12, a3, a12
+  bf:	902220        	addx2	a2, a2, a2
+  c2:	a0c2c0        	addx4	a12, a2, a12
+  c5:	ffd041        	l32r	a4, 8 <.text2.12+0x8>
+  c8:	7fa452        	movi	a5, 0x47f
+  cb:	430c      	movi.n	a3, 4
+  cd:	0c2d      	mov.n	a2, a12
+  cf:	ffe601        	l32r	a0, 68 <.text2.12+0x68>
+  d2:	0000c0        	callx0	a0
+  d5:	0d29      	s32i.n	a2, a13, 0
+  d7:	22dc      	bnez.n	a2, ed <.text2.12+0xed>
+  d9:	ffcc41        	l32r	a4, c <.text2.12+0xc>
+  dc:	ffcd31        	l32r	a3, 10 <.text2.12+0x10>
+  df:	0c5d      	mov.n	a5, a12
+  e1:	120c      	movi.n	a2, 1
+  e3:	ffe201        	l32r	a0, 6c <.text2.12+0x6c>
+  e6:	0000c0        	callx0	a0
+  e9:	006a06        	j	295 <.text2.12+0x295>
+  ec:	00          	.byte 00
+  ed:	020f52        	l8ui	a5, a15, 2
+  f0:	2f68      	l32i.n	a6, a15, 8
+  f2:	0ee8      	l32i.n	a14, a14, 0
+  f4:	903550        	addx2	a3, a5, a5
+  f7:	1133e0        	slli	a3, a3, 2
+  fa:	ffc621        	l32r	a2, 14 <.text2.12+0x14>
+  fd:	825650        	mull	a5, a6, a5
+ 100:	010fc2        	l8ui	a12, a15, 1
+ 103:	3fd8      	l32i.n	a13, a15, 12
+ 105:	81e9      	s32i.n	a14, a1, 32
+ 107:	ffc441        	l32r	a4, 18 <.text2.12+0x18>
+ 10a:	ee3a      	add.n	a14, a14, a3
+ 10c:	02e9      	s32i.n	a14, a2, 0
+ 10e:	2e5a      	add.n	a2, a14, a5
+ 110:	0429      	s32i.n	a2, a4, 0
+ 112:	d2da      	add.n	a13, a2, a13
+ 114:	902cc0        	addx2	a2, a12, a12
+ 117:	a022d0        	addx4	a2, a2, a13
+ 11a:	9129      	s32i.n	a2, a1, 36
+ 11c:	1f28      	l32i.n	a2, a15, 4
+ 11e:	10c142        	addi	a4, a1, 16
+ 121:	82cc20        	mull	a12, a12, a2
+ 124:	9128      	l32i.n	a2, a1, 36
+ 126:	170c      	movi.n	a7, 1
+ 128:	c2ca      	add.n	a12, a2, a12
+ 12a:	110f22        	l8ui	a2, a15, 17
+ 12d:	1149      	s32i.n	a4, a1, 4
+ 12f:	902220        	addx2	a2, a2, a2
+ 132:	a022c0        	addx4	a2, a2, a12
+ 135:	b129      	s32i.n	a2, a1, 44
+ 137:	ffb921        	l32r	a2, 1c <.text2.12+0x1c>
+ 13a:	0e4d      	mov.n	a4, a14
+ 13c:	0129      	s32i.n	a2, a1, 0
+ 13e:	8128      	l32i.n	a2, a1, 32
+ 140:	0a61c2        	s32i	a12, a1, 40
+ 143:	ffcb01        	l32r	a0, 70 <.text2.12+0x70>
+ 146:	0000c0        	callx0	a0
+ 149:	ffb591        	l32r	a9, 20 <.text2.12+0x20>
+ 14c:	4128      	l32i.n	a2, a1, 16
+ 14e:	1938      	l32i.n	a3, a9, 4
+ 150:	09cd      	mov.n	a12, a9
+ 152:	2239      	s32i.n	a3, a2, 8
+ 154:	032d      	mov.n	a2, a3
+ 156:	c139      	s32i.n	a3, a1, 48
+ 158:	ffc701        	l32r	a0, 74 <.text2.12+0x74>
+ 15b:	0000c0        	callx0	a0
+ 15e:	c138      	l32i.n	a3, a1, 48
+ 160:	1c28      	l32i.n	a2, a12, 4
+ 162:	2338      	l32i.n	a3, a3, 8
+ 164:	ec9327        	bne	a3, a2, 154 <.text2.12+0x154>
+ 167:	ffaf21        	l32r	a2, 24 <.text2.12+0x24>
+ 16a:	110f52        	l8ui	a5, a15, 17
+ 16d:	1129      	s32i.n	a2, a1, 4
+ 16f:	ffae21        	l32r	a2, 28 <.text2.12+0x28>
+ 172:	903550        	addx2	a3, a5, a5
+ 175:	0129      	s32i.n	a2, a1, 0
+ 177:	b148      	l32i.n	a4, a1, 44
+ 179:	a128      	l32i.n	a2, a1, 40
+ 17b:	070c      	movi.n	a7, 0
+ 17d:	04a062        	movi	a6, 4
+ 180:	1155e0        	slli	a5, a5, 2
+ 183:	1133e0        	slli	a3, a3, 2
+ 186:	ffbc01        	l32r	a0, 78 <.text2.12+0x78>
+ 189:	0000c0        	callx0	a0
+ 18c:	020c      	movi.n	a2, 0
+ 18e:	4c29      	s32i.n	a2, a12, 16
+ 190:	ffa721        	l32r	a2, 2c <.text2.12+0x2c>
+ 193:	0020c0        	memw
+ 196:	2c38      	l32i.n	a3, a12, 8
+ 198:	3c29      	s32i.n	a2, a12, 12
+ 19a:	ffa521        	l32r	a2, 30 <.text2.12+0x30>
+ 19d:	10c142        	addi	a4, a1, 16
+ 1a0:	103320        	and	a3, a3, a2
+ 1a3:	420c      	movi.n	a2, 4
+ 1a5:	202320        	or	a2, a3, a2
+ 1a8:	0020c0        	memw
+ 1ab:	2c29      	s32i.n	a2, a12, 8
+ 1ad:	0020c0        	memw
+ 1b0:	2c38      	l32i.n	a3, a12, 8
+ 1b2:	ffa021        	l32r	a2, 34 <.text2.12+0x34>
+ 1b5:	170c      	movi.n	a7, 1
+ 1b7:	202320        	or	a2, a3, a2
+ 1ba:	0020c0        	memw
+ 1bd:	2c29      	s32i.n	a2, a12, 8
+ 1bf:	0020c0        	memw
+ 1c2:	2c38      	l32i.n	a3, a12, 8
+ 1c4:	ff9d21        	l32r	a2, 38 <.text2.12+0x38>
+ 1c7:	102320        	and	a2, a3, a2
+ 1ca:	0020c0        	memw
+ 1cd:	2c29      	s32i.n	a2, a12, 8
+ 1cf:	0020c0        	memw
+ 1d2:	2c38      	l32i.n	a3, a12, 8
+ 1d4:	ff9a21        	l32r	a2, 3c <.text2.12+0x3c>
+ 1d7:	102320        	and	a2, a3, a2
+ 1da:	0020c0        	memw
+ 1dd:	2c29      	s32i.n	a2, a12, 8
+ 1df:	010f22        	l8ui	a2, a15, 1
+ 1e2:	1f58      	l32i.n	a5, a15, 4
+ 1e4:	1149      	s32i.n	a4, a1, 4
+ 1e6:	ff9641        	l32r	a4, 40 <.text2.12+0x40>
+ 1e9:	903220        	addx2	a3, a2, a2
+ 1ec:	0149      	s32i.n	a4, a1, 0
+ 1ee:	056d      	mov.n	a6, a5
+ 1f0:	9148      	l32i.n	a4, a1, 36
+ 1f2:	825520        	mull	a5, a5, a2
+ 1f5:	1133e0        	slli	a3, a3, 2
+ 1f8:	0d2d      	mov.n	a2, a13
+ 1fa:	ffa001        	l32r	a0, 7c <.text2.12+0x7c>
+ 1fd:	0000c0        	callx0	a0
+ 200:	4128      	l32i.n	a2, a1, 16
+ 202:	8c38      	l32i.n	a3, a12, 32
+ 204:	8148      	l32i.n	a4, a1, 32
+ 206:	2239      	s32i.n	a3, a2, 8
+ 208:	ff8f21        	l32r	a2, 44 <.text2.12+0x44>
+ 20b:	0020c0        	memw
+ 20e:	0249      	s32i.n	a4, a2, 0
+ 210:	020f42        	l8ui	a4, a15, 2
+ 213:	2f28      	l32i.n	a2, a15, 8
+ 215:	822420        	mull	a2, a4, a2
+ 218:	ee2a      	add.n	a14, a14, a2
+ 21a:	ff8b21        	l32r	a2, 48 <.text2.12+0x48>
+ 21d:	0020c0        	memw
+ 220:	02e9      	s32i.n	a14, a2, 0
+ 222:	ff8a21        	l32r	a2, 4c <.text2.12+0x4c>
+ 225:	0020c0        	memw
+ 228:	02d9      	s32i.n	a13, a2, 0
+ 22a:	010f42        	l8ui	a4, a15, 1
+ 22d:	1f28      	l32i.n	a2, a15, 4
+ 22f:	822420        	mull	a2, a4, a2
+ 232:	9148      	l32i.n	a4, a1, 36
+ 234:	242a      	add.n	a2, a4, a2
+ 236:	ff8641        	l32r	a4, 50 <.text2.12+0x50>
+ 239:	0020c0        	memw
+ 23c:	0429      	s32i.n	a2, a4, 0
+ 23e:	ff8541        	l32r	a4, 54 <.text2.12+0x54>
+ 241:	00af22        	movi	a2, 0xffffff00
+ 244:	0020c0        	memw
+ 247:	0458      	l32i.n	a5, a4, 0
+ 249:	102520        	and	a2, a5, a2
+ 24c:	0020c0        	memw
+ 24f:	0429      	s32i.n	a2, a4, 0
+ 251:	1c48      	l32i.n	a4, a12, 4
+ 253:	ff8121        	l32r	a2, 58 <.text2.12+0x58>
+ 256:	0020c0        	memw
+ 259:	0249      	s32i.n	a4, a2, 0
+ 25b:	000f42        	l8ui	a4, a15, 0
+ 25e:	ff7f21        	l32r	a2, 5c <.text2.12+0x5c>
+ 261:	348c      	beqz.n	a4, 268 <.text2.12+0x268>
+ 263:	000106        	j	26b <.text2.12+0x26b>
+ 266:	00          	.byte 00
+ 267:	00          	.byte 00
+ 268:	ff7e31        	l32r	a3, 60 <.text2.12+0x60>
+ 26b:	0020c0        	memw
+ 26e:	0239      	s32i.n	a3, a2, 0
+ 270:	ff6c21        	l32r	a2, 20 <.text2.12+0x20>
+ 273:	030c      	movi.n	a3, 0
+ 275:	004232        	s8i	a3, a2, 0
+ 278:	ff7b21        	l32r	a2, 64 <.text2.12+0x64>
+ 27b:	030c      	movi.n	a3, 0
+ 27d:	0020c0        	memw
+ 280:	0239      	s32i.n	a3, a2, 0
+ 282:	ff7431        	l32r	a3, 54 <.text2.12+0x54>
+ 285:	ff6d21        	l32r	a2, 3c <.text2.12+0x3c>
+ 288:	0020c0        	memw
+ 28b:	0348      	l32i.n	a4, a3, 0
+ 28d:	102420        	and	a2, a4, a2
+ 290:	0020c0        	memw
+ 293:	0329      	s32i.n	a2, a3, 0
+ 295:	172102        	l32i	a0, a1, 92
+ 298:	1621c2        	l32i	a12, a1, 88
+ 29b:	1521d2        	l32i	a13, a1, 84
+ 29e:	1421e2        	l32i	a14, a1, 80
+ 2a1:	1321f2        	l32i	a15, a1, 76
+ 2a4:	60c112        	addi	a1, a1, 96
+ 2a7:	f00d      	ret.n
+
+Disassembly of section .text.wDev_Clear_hwrxdescbit:
+
+00000000 <wDev_Clear_hwrxdescbit-0x10>:
+	...
+
+00000010 <wDev_Clear_hwrxdescbit>:
+  10:	fffc31        	l32r	a3, 0 <wDev_Clear_hwrxdescbit-0x10>
+  13:	f0c112        	addi	a1, a1, -16
+  16:	21c9      	s32i.n	a12, a1, 8
+  18:	03c8      	l32i.n	a12, a3, 0
+  1a:	c30c      	movi.n	a3, 12
+  1c:	c022c0        	sub	a2, a2, a12
+  1f:	036102        	s32i	a0, a1, 12
+  22:	fffa01        	l32r	a0, c <wDev_Clear_hwrxdescbit-0x4>
+  25:	0000c0        	callx0	a0
+  28:	743020        	extui	a3, a2, 0, 8
+  2b:	742020        	extui	a2, a2, 0, 8
+  2e:	a3cc      	bnez.n	a3, 3c <wDev_Clear_hwrxdescbit+0x2c>
+  30:	fff531        	l32r	a3, 4 <wDev_Clear_hwrxdescbit-0xc>
+  33:	020332        	l8ui	a3, a3, 2
+  36:	330b      	addi.n	a3, a3, -1
+  38:	000086        	j	3e <wDev_Clear_hwrxdescbit+0x2e>
+  3b:	00          	.byte 00
+  3c:	320b      	addi.n	a3, a2, -1
+  3e:	903330        	addx2	a3, a3, a3
+  41:	a0c3c0        	addx4	a12, a3, a12
+  44:	fff141        	l32r	a4, 8 <wDev_Clear_hwrxdescbit-0x8>
+  47:	030c      	movi.n	a3, 0
+  49:	2c39      	s32i.n	a3, a12, 8
+  4b:	e37c      	movi.n	a3, -2
+  4d:	401200        	ssl	a2
+  50:	812330        	src	a2, a3, a3
+  53:	0438      	l32i.n	a3, a4, 0
+  55:	3108      	l32i.n	a0, a1, 12
+  57:	102230        	and	a2, a2, a3
+  5a:	21c8      	l32i.n	a12, a1, 8
+  5c:	0429      	s32i.n	a2, a4, 0
+  5e:	10c112        	addi	a1, a1, 16
+  61:	f00d      	ret.n
+
+Disassembly of section .text.RxNodeNum:
+
+00000000 <RxNodeNum-0x18>:
+   0:	00 00 00 00 	
+   4:	db b6 6d db 	
+   8:	49 92 24 49 	
+   c:	c7 71 1c c7 	
+	...
+
+00000018 <RxNodeNum>:
+  18:	f0c112        	addi	a1, a1, -16
+  1b:	3109      	s32i.n	a0, a1, 12
+  1d:	21c9      	s32i.n	a12, a1, 8
+  1f:	fffc01        	l32r	a0, 10 <RxNodeNum-0x8>
+  22:	0000c0        	callx0	a0
+  25:	fff621        	l32r	a2, 0 <RxNodeNum-0x18>
+  28:	fff731        	l32r	a3, 4 <RxNodeNum-0x14>
+  2b:	0248      	l32i.n	a4, a2, 0
+  2d:	fff7c1        	l32r	a12, c <RxNodeNum-0xc>
+  30:	412140        	srli	a2, a4, 1
+  33:	102230        	and	a2, a2, a3
+  36:	c03420        	sub	a3, a4, a2
+  39:	fff321        	l32r	a2, 8 <RxNodeNum-0x10>
+  3c:	414240        	srli	a4, a4, 2
+  3f:	104420        	and	a4, a4, a2
+  42:	c02340        	sub	a2, a3, a4
+  45:	413320        	srli	a3, a2, 3
+  48:	802320        	add	a2, a3, a2
+  4b:	10c2c0        	and	a12, a2, a12
+  4e:	fff101        	l32r	a0, 14 <RxNodeNum-0x4>
+  51:	0000c0        	callx0	a0
+  54:	f33c      	movi.n	a3, 63
+  56:	0001c6        	j	61 <RxNodeNum+0x49>
+  59:	4146c0        	srli	a4, a12, 6
+  5c:	5420c0        	extui	a2, a12, 0, 6
+  5f:	c42a      	add.n	a12, a4, a2
+  61:	f433c7        	bltu	a3, a12, 59 <RxNodeNum+0x41>
+  64:	3108      	l32i.n	a0, a1, 12
+  66:	7420c0        	extui	a2, a12, 0, 8
+  69:	21c8      	l32i.n	a12, a1, 8
+  6b:	10c112        	addi	a1, a1, 16
+  6e:	f00d      	ret.n
+
+Disassembly of section .text.wDev_hwbuf_cnt:
+
+00000000 <wDev_hwbuf_cnt-0x8>:
+	...
+
+00000008 <wDev_hwbuf_cnt>:
+   8:	fffe21        	l32r	a2, 0 <wDev_hwbuf_cnt-0x8>
+   b:	fffe31        	l32r	a3, 4 <wDev_hwbuf_cnt-0x4>
+   e:	0228      	l32i.n	a2, a2, 0
+  10:	020332        	l8ui	a3, a3, 2
+  13:	401300        	ssl	a3
+  16:	a13200        	sll	a3, a2
+  19:	203320        	or	a3, a3, a2
+  1c:	020c      	movi.n	a2, 0
+  1e:	000286        	j	2c <wDev_hwbuf_cnt+0x24>
+  21:	414130        	srli	a4, a3, 1
+  24:	221b      	addi.n	a2, a2, 1
+  26:	103340        	and	a3, a3, a4
+  29:	742020        	extui	a2, a2, 0, 8
+  2c:	ff1356        	bnez	a3, 21 <wDev_hwbuf_cnt+0x19>
+  2f:	f00d      	ret.n
+
+Disassembly of section .text.wDev_recycle_hw_rx_buf:
+
+00000000 <wDev_recycle_hw_rx_buf-0x34>:
+   0:	ff ff ff e0 	
+   4:	ff ff ff bf 	
+   8:	ff ff ff df 	
+   c:	ff 0f 00 ff 	
+  10:	00 00 00 80 	
+	...
+
+00000034 <wDev_recycle_hw_rx_buf>:
+  34:	f0c112        	addi	a1, a1, -16
+  37:	11d9      	s32i.n	a13, a1, 4
+  39:	02dd      	mov.n	a13, a2
+  3b:	21c9      	s32i.n	a12, a1, 8
+  3d:	01e9      	s32i.n	a14, a1, 0
+  3f:	3109      	s32i.n	a0, a1, 12
+  41:	0e0c      	movi.n	a14, 0
+  43:	fff701        	l32r	a0, 20 <wDev_recycle_hw_rx_buf-0x14>
+  46:	0000c0        	callx0	a0
+  49:	0dc8      	l32i.n	a12, a13, 0
+  4b:	002b06        	j	fb <wDev_recycle_hw_rx_buf+0xc7>
+  4e:	00          	.byte 00
+  4f:	00          	.byte 00
+  50:	0020c0        	memw
+  53:	0c28      	l32i.n	a2, a12, 0
+  55:	452820        	extui	a2, a2, 24, 5
+  58:	42ac      	beqz.n	a2, 80 <wDev_recycle_hw_rx_buf+0x4c>
+  5a:	0020c0        	memw
+  5d:	002c22        	l32i	a2, a12, 0
+  60:	ffe841        	l32r	a4, 0 <wDev_recycle_hw_rx_buf-0x34>
+  63:	452820        	extui	a2, a2, 24, 5
+  66:	1fc222        	addi	a2, a2, 31
+  69:	442020        	extui	a2, a2, 0, 5
+  6c:	013280        	slli	a3, a2, 24
+  6f:	0020c0        	memw
+  72:	0c28      	l32i.n	a2, a12, 0
+  74:	102240        	and	a2, a2, a4
+  77:	202230        	or	a2, a2, a3
+  7a:	0020c0        	memw
+  7d:	006c22        	s32i	a2, a12, 0
+  80:	0020c0        	memw
+  83:	0c28      	l32i.n	a2, a12, 0
+  85:	452820        	extui	a2, a2, 24, 5
+  88:	055256        	bnez	a2, e1 <wDev_recycle_hw_rx_buf+0xad>
+  8b:	0020c0        	memw
+  8e:	0c28      	l32i.n	a2, a12, 0
+  90:	ffdd31        	l32r	a3, 4 <wDev_recycle_hw_rx_buf-0x30>
+  93:	102230        	and	a2, a2, a3
+  96:	0020c0        	memw
+  99:	0c29      	s32i.n	a2, a12, 0
+  9b:	0020c0        	memw
+  9e:	0c38      	l32i.n	a3, a12, 0
+  a0:	ffda21        	l32r	a2, 8 <wDev_recycle_hw_rx_buf-0x2c>
+  a3:	102320        	and	a2, a3, a2
+  a6:	0020c0        	memw
+  a9:	0c29      	s32i.n	a2, a12, 0
+  ab:	0020c0        	memw
+  ae:	0c28      	l32i.n	a2, a12, 0
+  b0:	0020c0        	memw
+  b3:	0c48      	l32i.n	a4, a12, 0
+  b5:	b42020        	extui	a2, a2, 0, 12
+  b8:	113240        	slli	a3, a2, 12
+  bb:	ffd421        	l32r	a2, c <wDev_recycle_hw_rx_buf-0x28>
+  be:	102420        	and	a2, a4, a2
+  c1:	202230        	or	a2, a2, a3
+  c4:	0020c0        	memw
+  c7:	0c29      	s32i.n	a2, a12, 0
+  c9:	0020c0        	memw
+  cc:	0c38      	l32i.n	a3, a12, 0
+  ce:	ffd021        	l32r	a2, 10 <wDev_recycle_hw_rx_buf-0x24>
+  d1:	202320        	or	a2, a3, a2
+  d4:	0020c0        	memw
+  d7:	0c29      	s32i.n	a2, a12, 0
+  d9:	0c2d      	mov.n	a2, a12
+  db:	ffd201        	l32r	a0, 24 <wDev_recycle_hw_rx_buf-0x10>
+  de:	0000c0        	callx0	a0
+  e1:	ffcc21        	l32r	a2, 14 <wDev_recycle_hw_rx_buf-0x20>
+  e4:	cccb      	addi.n	a12, a12, 12
+  e6:	0238      	l32i.n	a3, a2, 0
+  e8:	ffcc21        	l32r	a2, 18 <wDev_recycle_hw_rx_buf-0x1c>
+  eb:	020222        	l8ui	a2, a2, 2
+  ee:	902220        	addx2	a2, a2, a2
+  f1:	a02230        	addx4	a2, a2, a3
+  f4:	013c27        	bltu	a12, a2, f9 <wDev_recycle_hw_rx_buf+0xc5>
+  f7:	03cd      	mov.n	a12, a3
+  f9:	ee1b      	addi.n	a14, a14, 1
+  fb:	041d22        	l16ui	a2, a13, 8
+  fe:	02ae27        	bge	a14, a2, 104 <wDev_recycle_hw_rx_buf+0xd0>
+ 101:	ffd2c6        	j	50 <wDev_recycle_hw_rx_buf+0x1c>
+ 104:	ad28      	l32i.n	a2, a13, 40
+ 106:	0228      	l32i.n	a2, a2, 0
+ 108:	0d6247        	bbci	a2, 4, 119 <wDev_recycle_hw_rx_buf+0xe5>
+ 10b:	ffc431        	l32r	a3, 1c <wDev_recycle_hw_rx_buf-0x18>
+ 10e:	4d28      	l32i.n	a2, a13, 16
+ 110:	5fa442        	movi	a4, 0x45f
+ 113:	ffc501        	l32r	a0, 28 <wDev_recycle_hw_rx_buf-0xc>
+ 116:	0000c0        	callx0	a0
+ 119:	ffc401        	l32r	a0, 2c <wDev_recycle_hw_rx_buf-0x8>
+ 11c:	0000c0        	callx0	a0
+ 11f:	ffc401        	l32r	a0, 30 <wDev_recycle_hw_rx_buf-0x4>
+ 122:	0000c0        	callx0	a0
+ 125:	3108      	l32i.n	a0, a1, 12
+ 127:	21c8      	l32i.n	a12, a1, 8
+ 129:	11d8      	l32i.n	a13, a1, 4
+ 12b:	01e8      	l32i.n	a14, a1, 0
+ 12d:	10c112        	addi	a1, a1, 16
+ 130:	f00d      	ret.n
+
+Disassembly of section .text2.11:
+
+00000000 <wDev_debug_rx_buf-0x28>:
+   0:	00 00 00 00 	
+   4:	90 0c f2 3f 	
+   8:	28 00 00 00 	
+   c:	00 00 00 00 	
+  10:	41 00 00 00 	
+  14:	4f 00 00 00 	
+	...
+
+00000028 <wDev_debug_rx_buf>:
+  28:	fff621        	l32r	a2, 0 <wDev_debug_rx_buf-0x28>
+  2b:	e0c112        	addi	a1, a1, -32
+  2e:	51d9      	s32i.n	a13, a1, 20
+  30:	02d8      	l32i.n	a13, a2, 0
+  32:	fff421        	l32r	a2, 4 <wDev_debug_rx_buf-0x24>
+  35:	7109      	s32i.n	a0, a1, 28
+  37:	0020c0        	memw
+  3a:	0238      	l32i.n	a3, a2, 0
+  3c:	fff321        	l32r	a2, 8 <wDev_debug_rx_buf-0x20>
+  3f:	0661c2        	s32i	a12, a1, 24
+  42:	fff601        	l32r	a0, 1c <wDev_debug_rx_buf-0xc>
+  45:	0000c0        	callx0	a0
+  48:	fff121        	l32r	a2, c <wDev_debug_rx_buf-0x1c>
+  4b:	0dcd      	mov.n	a12, a13
+  4d:	012232        	l32i	a3, a2, 4
+  50:	fff021        	l32r	a2, 10 <wDev_debug_rx_buf-0x18>
+  53:	fff301        	l32r	a0, 20 <wDev_debug_rx_buf-0x8>
+  56:	0000c0        	callx0	a0
+  59:	2c88      	l32i.n	a8, a12, 8
+  5b:	0020c0        	memw
+  5e:	0c38      	l32i.n	a3, a12, 0
+  60:	0020c0        	memw
+  63:	0c48      	l32i.n	a4, a12, 0
+  65:	0020c0        	memw
+  68:	0c58      	l32i.n	a5, a12, 0
+  6a:	0020c0        	memw
+  6d:	0c68      	l32i.n	a6, a12, 0
+  6f:	0020c0        	memw
+  72:	0c78      	l32i.n	a7, a12, 0
+  74:	0020c0        	memw
+  77:	0c28      	l32i.n	a2, a12, 0
+  79:	2189      	s32i.n	a8, a1, 8
+  7b:	1c88      	l32i.n	a8, a12, 4
+  7d:	052f20        	extui	a2, a2, 31, 1
+  80:	0129      	s32i.n	a2, a1, 0
+  82:	ffe421        	l32r	a2, 14 <wDev_debug_rx_buf-0x14>
+  85:	b43030        	extui	a3, a3, 0, 12
+  88:	1189      	s32i.n	a8, a1, 4
+  8a:	057e70        	extui	a7, a7, 30, 1
+  8d:	056d60        	extui	a6, a6, 29, 1
+  90:	455850        	extui	a5, a5, 24, 5
+  93:	b44c40        	extui	a4, a4, 12, 12
+  96:	ffe301        	l32r	a0, 24 <wDev_debug_rx_buf-0x4>
+  99:	0000c0        	callx0	a0
+  9c:	ffdf31        	l32r	a3, 18 <wDev_debug_rx_buf-0x10>
+  9f:	cccb      	addi.n	a12, a12, 12
+  a1:	020322        	l8ui	a2, a3, 2
+  a4:	902220        	addx2	a2, a2, a2
+  a7:	a022d0        	addx4	a2, a2, a13
+  aa:	ab9c27        	bne	a12, a2, 59 <wDev_debug_rx_buf+0x31>
+  ad:	7108      	l32i.n	a0, a1, 28
+  af:	61c8      	l32i.n	a12, a1, 24
+  b1:	51d8      	l32i.n	a13, a1, 20
+  b3:	20c112        	addi	a1, a1, 32
+  b6:	f00d      	ret.n
+
+Disassembly of section .text.wDev_MacTimSetFunc:
+
+00000000 <wDev_MacTimSetFunc-0xc>:
+   0:	14 10 f2 3f 	
+   4:	00 00 00 80 	
+   8:	00 00 00 00 	
+
+0000000c <wDev_MacTimSetFunc>:
+   c:	fffd41        	l32r	a4, 0 <wDev_MacTimSetFunc-0xc>
+   f:	fffd31        	l32r	a3, 4 <wDev_MacTimSetFunc-0x8>
+  12:	0020c0        	memw
+  15:	0458      	l32i.n	a5, a4, 0
+  17:	203530        	or	a3, a5, a3
+  1a:	0020c0        	memw
+  1d:	0439      	s32i.n	a3, a4, 0
+  1f:	fffa31        	l32r	a3, 8 <wDev_MacTimSetFunc-0x4>
+  22:	0329      	s32i.n	a2, a3, 0
+  24:	f00d      	ret.n
+
+Disassembly of section .text.wDev_MacTimArm:
+
+00000000 <wDev_MacTimArm-0x20>:
+   0:	08 10 f2 3f 	
+   4:	04 10 f2 3f 	
+   8:	9c 10 f2 3f 	
+   c:	a0 10 f2 3f 	
+  10:	98 10 f2 3f 	
+  14:	00 00 00 80 	
+	...
+
+00000020 <wDev_MacTimArm>:
+  20:	f0c112        	addi	a1, a1, -16
+  23:	21c9      	s32i.n	a12, a1, 8
+  25:	3109      	s32i.n	a0, a1, 12
+  27:	20c220        	or	a12, a2, a2
+  2a:	fffb01        	l32r	a0, 18 <wDev_MacTimArm-0x8>
+  2d:	0000c0        	callx0	a0
+  30:	fff431        	l32r	a3, 0 <wDev_MacTimArm-0x20>
+  33:	fff421        	l32r	a2, 4 <wDev_MacTimArm-0x1c>
+  36:	0020c0        	memw
+  39:	0358      	l32i.n	a5, a3, 0
+  3b:	0020c0        	memw
+  3e:	0248      	l32i.n	a4, a2, 0
+  40:	0020c0        	memw
+  43:	0338      	l32i.n	a3, a3, 0
+  45:	041537        	beq	a5, a3, 4d <wDev_MacTimArm+0x2d>
+  48:	0020c0        	memw
+  4b:	0248      	l32i.n	a4, a2, 0
+  4d:	24ca      	add.n	a2, a4, a12
+  4f:	013427        	bltu	a4, a2, 54 <wDev_MacTimArm+0x34>
+  52:	331b      	addi.n	a3, a3, 1
+  54:	ffed41        	l32r	a4, 8 <wDev_MacTimArm-0x18>
+  57:	0020c0        	memw
+  5a:	0429      	s32i.n	a2, a4, 0
+  5c:	ffec21        	l32r	a2, c <wDev_MacTimArm-0x14>
+  5f:	0020c0        	memw
+  62:	0239      	s32i.n	a3, a2, 0
+  64:	ffeb31        	l32r	a3, 10 <wDev_MacTimArm-0x10>
+  67:	ffeb21        	l32r	a2, 14 <wDev_MacTimArm-0xc>
+  6a:	0020c0        	memw
+  6d:	0348      	l32i.n	a4, a3, 0
+  6f:	202420        	or	a2, a4, a2
+  72:	0020c0        	memw
+  75:	0329      	s32i.n	a2, a3, 0
+  77:	ffe901        	l32r	a0, 1c <wDev_MacTimArm-0x4>
+  7a:	0000c0        	callx0	a0
+  7d:	3108      	l32i.n	a0, a1, 12
+  7f:	21c8      	l32i.n	a12, a1, 8
+  81:	10c112        	addi	a1, a1, 16
+  84:	f00d      	ret.n
+
+Disassembly of section .text2.15:
+
+00000000 <wDev_MacTim1SetFunc-0xc>:
+   0:	58 10 f2 3f 	
+   4:	00 00 00 80 	
+   8:	00 00 00 00 	
+
+0000000c <wDev_MacTim1SetFunc>:
+   c:	fffd41        	l32r	a4, 0 <wDev_MacTim1SetFunc-0xc>
+   f:	fffd31        	l32r	a3, 4 <wDev_MacTim1SetFunc-0x8>
+  12:	0020c0        	memw
+  15:	0458      	l32i.n	a5, a4, 0
+  17:	203530        	or	a3, a5, a3
+  1a:	0020c0        	memw
+  1d:	0439      	s32i.n	a3, a4, 0
+  1f:	fffa31        	l32r	a3, 8 <wDev_MacTim1SetFunc-0x4>
+  22:	1329      	s32i.n	a2, a3, 4
+  24:	f00d      	ret.n
+
+Disassembly of section .text.wDev_MacTim1Arm:
+
+00000000 <wDev_MacTim1Arm-0x20>:
+   0:	4c 10 f2 3f 	
+   4:	48 10 f2 3f 	
+   8:	cc 10 f2 3f 	
+   c:	d0 10 f2 3f 	
+  10:	c8 10 f2 3f 	
+  14:	00 00 00 80 	
+	...
+
+00000020 <wDev_MacTim1Arm>:
+  20:	f0c112        	addi	a1, a1, -16
+  23:	21c9      	s32i.n	a12, a1, 8
+  25:	3109      	s32i.n	a0, a1, 12
+  27:	20c220        	or	a12, a2, a2
+  2a:	fffb01        	l32r	a0, 18 <wDev_MacTim1Arm-0x8>
+  2d:	0000c0        	callx0	a0
+  30:	fff431        	l32r	a3, 0 <wDev_MacTim1Arm-0x20>
+  33:	fff421        	l32r	a2, 4 <wDev_MacTim1Arm-0x1c>
+  36:	0020c0        	memw
+  39:	0358      	l32i.n	a5, a3, 0
+  3b:	0020c0        	memw
+  3e:	0248      	l32i.n	a4, a2, 0
+  40:	0020c0        	memw
+  43:	0338      	l32i.n	a3, a3, 0
+  45:	041537        	beq	a5, a3, 4d <wDev_MacTim1Arm+0x2d>
+  48:	0020c0        	memw
+  4b:	0248      	l32i.n	a4, a2, 0
+  4d:	24ca      	add.n	a2, a4, a12
+  4f:	013427        	bltu	a4, a2, 54 <wDev_MacTim1Arm+0x34>
+  52:	331b      	addi.n	a3, a3, 1
+  54:	ffed41        	l32r	a4, 8 <wDev_MacTim1Arm-0x18>
+  57:	0020c0        	memw
+  5a:	0429      	s32i.n	a2, a4, 0
+  5c:	ffec21        	l32r	a2, c <wDev_MacTim1Arm-0x14>
+  5f:	0020c0        	memw
+  62:	0239      	s32i.n	a3, a2, 0
+  64:	ffeb31        	l32r	a3, 10 <wDev_MacTim1Arm-0x10>
+  67:	ffeb21        	l32r	a2, 14 <wDev_MacTim1Arm-0xc>
+  6a:	0020c0        	memw
+  6d:	0348      	l32i.n	a4, a3, 0
+  6f:	202420        	or	a2, a4, a2
+  72:	0020c0        	memw
+  75:	0329      	s32i.n	a2, a3, 0
+  77:	ffe901        	l32r	a0, 1c <wDev_MacTim1Arm-0x4>
+  7a:	0000c0        	callx0	a0
+  7d:	3108      	l32i.n	a0, a1, 12
+  7f:	21c8      	l32i.n	a12, a1, 8
+  81:	10c112        	addi	a1, a1, 16
+  84:	f00d      	ret.n
+
+Disassembly of section .text2.17:
+
+00000000 <wDevForceAck6M-0xc>:
+   0:	0c 04 f2 3f 	
+   4:	00 0b 07 00 	
+   8:	07 0c 07 00 	
+
+0000000c <wDevForceAck6M>:
+   c:	742020        	extui	a2, a2, 0, 8
+   f:	fffc31        	l32r	a3, 0 <wDevForceAck6M-0xc>
+  12:	628c      	beqz.n	a2, 1c <wDevForceAck6M+0x10>
+  14:	fffc21        	l32r	a2, 4 <wDevForceAck6M-0x8>
+  17:	000106        	j	1f <wDevForceAck6M+0x13>
+  1a:	00          	.byte 00
+  1b:	00          	.byte 00
+  1c:	fffb21        	l32r	a2, 8 <wDevForceAck6M-0x4>
+  1f:	0020c0        	memw
+  22:	0329      	s32i.n	a2, a3, 0
+  24:	f00d      	ret.n
+
+Disassembly of section .text.wDev_ProcessFiq:
+
+00000000 <wDev_ProcessFiq-0x1f4>:
+       0:	00 00 00 00 	
+       4:	18 0c f2 3f 	
+       8:	20 0c f2 3f 	
+       c:	84 0c f2 3f 	
+      10:	00 00 00 08 	
+      14:	00 00 00 00 	
+      18:	00 00 f0 3f 	
+      1c:	24 0c f2 3f 	
+      20:	ff ff ff f7 	
+      24:	00 00 00 00 	
+      28:	00 00 0f 00 	
+      2c:	9c 00 00 00 	
+      30:	a0 00 00 00 	
+      34:	04 0e f2 3f 	
+      38:	00 00 00 01 	
+      3c:	fc 10 f2 3f 	
+      40:	1c 0c f2 3f 	
+      44:	00 0c f2 3f 	
+      48:	00 11 f2 3f 	
+      4c:	d4 01 f2 3f 	
+      50:	70 0c f2 3f 	
+      54:	38 00 f2 3f 	
+      58:	00 00 00 00 	
+      5c:	00 c0 00 00 	
+	...
+      68:	19 0a 00 00 	
+      6c:	00 00 00 00 	
+      70:	24 0a 00 00 	
+      74:	2c 0a 00 00 	
+      78:	ff ff f0 ff 	
+      7c:	37 0a 00 00 	
+      80:	00 00 00 00 	
+      84:	94 09 00 00 	
+	...
+      90:	a5 09 00 00 	
+      94:	b1 09 00 00 	
+      98:	bc 09 00 00 	
+      9c:	c3 09 00 00 	
+      a0:	cf 09 00 00 	
+      a4:	14 00 f2 3f 	
+      a8:	ff ff ff 7f 	
+      ac:	d6 0a 00 00 	
+      b0:	ff ff ff bf 	
+      b4:	ff ff ff df 	
+      b8:	ff 0f 00 ff 	
+      bc:	00 00 00 80 	
+      c0:	f9 0a 00 00 	
+      c4:	0b 0b 00 00 	
+	...
+      d4:	ff ff ff e0 	
+      d8:	ff 00 00 ff 	
+      dc:	ff ff 00 f0 	
+      e0:	fc 0f 00 00 	
+      e4:	ff 00 f0 ff 	
+      e8:	00 00 00 30 	
+      ec:	00 00 00 50 	
+      f0:	00 00 00 a0 	
+      f4:	00 00 00 60 	
+	...
+     100:	00 00 00 c0 	
+     104:	88 8e ff ff 	
+	...
+
+000001f4 <wDev_ProcessFiq>:
+     1f4:	90c112        	addi	a1, a1, -112
+     1f7:	1961d2        	s32i	a13, a1, 100
+     1fa:	ff81d1        	l32r	a13, 0 <wDev_ProcessFiq-0x1f4>
+     1fd:	1a61c2        	s32i	a12, a1, 104
+     200:	1b6102        	s32i	a0, a1, 108
+     203:	1861e2        	s32i	a14, a1, 96
+     206:	1761f2        	s32i	a15, a1, 92
+     209:	000d22        	l8ui	a2, a13, 0
+     20c:	ff7f31        	l32r	a3, 8 <wDev_ProcessFiq-0x1ec>
+     20f:	221b      	addi.n	a2, a2, 1
+     211:	004d22        	s8i	a2, a13, 0
+     214:	ff7c21        	l32r	a2, 4 <wDev_ProcessFiq-0x1f0>
+     217:	0020c0        	memw
+     21a:	0268      	l32i.n	a6, a2, 0
+     21c:	0020c0        	memw
+     21f:	0338      	l32i.n	a3, a3, 0
+     221:	8169      	s32i.n	a6, a1, 32
+     223:	1139      	s32i.n	a3, a1, 4
+     225:	ff7931        	l32r	a3, c <wDev_ProcessFiq-0x1e8>
+     228:	1198      	l32i.n	a9, a1, 4
+     22a:	0020c0        	memw
+     22d:	03c8      	l32i.n	a12, a3, 0
+     22f:	030c      	movi.n	a3, 0
+     231:	0020c0        	memw
+     234:	0239      	s32i.n	a3, a2, 0
+     236:	5379b7        	bbci	a9, 27, 28d <wDev_ProcessFiq+0x99>
+     239:	ff7621        	l32r	a2, 14 <wDev_ProcessFiq-0x1e0>
+     23c:	002222        	l32i	a2, a2, 0
+     23f:	021237        	beq	a2, a3, 245 <wDev_ProcessFiq+0x51>
+     242:	0002c0        	callx0	a2
+     245:	000d22        	l8ui	a2, a13, 0
+     248:	2c22b6        	bltui	a2, 2, 278 <wDev_ProcessFiq+0x84>
+     24b:	ff7331        	l32r	a3, 18 <wDev_ProcessFiq-0x1dc>
+     24e:	050c      	movi.n	a5, 0
+     250:	0020c0        	memw
+     253:	0359      	s32i.n	a5, a3, 0
+     255:	0020c0        	memw
+     258:	0348      	l32i.n	a4, a3, 0
+     25a:	ff2456        	bnez	a4, 250 <wDev_ProcessFiq+0x5c>
+     25d:	220b      	addi.n	a2, a2, -1
+     25f:	004d22        	s8i	a2, a13, 0
+     262:	ff6e31        	l32r	a3, 1c <wDev_ProcessFiq-0x1d8>
+     265:	ff6a21        	l32r	a2, 10 <wDev_ProcessFiq-0x1e4>
+     268:	0020c0        	memw
+     26b:	0329      	s32i.n	a2, a3, 0
+     26d:	ff6531        	l32r	a3, 4 <wDev_ProcessFiq-0x1f0>
+     270:	0020c0        	memw
+     273:	0329      	s32i.n	a2, a3, 0
+     275:	047246        	j	1442 <wDev_ProcessFiq+0x124e>
+     278:	ff6921        	l32r	a2, 1c <wDev_ProcessFiq-0x1d8>
+     27b:	ff6531        	l32r	a3, 10 <wDev_ProcessFiq-0x1e4>
+     27e:	1168      	l32i.n	a6, a1, 4
+     280:	0020c0        	memw
+     283:	0239      	s32i.n	a3, a2, 0
+     285:	ff6621        	l32r	a2, 20 <wDev_ProcessFiq-0x1d4>
+     288:	106620        	and	a6, a6, a2
+     28b:	1169      	s32i.n	a6, a1, 4
+     28d:	000d22        	l8ui	a2, a13, 0
+     290:	0a1266        	bnei	a2, 1, 29e <wDev_ProcessFiq+0xaa>
+     293:	ff5f31        	l32r	a3, 10 <wDev_ProcessFiq-0x1e4>
+     296:	ff5b21        	l32r	a2, 4 <wDev_ProcessFiq-0x1f0>
+     299:	0020c0        	memw
+     29c:	0239      	s32i.n	a3, a2, 0
+     29e:	1198      	l32i.n	a9, a1, 4
+     2a0:	19cc      	bnez.n	a9, 2a5 <wDev_ProcessFiq+0xb1>
+     2a2:	045686        	j	1400 <wDev_ProcessFiq+0x120c>
+     2a5:	0b79a7        	bbci	a9, 26, 2b4 <wDev_ProcessFiq+0xc0>
+     2a8:	ff5b21        	l32r	a2, 14 <wDev_ProcessFiq-0x1e0>
+     2ab:	012222        	l32i	a2, a2, 4
+     2ae:	002216        	beqz	a2, 2b4 <wDev_ProcessFiq+0xc0>
+     2b1:	0002c0        	callx0	a2
+     2b4:	ff5c21        	l32r	a2, 24 <wDev_ProcessFiq-0x1d0>
+     2b7:	000232        	l8ui	a3, a2, 0
+     2ba:	00a356        	bnez	a3, 2c8 <wDev_ProcessFiq+0xd4>
+     2bd:	ff5721        	l32r	a2, 1c <wDev_ProcessFiq-0x1d8>
+     2c0:	1168      	l32i.n	a6, a1, 4
+     2c2:	0020c0        	memw
+     2c5:	006262        	s32i	a6, a2, 0
+     2c8:	ff5821        	l32r	a2, 28 <wDev_ProcessFiq-0x1cc>
+     2cb:	1198      	l32i.n	a9, a1, 4
+     2cd:	028927        	bany	a9, a2, 2d3 <wDev_ProcessFiq+0xdf>
+     2d0:	002c06        	j	384 <wDev_ProcessFiq+0x190>
+     2d3:	02f937        	bbsi	a9, 19, 2d9 <wDev_ProcessFiq+0xe5>
+     2d6:	002a86        	j	384 <wDev_ProcessFiq+0x190>
+     2d9:	34d8c0        	extui	a13, a12, 8, 4
+     2dc:	148db6        	bltui	a13, 8, 2f4 <wDev_ProcessFiq+0x100>
+     2df:	119d26        	beqi	a13, 10, 2f4 <wDev_ProcessFiq+0x100>
+     2e2:	ff5231        	l32r	a3, 2c <wDev_ProcessFiq-0x1c8>
+     2e5:	ff5221        	l32r	a2, 30 <wDev_ProcessFiq-0x1c4>
+     2e8:	d0a542        	movi	a4, 0x5d0
+     2eb:	ff8801        	l32r	a0, 10c <wDev_ProcessFiq-0xe8>
+     2ee:	0000c0        	callx0	a0
+     2f1:	ffff06        	j	2f1 <wDev_ProcessFiq+0xfd>
+     2f4:	ff5021        	l32r	a2, 34 <wDev_ProcessFiq-0x1c0>
+     2f7:	35ecc0        	extui	a14, a12, 28, 4
+     2fa:	0020c0        	memw
+     2fd:	0228      	l32i.n	a2, a2, 0
+     2ff:	7fa0f2        	movi	a15, 127
+     302:	027287        	bbci	a2, 24, 308 <wDev_ProcessFiq+0x114>
+     305:	75f020        	extui	a15, a2, 16, 8
+     308:	0e3d      	mov.n	a3, a14
+     30a:	0d2d      	mov.n	a2, a13
+     30c:	ff8101        	l32r	a0, 110 <wDev_ProcessFiq-0xe4>
+     30f:	0000c0        	callx0	a0
+     312:	322e26        	beqi	a14, 2, 348 <wDev_ProcessFiq+0x154>
+     315:	073ef6        	bgeui	a14, 3, 320 <wDev_ProcessFiq+0x12c>
+     318:	de8c      	beqz.n	a14, 329 <wDev_ProcessFiq+0x135>
+     31a:	1b1e26        	beqi	a14, 1, 339 <wDev_ProcessFiq+0x145>
+     31d:	001406        	j	371 <wDev_ProcessFiq+0x17d>
+     320:	3d4e26        	beqi	a14, 4, 361 <wDev_ProcessFiq+0x16d>
+     323:	2d5e26        	beqi	a14, 5, 354 <wDev_ProcessFiq+0x160>
+     326:	0011c6        	j	371 <wDev_ProcessFiq+0x17d>
+     329:	0f3d      	mov.n	a3, a15
+     32b:	202dd0        	or	a2, a13, a13
+     32e:	ff7901        	l32r	a0, 114 <wDev_ProcessFiq-0xe0>
+     331:	0000c0        	callx0	a0
+     334:	001306        	j	384 <wDev_ProcessFiq+0x190>
+     337:	00          	.byte 00
+     338:	00          	.byte 00
+     339:	0d3d      	mov.n	a3, a13
+     33b:	7520c0        	extui	a2, a12, 16, 8
+     33e:	ff7601        	l32r	a0, 118 <wDev_ProcessFiq-0xdc>
+     341:	0000c0        	callx0	a0
+     344:	000f06        	j	384 <wDev_ProcessFiq+0x190>
+     347:	00          	.byte 00
+     348:	0d2d      	mov.n	a2, a13
+     34a:	ff7401        	l32r	a0, 11c <wDev_ProcessFiq-0xd8>
+     34d:	0000c0        	callx0	a0
+     350:	000c06        	j	384 <wDev_ProcessFiq+0x190>
+     353:	00          	.byte 00
+     354:	0d2d      	mov.n	a2, a13
+     356:	ff7201        	l32r	a0, 120 <wDev_ProcessFiq-0xd4>
+     359:	0000c0        	callx0	a0
+     35c:	000906        	j	384 <wDev_ProcessFiq+0x190>
+     35f:	00          	.byte 00
+     360:	00          	.byte 00
+     361:	0d3d      	mov.n	a3, a13
+     363:	7520c0        	extui	a2, a12, 16, 8
+     366:	ff6f01        	l32r	a0, 124 <wDev_ProcessFiq-0xd0>
+     369:	0000c0        	callx0	a0
+     36c:	000506        	j	384 <wDev_ProcessFiq+0x190>
+     36f:	00          	.byte 00
+     370:	00          	.byte 00
+     371:	ff2e31        	l32r	a3, 2c <wDev_ProcessFiq-0x1c8>
+     374:	ff2f21        	l32r	a2, 30 <wDev_ProcessFiq-0x1c4>
+     377:	f3a542        	movi	a4, 0x5f3
+     37a:	ff6b01        	l32r	a0, 128 <wDev_ProcessFiq-0xcc>
+     37d:	0000c0        	callx0	a0
+     380:	ffff06        	j	380 <wDev_ProcessFiq+0x18c>
+     383:	00          	.byte 00
+     384:	1168      	l32i.n	a6, a1, 4
+     386:	c20c      	movi.n	a2, 12
+     388:	102620        	and	a2, a6, a2
+     38b:	028226        	beqi	a2, 8, 391 <wDev_ProcessFiq+0x19d>
+     38e:	006206        	j	51a <wDev_ProcessFiq+0x326>
+     391:	ff2a21        	l32r	a2, 3c <wDev_ProcessFiq-0x1b8>
+     394:	ff2c51        	l32r	a5, 44 <wDev_ProcessFiq-0x1b0>
+     397:	0020c0        	memw
+     39a:	02d8      	l32i.n	a13, a2, 0
+     39c:	d41c      	movi.n	a4, 29
+     39e:	ff2831        	l32r	a3, 40 <wDev_ProcessFiq-0x1b4>
+     3a1:	460c      	movi.n	a6, 4
+     3a3:	000346        	j	3b4 <wDev_ProcessFiq+0x1c0>
+     3a6:	00          	.byte 00
+     3a7:	00          	.byte 00
+     3a8:	00          	.byte 00
+     3a9:	0020c0        	memw
+     3ac:	0328      	l32i.n	a2, a3, 0
+     3ae:	020267        	bnone	a2, a6, 3b4 <wDev_ProcessFiq+0x1c0>
+     3b1:	00e406        	j	745 <wDev_ProcessFiq+0x551>
+     3b4:	0020c0        	memw
+     3b7:	0528      	l32i.n	a2, a5, 0
+     3b9:	c022d0        	sub	a2, a2, a13
+     3bc:	e9b427        	bgeu	a4, a2, 3a9 <wDev_ProcessFiq+0x1b5>
+     3bf:	0020c0        	memw
+     3c2:	0338      	l32i.n	a3, a3, 0
+     3c4:	420c      	movi.n	a2, 4
+     3c6:	120327        	bnone	a3, a2, 3dc <wDev_ProcessFiq+0x1e8>
+     3c9:	ff1f21        	l32r	a2, 48 <wDev_ProcessFiq-0x1ac>
+     3cc:	d31c      	movi.n	a3, 29
+     3ce:	0020c0        	memw
+     3d1:	0228      	l32i.n	a2, a2, 0
+     3d3:	c022d0        	sub	a2, a2, a13
+     3d6:	023327        	bltu	a3, a2, 3dc <wDev_ProcessFiq+0x1e8>
+     3d9:	00da06        	j	745 <wDev_ProcessFiq+0x551>
+     3dc:	ff1c21        	l32r	a2, 4c <wDev_ProcessFiq-0x1a8>
+     3df:	0020c0        	memw
+     3e2:	0228      	l32i.n	a2, a2, 0
+     3e4:	742820        	extui	a2, a2, 8, 8
+     3e7:	0282f6        	bgeui	a2, 8, 3ed <wDev_ProcessFiq+0x1f9>
+     3ea:	00d5c6        	j	745 <wDev_ProcessFiq+0x551>
+     3ed:	ff1831        	l32r	a3, 50 <wDev_ProcessFiq-0x1a4>
+     3f0:	d27c      	movi.n	a2, -3
+     3f2:	0020c0        	memw
+     3f5:	0348      	l32i.n	a4, a3, 0
+     3f7:	102420        	and	a2, a4, a2
+     3fa:	ff1141        	l32r	a4, 40 <wDev_ProcessFiq-0x1b4>
+     3fd:	0020c0        	memw
+     400:	0329      	s32i.n	a2, a3, 0
+     402:	420c      	movi.n	a2, 4
+     404:	0020c0        	memw
+     407:	0438      	l32i.n	a3, a4, 0
+     409:	f70327        	bnone	a3, a2, 404 <wDev_ProcessFiq+0x210>
+     40c:	ff0421        	l32r	a2, 1c <wDev_ProcessFiq-0x1d8>
+     40f:	430c      	movi.n	a3, 4
+     411:	0020c0        	memw
+     414:	0239      	s32i.n	a3, a2, 0
+     416:	ff0f21        	l32r	a2, 54 <wDev_ProcessFiq-0x1a0>
+     419:	d33c      	movi.n	a3, 61
+     41b:	0020c0        	memw
+     41e:	0228      	l32i.n	a2, a2, 0
+     420:	bec222        	addi	a2, a2, -66
+     423:	742020        	extui	a2, a2, 0, 8
+     426:	023327        	bltu	a3, a2, 42c <wDev_ProcessFiq+0x238>
+     429:	003546        	j	502 <wDev_ProcessFiq+0x30e>
+     42c:	ff0b21        	l32r	a2, 58 <wDev_ProcessFiq-0x19c>
+     42f:	0228      	l32i.n	a2, a2, 0
+     431:	02e237        	bbsi	a2, 3, 437 <wDev_ProcessFiq+0x243>
+     434:	003286        	j	502 <wDev_ProcessFiq+0x30e>
+     437:	fefb91        	l32r	a9, 24 <wDev_ProcessFiq-0x1d0>
+     43a:	ff0841        	l32r	a4, 5c <wDev_ProcessFiq-0x198>
+     43d:	1928      	l32i.n	a2, a9, 4
+     43f:	0122e2        	l32i	a14, a2, 4
+     442:	0e38      	l32i.n	a3, a14, 0
+     444:	b52030        	extui	a2, a3, 16, 12
+     447:	050347        	bnone	a3, a4, 450 <wDev_ProcessFiq+0x25c>
+     44a:	012e22        	l32i	a2, a14, 4
+     44d:	f42820        	extui	a2, a2, 8, 16
+     450:	ff0431        	l32r	a3, 60 <wDev_ProcessFiq-0x194>
+     453:	0338      	l32i.n	a3, a3, 0
+     455:	02b327        	bgeu	a3, a2, 45b <wDev_ProcessFiq+0x267>
+     458:	002986        	j	502 <wDev_ProcessFiq+0x30e>
+     45b:	ff0231        	l32r	a3, 64 <wDev_ProcessFiq-0x190>
+     45e:	0338      	l32i.n	a3, a3, 0
+     460:	02b237        	bgeu	a2, a3, 466 <wDev_ProcessFiq+0x272>
+     463:	0026c6        	j	502 <wDev_ProcessFiq+0x30e>
+     466:	ff3101        	l32r	a0, 12c <wDev_ProcessFiq-0xc8>
+     469:	0000c0        	callx0	a0
+     46c:	ffa732        	movi	a3, 0x7ff
+     46f:	023327        	bltu	a3, a2, 475 <wDev_ProcessFiq+0x281>
+     472:	002306        	j	502 <wDev_ProcessFiq+0x30e>
+     475:	fefc51        	l32r	a5, 68 <wDev_ProcessFiq-0x18c>
+     478:	fefd41        	l32r	a4, 6c <wDev_ProcessFiq-0x188>
+     47b:	430c      	movi.n	a3, 4
+     47d:	421c      	movi.n	a2, 20
+     47f:	ff2c01        	l32r	a0, 130 <wDev_ProcessFiq-0xc4>
+     482:	0000c0        	callx0	a0
+     485:	02cd      	mov.n	a12, a2
+     487:	077216        	beqz	a2, 502 <wDev_ProcessFiq+0x30e>
+     48a:	f28b      	addi.n	a15, a2, 8
+     48c:	c40c      	movi.n	a4, 12
+     48e:	0e3d      	mov.n	a3, a14
+     490:	0f2d      	mov.n	a2, a15
+     492:	ff2801        	l32r	a0, 134 <wDev_ProcessFiq-0xc0>
+     495:	0000c0        	callx0	a0
+     498:	fee921        	l32r	a2, 3c <wDev_ProcessFiq-0x1b8>
+     49b:	fef541        	l32r	a4, 70 <wDev_ProcessFiq-0x184>
+     49e:	0020c0        	memw
+     4a1:	0228      	l32i.n	a2, a2, 0
+     4a3:	509d27        	bne	a13, a2, 4f7 <wDev_ProcessFiq+0x303>
+     4a6:	2c38      	l32i.n	a3, a12, 8
+     4a8:	feed21        	l32r	a2, 5c <wDev_ProcessFiq-0x198>
+     4ab:	120327        	bnone	a3, a2, 4c1 <wDev_ProcessFiq+0x2cd>
+     4ae:	3c28      	l32i.n	a2, a12, 12
+     4b0:	05e277        	bbsi	a2, 7, 4b9 <wDev_ProcessFiq+0x2c5>
+     4b3:	643020        	extui	a3, a2, 0, 7
+     4b6:	0783a6        	blti	a3, 8, 4c1 <wDev_ProcessFiq+0x2cd>
+     4b9:	642020        	extui	a2, a2, 0, 7
+     4bc:	f31c      	movi.n	a3, 31
+     4be:	06a327        	bge	a3, a2, 4c8 <wDev_ProcessFiq+0x2d4>
+     4c1:	feec41        	l32r	a4, 74 <wDev_ProcessFiq-0x180>
+     4c4:	000bc6        	j	4f7 <wDev_ProcessFiq+0x303>
+     4c7:	00          	.byte 00
+     4c8:	ff1c01        	l32r	a0, 138 <wDev_ProcessFiq-0xbc>
+     4cb:	0000c0        	callx0	a0
+     4ce:	342020        	extui	a2, a2, 0, 4
+     4d1:	113200        	slli	a3, a2, 16
+     4d4:	4c48      	l32i.n	a4, a12, 16
+     4d6:	fee821        	l32r	a2, 78 <wDev_ProcessFiq-0x17c>
+     4d9:	1cf9      	s32i.n	a15, a12, 4
+     4db:	102420        	and	a2, a4, a2
+     4de:	202230        	or	a2, a2, a3
+     4e1:	4c29      	s32i.n	a2, a12, 16
+     4e3:	320c      	movi.n	a2, 3
+     4e5:	0c29      	s32i.n	a2, a12, 0
+     4e7:	0c3d      	mov.n	a3, a12
+     4e9:	920c      	movi.n	a2, 9
+     4eb:	ff1401        	l32r	a0, 13c <wDev_ProcessFiq-0xb8>
+     4ee:	0000c0        	callx0	a0
+     4f1:	0d1266        	bnei	a2, 1, 502 <wDev_ProcessFiq+0x30e>
+     4f4:	fee241        	l32r	a4, 7c <wDev_ProcessFiq-0x178>
+     4f7:	fedd31        	l32r	a3, 6c <wDev_ProcessFiq-0x188>
+     4fa:	0c2d      	mov.n	a2, a12
+     4fc:	ff1101        	l32r	a0, 140 <wDev_ProcessFiq-0xb4>
+     4ff:	0000c0        	callx0	a0
+     502:	fed331        	l32r	a3, 50 <wDev_ProcessFiq-0x1a4>
+     505:	220c      	movi.n	a2, 2
+     507:	0020c0        	memw
+     50a:	0348      	l32i.n	a4, a3, 0
+     50c:	202420        	or	a2, a4, a2
+     50f:	0020c0        	memw
+     512:	0329      	s32i.n	a2, a3, 0
+     514:	008b46        	j	745 <wDev_ProcessFiq+0x551>
+     517:	00          	.byte 00
+     518:	00          	.byte 00
+     519:	00          	.byte 00
+     51a:	1168      	l32i.n	a6, a1, 4
+     51c:	04a122        	movi	a2, 0x104
+     51f:	102620        	and	a2, a6, a2
+     522:	024226        	beqi	a2, 4, 528 <wDev_ProcessFiq+0x334>
+     525:	008706        	j	745 <wDev_ProcessFiq+0x551>
+     528:	fec821        	l32r	a2, 48 <wDev_ProcessFiq-0x1ac>
+     52b:	d33c      	movi.n	a3, 61
+     52d:	0020c0        	memw
+     530:	02e8      	l32i.n	a14, a2, 0
+     532:	fec821        	l32r	a2, 54 <wDev_ProcessFiq-0x1a0>
+     535:	0020c0        	memw
+     538:	0228      	l32i.n	a2, a2, 0
+     53a:	74c020        	extui	a12, a2, 0, 8
+     53d:	becc22        	addi	a2, a12, -66
+     540:	742020        	extui	a2, a2, 0, 8
+     543:	023327        	bltu	a3, a2, 549 <wDev_ProcessFiq+0x355>
+     546:	007ec6        	j	745 <wDev_ProcessFiq+0x551>
+     549:	feb691        	l32r	a9, 24 <wDev_ProcessFiq-0x1d0>
+     54c:	fec441        	l32r	a4, 5c <wDev_ProcessFiq-0x198>
+     54f:	1928      	l32i.n	a2, a9, 4
+     551:	12f8      	l32i.n	a15, a2, 4
+     553:	0f38      	l32i.n	a3, a15, 0
+     555:	b52030        	extui	a2, a3, 16, 12
+     558:	040347        	bnone	a3, a4, 560 <wDev_ProcessFiq+0x36c>
+     55b:	1f28      	l32i.n	a2, a15, 4
+     55d:	f42820        	extui	a2, a2, 8, 16
+     560:	fec031        	l32r	a3, 60 <wDev_ProcessFiq-0x194>
+     563:	0338      	l32i.n	a3, a3, 0
+     565:	02b327        	bgeu	a3, a2, 56b <wDev_ProcessFiq+0x377>
+     568:	007646        	j	745 <wDev_ProcessFiq+0x551>
+     56b:	febe31        	l32r	a3, 64 <wDev_ProcessFiq-0x190>
+     56e:	0338      	l32i.n	a3, a3, 0
+     570:	02b237        	bgeu	a2, a3, 576 <wDev_ProcessFiq+0x382>
+     573:	007386        	j	745 <wDev_ProcessFiq+0x551>
+     576:	fef301        	l32r	a0, 144 <wDev_ProcessFiq-0xb0>
+     579:	0000c0        	callx0	a0
+     57c:	ffa732        	movi	a3, 0x7ff
+     57f:	023327        	bltu	a3, a2, 585 <wDev_ProcessFiq+0x391>
+     582:	006fc6        	j	745 <wDev_ProcessFiq+0x551>
+     585:	0f98      	l32i.n	a9, a15, 0
+     587:	feb531        	l32r	a3, 5c <wDev_ProcessFiq-0x198>
+     58a:	1f48      	l32i.n	a4, a15, 4
+     58c:	103930        	and	a3, a9, a3
+     58f:	339c      	beqz.n	a3, 5a6 <wDev_ProcessFiq+0x3b2>
+     591:	026477        	bbci	a4, 7, 597 <wDev_ProcessFiq+0x3a3>
+     594:	003f46        	j	695 <wDev_ProcessFiq+0x4a1>
+     597:	642040        	extui	a2, a4, 0, 7
+     59a:	0282a6        	blti	a2, 8, 5a0 <wDev_ProcessFiq+0x3ac>
+     59d:	003d06        	j	695 <wDev_ProcessFiq+0x4a1>
+     5a0:	0274e7        	bbci	a4, 30, 5a6 <wDev_ProcessFiq+0x3b2>
+     5a3:	003b86        	j	695 <wDev_ProcessFiq+0x4a1>
+     5a6:	170c      	movi.n	a7, 1
+     5a8:	052b40        	extui	a2, a4, 27, 1
+     5ab:	029277        	bne	a2, a7, 5b1 <wDev_ProcessFiq+0x3bd>
+     5ae:	0064c6        	j	745 <wDev_ProcessFiq+0x551>
+     5b1:	bfcc22        	addi	a2, a12, -65
+     5b4:	18d256        	bnez	a2, 745 <wDev_ProcessFiq+0x551>
+     5b7:	fe9b51        	l32r	a5, 24 <wDev_ProcessFiq-0x1d0>
+     5ba:	1528      	l32i.n	a2, a5, 4
+     5bc:	1258      	l32i.n	a5, a2, 4
+     5be:	0c0562        	l8ui	a6, a5, 12
+     5c1:	346060        	extui	a6, a6, 0, 4
+     5c4:	86ec      	bnez.n	a6, 5f0 <wDev_ProcessFiq+0x3fc>
+     5c6:	0c0582        	l8ui	a8, a5, 12
+     5c9:	0a7c      	movi.n	a10, -16
+     5cb:	748080        	extui	a8, a8, 0, 8
+     5ce:	1088a0        	and	a8, a8, a10
+     5d1:	06ed      	mov.n	a14, a6
+     5d3:	072d      	mov.n	a2, a7
+     5d5:	3ce826        	beqi	a8, 128, 615 <wDev_ProcessFiq+0x421>
+     5d8:	0c0522        	l8ui	a2, a5, 12
+     5db:	742020        	extui	a2, a2, 0, 8
+     5de:	10a2a0        	and	a10, a2, a10
+     5e1:	072d      	mov.n	a2, a7
+     5e3:	2eda26        	beqi	a10, 64, 615 <wDev_ProcessFiq+0x421>
+     5e6:	0c0522        	l8ui	a2, a5, 12
+     5e9:	072d      	mov.n	a2, a7
+     5eb:	000986        	j	615 <wDev_ProcessFiq+0x421>
+     5ee:	00          	.byte 00
+     5ef:	00          	.byte 00
+     5f0:	0c0522        	l8ui	a2, a5, 12
+     5f3:	342020        	extui	a2, a2, 0, 4
+     5f6:	094266        	bnei	a2, 4, 603 <wDev_ProcessFiq+0x40f>
+     5f9:	0c0522        	l8ui	a2, a5, 12
+     5fc:	07ed      	mov.n	a14, a7
+     5fe:	220c      	movi.n	a2, 2
+     600:	000446        	j	615 <wDev_ProcessFiq+0x421>
+     603:	0c0522        	l8ui	a2, a5, 12
+     606:	460c      	movi.n	a6, 4
+     608:	342020        	extui	a2, a2, 0, 4
+     60b:	f8c252        	addi	a5, a2, -8
+     60e:	421c      	movi.n	a2, 20
+     610:	2e0c      	movi.n	a14, 2
+     612:	832650        	moveqz	a2, a6, a5
+     615:	fe9051        	l32r	a5, 58 <wDev_ProcessFiq-0x19c>
+     618:	0558      	l32i.n	a5, a5, 0
+     61a:	028257        	bany	a2, a5, 620 <wDev_ProcessFiq+0x42c>
+     61d:	004906        	j	745 <wDev_ProcessFiq+0x551>
+     620:	fe9821        	l32r	a2, 80 <wDev_ProcessFiq-0x174>
+     623:	f44840        	extui	a4, a4, 8, 16
+     626:	b59090        	extui	a9, a9, 16, 12
+     629:	002222        	l32i	a2, a2, 0
+     62c:	834930        	moveqz	a4, a9, a3
+     62f:	02b427        	bgeu	a4, a2, 635 <wDev_ProcessFiq+0x441>
+     632:	202440        	or	a2, a4, a4
+     635:	fe8d41        	l32r	a4, 6c <wDev_ProcessFiq-0x188>
+     638:	fe9351        	l32r	a5, 84 <wDev_ProcessFiq-0x170>
+     63b:	0cc2d2        	addi	a13, a2, 12
+     63e:	04a032        	movi	a3, 4
+     641:	14c222        	addi	a2, a2, 20
+     644:	fec101        	l32r	a0, 148 <wDev_ProcessFiq-0xac>
+     647:	0000c0        	callx0	a0
+     64a:	02cd      	mov.n	a12, a2
+     64c:	fe8f21        	l32r	a2, 88 <wDev_ProcessFiq-0x16c>
+     64f:	4fda      	add.n	a4, a15, a13
+     651:	0228      	l32i.n	a2, a2, 0
+     653:	0eb247        	bgeu	a2, a4, 665 <wDev_ProcessFiq+0x471>
+     656:	fe8d31        	l32r	a3, 8c <wDev_ProcessFiq-0x168>
+     659:	c04420        	sub	a4, a4, a2
+     65c:	002332        	l32i	a3, a3, 0
+     65f:	febb01        	l32r	a0, 14c <wDev_ProcessFiq-0xa8>
+     662:	0000c0        	callx0	a0
+     665:	0dcc16        	beqz	a12, 745 <wDev_ProcessFiq+0x551>
+     668:	5c8b      	addi.n	a5, a12, 8
+     66a:	0d4d      	mov.n	a4, a13
+     66c:	0f3d      	mov.n	a3, a15
+     66e:	052d      	mov.n	a2, a5
+     670:	feb801        	l32r	a0, 150 <wDev_ProcessFiq-0xa4>
+     673:	0000c0        	callx0	a0
+     676:	1c29      	s32i.n	a2, a12, 4
+     678:	0c3d      	mov.n	a3, a12
+     67a:	0ce9      	s32i.n	a14, a12, 0
+     67c:	920c      	movi.n	a2, 9
+     67e:	feb501        	l32r	a0, 154 <wDev_ProcessFiq-0xa0>
+     681:	0000c0        	callx0	a0
+     684:	fe8341        	l32r	a4, 90 <wDev_ProcessFiq-0x164>
+     687:	fe7931        	l32r	a3, 6c <wDev_ProcessFiq-0x188>
+     68a:	021266        	bnei	a2, 1, 690 <wDev_ProcessFiq+0x49c>
+     68d:	002b06        	j	73d <wDev_ProcessFiq+0x549>
+     690:	002c46        	j	745 <wDev_ProcessFiq+0x551>
+     693:	00          	.byte 00
+     694:	00          	.byte 00
+     695:	fe7021        	l32r	a2, 58 <wDev_ProcessFiq-0x19c>
+     698:	0228      	l32i.n	a2, a2, 0
+     69a:	02e237        	bbsi	a2, 3, 6a0 <wDev_ProcessFiq+0x4ac>
+     69d:	002906        	j	745 <wDev_ProcessFiq+0x551>
+     6a0:	fe7d51        	l32r	a5, 94 <wDev_ProcessFiq-0x160>
+     6a3:	fe7241        	l32r	a4, 6c <wDev_ProcessFiq-0x188>
+     6a6:	430c      	movi.n	a3, 4
+     6a8:	421c      	movi.n	a2, 20
+     6aa:	feab01        	l32r	a0, 158 <wDev_ProcessFiq-0x9c>
+     6ad:	0000c0        	callx0	a0
+     6b0:	02cd      	mov.n	a12, a2
+     6b2:	fe6ed1        	l32r	a13, 6c <wDev_ProcessFiq-0x188>
+     6b5:	08c216        	beqz	a2, 745 <wDev_ProcessFiq+0x551>
+     6b8:	628b      	addi.n	a6, a2, 8
+     6ba:	062d      	mov.n	a2, a6
+     6bc:	c40c      	movi.n	a4, 12
+     6be:	0f3d      	mov.n	a3, a15
+     6c0:	fea701        	l32r	a0, 15c <wDev_ProcessFiq-0x98>
+     6c3:	0000c0        	callx0	a0
+     6c6:	026d      	mov.n	a6, a2
+     6c8:	fe5d21        	l32r	a2, 3c <wDev_ProcessFiq-0x1b8>
+     6cb:	0020c0        	memw
+     6ce:	0228      	l32i.n	a2, a2, 0
+     6d0:	c0e2e0        	sub	a14, a2, a14
+     6d3:	e7a322        	movi	a2, 0x3e7
+     6d6:	0832e7        	bltu	a2, a14, 6e2 <wDev_ProcessFiq+0x4ee>
+     6d9:	fe6f41        	l32r	a4, 98 <wDev_ProcessFiq-0x15c>
+     6dc:	fe64d1        	l32r	a13, 6c <wDev_ProcessFiq-0x188>
+     6df:	001606        	j	73b <wDev_ProcessFiq+0x547>
+     6e2:	2c38      	l32i.n	a3, a12, 8
+     6e4:	fe5e21        	l32r	a2, 5c <wDev_ProcessFiq-0x198>
+     6e7:	150327        	bnone	a3, a2, 700 <wDev_ProcessFiq+0x50c>
+     6ea:	3c28      	l32i.n	a2, a12, 12
+     6ec:	08e277        	bbsi	a2, 7, 6f8 <wDev_ProcessFiq+0x504>
+     6ef:	643020        	extui	a3, a2, 0, 7
+     6f2:	0283e6        	bgei	a3, 8, 6f8 <wDev_ProcessFiq+0x504>
+     6f5:	0772e7        	bbci	a2, 30, 700 <wDev_ProcessFiq+0x50c>
+     6f8:	642020        	extui	a2, a2, 0, 7
+     6fb:	f31c      	movi.n	a3, 31
+     6fd:	08a327        	bge	a3, a2, 709 <wDev_ProcessFiq+0x515>
+     700:	fe6741        	l32r	a4, 9c <wDev_ProcessFiq-0x158>
+     703:	000d06        	j	73b <wDev_ProcessFiq+0x547>
+     706:	00          	.byte 00
+     707:	00          	.byte 00
+     708:	00          	.byte 00
+     709:	320c      	movi.n	a2, 3
+     70b:	1c69      	s32i.n	a6, a12, 4
+     70d:	0c29      	s32i.n	a2, a12, 0
+     70f:	fe9401        	l32r	a0, 160 <wDev_ProcessFiq-0x94>
+     712:	0000c0        	callx0	a0
+     715:	342020        	extui	a2, a2, 0, 4
+     718:	113200        	slli	a3, a2, 16
+     71b:	4c48      	l32i.n	a4, a12, 16
+     71d:	fe5621        	l32r	a2, 78 <wDev_ProcessFiq-0x17c>
+     720:	102420        	and	a2, a4, a2
+     723:	202230        	or	a2, a2, a3
+     726:	046c22        	s32i	a2, a12, 16
+     729:	203cc0        	or	a3, a12, a12
+     72c:	09a022        	movi	a2, 9
+     72f:	fe8d01        	l32r	a0, 164 <wDev_ProcessFiq-0x90>
+     732:	0000c0        	callx0	a0
+     735:	0c1266        	bnei	a2, 1, 745 <wDev_ProcessFiq+0x551>
+     738:	fe5a41        	l32r	a4, a0 <wDev_ProcessFiq-0x154>
+     73b:	0d3d      	mov.n	a3, a13
+     73d:	0c2d      	mov.n	a2, a12
+     73f:	fe8a01        	l32r	a0, 168 <wDev_ProcessFiq-0x8c>
+     742:	0000c0        	callx0	a0
+     745:	1168      	l32i.n	a6, a1, 4
+     747:	02e687        	bbsi	a6, 8, 74d <wDev_ProcessFiq+0x559>
+     74a:	031cc6        	j	13c1 <wDev_ProcessFiq+0x11cd>
+     74d:	fe3591        	l32r	a9, 24 <wDev_ProcessFiq-0x1d0>
+     750:	fe5521        	l32r	a2, a4 <wDev_ProcessFiq-0x150>
+     753:	000932        	l8ui	a3, a9, 0
+     756:	402316        	beqz	a3, b5c <wDev_ProcessFiq+0x968>
+     759:	0020c0        	memw
+     75c:	0228      	l32i.n	a2, a2, 0
+     75e:	0f0c      	movi.n	a15, 0
+     760:	19c8      	l32i.n	a12, a9, 4
+     762:	4129      	s32i.n	a2, a1, 16
+     764:	0fdd      	mov.n	a13, a15
+     766:	0c2d      	mov.n	a2, a12
+     768:	1ce8      	l32i.n	a14, a12, 4
+     76a:	fe8001        	l32r	a0, 16c <wDev_ProcessFiq-0x88>
+     76d:	0000c0        	callx0	a0
+     770:	0020c0        	memw
+     773:	002c32        	l32i	a3, a12, 0
+     776:	fe4c21        	l32r	a2, a8 <wDev_ProcessFiq-0x14c>
+     779:	102320        	and	a2, a3, a2
+     77c:	0020c0        	memw
+     77f:	006c22        	s32i	a2, a12, 0
+     782:	fe7b01        	l32r	a0, 170 <wDev_ProcessFiq-0x84>
+     785:	0000c0        	callx0	a0
+     788:	342020        	extui	a2, a2, 0, 4
+     78b:	113200        	slli	a3, a2, 16
+     78e:	2e48      	l32i.n	a4, a14, 8
+     790:	fe3a21        	l32r	a2, 78 <wDev_ProcessFiq-0x17c>
+     793:	fe2461        	l32r	a6, 24 <wDev_ProcessFiq-0x1d0>
+     796:	102420        	and	a2, a4, a2
+     799:	202230        	or	a2, a2, a3
+     79c:	2e29      	s32i.n	a2, a14, 8
+     79e:	000622        	l8ui	a2, a6, 0
+     7a1:	09f216        	beqz	a2, 844 <wDev_ProcessFiq+0x650>
+     7a4:	1c58      	l32i.n	a5, a12, 4
+     7a6:	0c0542        	l8ui	a4, a5, 12
+     7a9:	344040        	extui	a4, a4, 0, 4
+     7ac:	04fc      	bnez.n	a4, 7e0 <wDev_ProcessFiq+0x5ec>
+     7ae:	0c0532        	l8ui	a3, a5, 12
+     7b1:	077c      	movi.n	a7, -16
+     7b3:	743030        	extui	a3, a3, 0, 8
+     7b6:	103370        	and	a3, a3, a7
+     7b9:	51e326        	beqi	a3, 128, 80e <wDev_ProcessFiq+0x61a>
+     7bc:	0c0532        	l8ui	a3, a5, 12
+     7bf:	743030        	extui	a3, a3, 0, 8
+     7c2:	103370        	and	a3, a3, a7
+     7c5:	4cd326        	beqi	a3, 64, 815 <wDev_ProcessFiq+0x621>
+     7c8:	0c0522        	l8ui	a2, a5, 12
+     7cb:	035c      	movi.n	a3, 80
+     7cd:	742020        	extui	a2, a2, 0, 8
+     7d0:	102270        	and	a2, a2, a7
+     7d3:	2149      	s32i.n	a4, a1, 8
+     7d5:	00a192        	movi	a9, 0x100
+     7d8:	3e1237        	beq	a2, a3, 81a <wDev_ProcessFiq+0x626>
+     7db:	001006        	j	81f <wDev_ProcessFiq+0x62b>
+     7de:	00          	.byte 00
+     7df:	00          	.byte 00
+     7e0:	0c0522        	l8ui	a2, a5, 12
+     7e3:	342020        	extui	a2, a2, 0, 4
+     7e6:	0b4266        	bnei	a2, 4, 7f5 <wDev_ProcessFiq+0x601>
+     7e9:	190c      	movi.n	a9, 1
+     7eb:	0c0522        	l8ui	a2, a5, 12
+     7ee:	2199      	s32i.n	a9, a1, 8
+     7f0:	290c      	movi.n	a9, 2
+     7f2:	000b46        	j	823 <wDev_ProcessFiq+0x62f>
+     7f5:	0c0522        	l8ui	a2, a5, 12
+     7f8:	431c      	movi.n	a3, 20
+     7fa:	342020        	extui	a2, a2, 0, 4
+     7fd:	f8c222        	addi	a2, a2, -8
+     800:	440c      	movi.n	a4, 4
+     802:	290c      	movi.n	a9, 2
+     804:	833420        	moveqz	a3, a4, a2
+     807:	2199      	s32i.n	a9, a1, 8
+     809:	0139      	s32i.n	a3, a1, 0
+     80b:	000586        	j	825 <wDev_ProcessFiq+0x631>
+     80e:	2149      	s32i.n	a4, a1, 8
+     810:	094c      	movi.n	a9, 64
+     812:	000106        	j	81a <wDev_ProcessFiq+0x626>
+     815:	2149      	s32i.n	a4, a1, 8
+     817:	80a092        	movi	a9, 128
+     81a:	3199      	s32i.n	a9, a1, 12
+     81c:	000046        	j	821 <wDev_ProcessFiq+0x62d>
+     81f:	3149      	s32i.n	a4, a1, 12
+     821:	190c      	movi.n	a9, 1
+     823:	0199      	s32i.n	a9, a1, 0
+     825:	fe0c21        	l32r	a2, 58 <wDev_ProcessFiq-0x19c>
+     828:	0198      	l32i.n	a9, a1, 0
+     82a:	0228      	l32i.n	a2, a2, 0
+     82c:	040c      	movi.n	a4, 0
+     82e:	103290        	and	a3, a2, a9
+     831:	934930        	movnez	a4, a9, a3
+     834:	2198      	l32i.n	a9, a1, 8
+     836:	0149      	s32i.n	a4, a1, 0
+     838:	89cc      	bnez.n	a9, 844 <wDev_ProcessFiq+0x650>
+     83a:	413620        	srli	a3, a2, 6
+     83d:	338c      	beqz.n	a3, 844 <wDev_ProcessFiq+0x650>
+     83f:	3198      	l32i.n	a9, a1, 12
+     841:	480297        	bnone	a2, a9, 88d <wDev_ProcessFiq+0x699>
+     844:	0198      	l32i.n	a9, a1, 0
+     846:	04c916        	beqz	a9, 896 <wDev_ProcessFiq+0x6a2>
+     849:	1e38      	l32i.n	a3, a14, 4
+     84b:	0b73b7        	bbci	a3, 27, 85a <wDev_ProcessFiq+0x666>
+     84e:	8628      	l32i.n	a2, a6, 32
+     850:	1228      	l32i.n	a2, a2, 4
+     852:	0228      	l32i.n	a2, a2, 0
+     854:	b42820        	extui	a2, a2, 8, 12
+     857:	000346        	j	868 <wDev_ProcessFiq+0x674>
+     85a:	0e48      	l32i.n	a4, a14, 0
+     85c:	fe0051        	l32r	a5, 5c <wDev_ProcessFiq-0x198>
+     85f:	b52040        	extui	a2, a4, 16, 12
+     862:	020457        	bnone	a4, a5, 868 <wDev_ProcessFiq+0x674>
+     865:	f42830        	extui	a2, a3, 8, 16
+     868:	fdfe31        	l32r	a3, 60 <wDev_ProcessFiq-0x194>
+     86b:	0338      	l32i.n	a3, a3, 0
+     86d:	213327        	bltu	a3, a2, 892 <wDev_ProcessFiq+0x69e>
+     870:	fdfd31        	l32r	a3, 64 <wDev_ProcessFiq-0x190>
+     873:	0338      	l32i.n	a3, a3, 0
+     875:	193237        	bltu	a2, a3, 892 <wDev_ProcessFiq+0x69e>
+     878:	116162        	s32i	a6, a1, 68
+     87b:	fe3e01        	l32r	a0, 174 <wDev_ProcessFiq-0x80>
+     87e:	0000c0        	callx0	a0
+     881:	ffa732        	movi	a3, 0x7ff
+     884:	112162        	l32i	a6, a1, 68
+     887:	0b3327        	bltu	a3, a2, 896 <wDev_ProcessFiq+0x6a2>
+     88a:	000106        	j	892 <wDev_ProcessFiq+0x69e>
+     88d:	2198      	l32i.n	a9, a1, 8
+     88f:	000046        	j	894 <wDev_ProcessFiq+0x6a0>
+     892:	090c      	movi.n	a9, 0
+     894:	0199      	s32i.n	a9, a1, 0
+     896:	1e28      	l32i.n	a2, a14, 4
+     898:	02f2b7        	bbsi	a2, 27, 89e <wDev_ProcessFiq+0x6aa>
+     89b:	0042c6        	j	9aa <wDev_ProcessFiq+0x7b6>
+     89e:	0198      	l32i.n	a9, a1, 0
+     8a0:	16e916        	beqz	a9, a12 <wDev_ProcessFiq+0x81e>
+     8a3:	8698      	l32i.n	a9, a6, 32
+     8a5:	070c      	movi.n	a7, 0
+     8a7:	1988      	l32i.n	a8, a9, 4
+     8a9:	0022c6        	j	938 <wDev_ProcessFiq+0x744>
+     8ac:	0020c0        	memw
+     8af:	0c38      	l32i.n	a3, a12, 0
+     8b1:	741c      	movi.n	a4, 23
+     8b3:	b43030        	extui	a3, a3, 0, 12
+     8b6:	022437        	blt	a4, a3, 8bc <wDev_ProcessFiq+0x6c8>
+     8b9:	0024c6        	j	950 <wDev_ProcessFiq+0x75c>
+     8bc:	000842        	l8ui	a4, a8, 0
+     8bf:	b51c      	movi.n	a5, 27
+     8c1:	1fc432        	addi	a3, a4, 31
+     8c4:	743030        	extui	a3, a3, 0, 8
+     8c7:	02b537        	bgeu	a5, a3, 8cd <wDev_ProcessFiq+0x6d9>
+     8ca:	068456        	bnez	a4, 936 <wDev_ProcessFiq+0x742>
+     8cd:	053756        	bnez	a7, 924 <wDev_ProcessFiq+0x730>
+     8d0:	1122f0        	slli	a2, a2, 1
+     8d3:	fdf651        	l32r	a5, ac <wDev_ProcessFiq-0x148>
+     8d6:	fde541        	l32r	a4, 6c <wDev_ProcessFiq-0x188>
+     8d9:	04a032        	movi	a3, 4
+     8dc:	40c222        	addi	a2, a2, 64
+     8df:	126172        	s32i	a7, a1, 72
+     8e2:	106182        	s32i	a8, a1, 64
+     8e5:	0c6192        	s32i	a9, a1, 48
+     8e8:	fe2401        	l32r	a0, 178 <wDev_ProcessFiq-0x7c>
+     8eb:	0000c0        	callx0	a0
+     8ee:	02dd      	mov.n	a13, a2
+     8f0:	05c216        	beqz	a2, 950 <wDev_ProcessFiq+0x75c>
+     8f3:	f28b      	addi.n	a15, a2, 8
+     8f5:	c40c      	movi.n	a4, 12
+     8f7:	0e3d      	mov.n	a3, a14
+     8f9:	0f2d      	mov.n	a2, a15
+     8fb:	fe2001        	l32r	a0, 17c <wDev_ProcessFiq-0x78>
+     8fe:	0000c0        	callx0	a0
+     901:	28a042        	movi	a4, 40
+     904:	0cce32        	addi	a3, a14, 12
+     907:	14cd22        	addi	a2, a13, 20
+     90a:	fe1d01        	l32r	a0, 180 <wDev_ProcessFiq-0x74>
+     90d:	0000c0        	callx0	a0
+     910:	102182        	l32i	a8, a1, 64
+     913:	122172        	l32i	a7, a1, 72
+     916:	0828      	l32i.n	a2, a8, 0
+     918:	c198      	l32i.n	a9, a1, 48
+     91a:	b42820        	extui	a2, a2, 8, 12
+     91d:	1e5d22        	s16i	a2, a13, 60
+     920:	000346        	j	931 <wDev_ProcessFiq+0x73d>
+     923:	00          	.byte 00
+     924:	9f8c      	beqz.n	a15, 931 <wDev_ProcessFiq+0x73d>
+     926:	0838      	l32i.n	a3, a8, 0
+     928:	9027f0        	addx2	a2, a7, a15
+     92b:	b43830        	extui	a3, a3, 8, 12
+     92e:	1a5232        	s16i	a3, a2, 52
+     931:	771b      	addi.n	a7, a7, 1
+     933:	747070        	extui	a7, a7, 0, 8
+     936:	884b      	addi.n	a8, a8, 4
+     938:	0020c0        	memw
+     93b:	0928      	l32i.n	a2, a9, 0
+     93d:	1938      	l32i.n	a3, a9, 4
+     93f:	b42c20        	extui	a2, a2, 12, 12
+     942:	232a      	add.n	a2, a3, a2
+     944:	08b827        	bgeu	a8, a2, 950 <wDev_ProcessFiq+0x75c>
+     947:	090e22        	l8ui	a2, a14, 9
+     94a:	02b727        	bgeu	a7, a2, 950 <wDev_ProcessFiq+0x75c>
+     94d:	ffd6c6        	j	8ac <wDev_ProcessFiq+0x6b8>
+     950:	fdb551        	l32r	a5, 24 <wDev_ProcessFiq-0x1d0>
+     953:	fdd721        	l32r	a2, b0 <wDev_ProcessFiq-0x144>
+     956:	8548      	l32i.n	a4, a5, 32
+     958:	0020c0        	memw
+     95b:	0438      	l32i.n	a3, a4, 0
+     95d:	102320        	and	a2, a3, a2
+     960:	0020c0        	memw
+     963:	0429      	s32i.n	a2, a4, 0
+     965:	0020c0        	memw
+     968:	0438      	l32i.n	a3, a4, 0
+     96a:	fdd221        	l32r	a2, b4 <wDev_ProcessFiq-0x140>
+     96d:	102320        	and	a2, a3, a2
+     970:	0020c0        	memw
+     973:	0429      	s32i.n	a2, a4, 0
+     975:	0020c0        	memw
+     978:	0428      	l32i.n	a2, a4, 0
+     97a:	0020c0        	memw
+     97d:	0468      	l32i.n	a6, a4, 0
+     97f:	b42020        	extui	a2, a2, 0, 12
+     982:	113240        	slli	a3, a2, 12
+     985:	fdcc21        	l32r	a2, b8 <wDev_ProcessFiq-0x13c>
+     988:	102620        	and	a2, a6, a2
+     98b:	202230        	or	a2, a2, a3
+     98e:	0020c0        	memw
+     991:	0429      	s32i.n	a2, a4, 0
+     993:	0020c0        	memw
+     996:	0438      	l32i.n	a3, a4, 0
+     998:	fdc921        	l32r	a2, bc <wDev_ProcessFiq-0x138>
+     99b:	202320        	or	a2, a3, a2
+     99e:	0020c0        	memw
+     9a1:	0429      	s32i.n	a2, a4, 0
+     9a3:	2428      	l32i.n	a2, a4, 8
+     9a5:	8529      	s32i.n	a2, a5, 32
+     9a7:	0019c6        	j	a12 <wDev_ProcessFiq+0x81e>
+     9aa:	0168      	l32i.n	a6, a1, 0
+     9ac:	062616        	beqz	a6, a12 <wDev_ProcessFiq+0x81e>
+     9af:	0e38      	l32i.n	a3, a14, 0
+     9b1:	fdaa51        	l32r	a5, 5c <wDev_ProcessFiq-0x198>
+     9b4:	b54030        	extui	a4, a3, 16, 12
+     9b7:	020357        	bnone	a3, a5, 9bd <wDev_ProcessFiq+0x7c9>
+     9ba:	f44820        	extui	a4, a2, 8, 16
+     9bd:	fdb021        	l32r	a2, 80 <wDev_ProcessFiq-0x174>
+     9c0:	0228      	l32i.n	a2, a2, 0
+     9c2:	02b247        	bgeu	a2, a4, 9c8 <wDev_ProcessFiq+0x7d4>
+     9c5:	f44020        	extui	a4, a2, 0, 16
+     9c8:	44cb      	addi.n	a4, a4, 12
+     9ca:	f46040        	extui	a6, a4, 0, 16
+     9cd:	fdbc51        	l32r	a5, c0 <wDev_ProcessFiq-0x134>
+     9d0:	fda741        	l32r	a4, 6c <wDev_ProcessFiq-0x188>
+     9d3:	268b      	addi.n	a2, a6, 8
+     9d5:	430c      	movi.n	a3, 4
+     9d7:	116162        	s32i	a6, a1, 68
+     9da:	fdea01        	l32r	a0, 184 <wDev_ProcessFiq-0x70>
+     9dd:	0000c0        	callx0	a0
+     9e0:	02dd      	mov.n	a13, a2
+     9e2:	fda921        	l32r	a2, 88 <wDev_ProcessFiq-0x16c>
+     9e5:	112162        	l32i	a6, a1, 68
+     9e8:	0228      	l32i.n	a2, a2, 0
+     9ea:	4e6a      	add.n	a4, a14, a6
+     9ec:	10b247        	bgeu	a2, a4, a00 <wDev_ProcessFiq+0x80c>
+     9ef:	fda731        	l32r	a3, 8c <wDev_ProcessFiq-0x168>
+     9f2:	c04420        	sub	a4, a4, a2
+     9f5:	0338      	l32i.n	a3, a3, 0
+     9f7:	fde401        	l32r	a0, 188 <wDev_ProcessFiq-0x6c>
+     9fa:	0000c0        	callx0	a0
+     9fd:	112162        	l32i	a6, a1, 68
+     a00:	ed8c      	beqz.n	a13, a12 <wDev_ProcessFiq+0x81e>
+     a02:	fd8b      	addi.n	a15, a13, 8
+     a04:	064d      	mov.n	a4, a6
+     a06:	203ee0        	or	a3, a14, a14
+     a09:	202ff0        	or	a2, a15, a15
+     a0c:	fde001        	l32r	a0, 18c <wDev_ProcessFiq-0x68>
+     a0f:	0000c0        	callx0	a0
+     a12:	0198      	l32i.n	a9, a1, 0
+     a14:	19ac      	beqz.n	a9, a39 <wDev_ProcessFiq+0x845>
+     a16:	fd9c      	beqz.n	a13, a39 <wDev_ProcessFiq+0x845>
+     a18:	2168      	l32i.n	a6, a1, 8
+     a1a:	1df9      	s32i.n	a15, a13, 4
+     a1c:	0d69      	s32i.n	a6, a13, 0
+     a1e:	0d3d      	mov.n	a3, a13
+     a20:	920c      	movi.n	a2, 9
+     a22:	fddb01        	l32r	a0, 190 <wDev_ProcessFiq-0x64>
+     a25:	0000c0        	callx0	a0
+     a28:	0d1266        	bnei	a2, 1, a39 <wDev_ProcessFiq+0x845>
+     a2b:	fda641        	l32r	a4, c4 <wDev_ProcessFiq-0x130>
+     a2e:	fd8f31        	l32r	a3, 6c <wDev_ProcessFiq-0x188>
+     a31:	0d2d      	mov.n	a2, a13
+     a33:	fdd801        	l32r	a0, 194 <wDev_ProcessFiq-0x60>
+     a36:	0000c0        	callx0	a0
+     a39:	fda321        	l32r	a2, c8 <wDev_ProcessFiq-0x12c>
+     a3c:	0c3d      	mov.n	a3, a12
+     a3e:	0258      	l32i.n	a5, a2, 0
+     a40:	fd9c61        	l32r	a6, b0 <wDev_ProcessFiq-0x144>
+     a43:	fd9c71        	l32r	a7, b4 <wDev_ProcessFiq-0x140>
+     a46:	fd9c81        	l32r	a8, b8 <wDev_ProcessFiq-0x13c>
+     a49:	fda091        	l32r	a9, cc <wDev_ProcessFiq-0x128>
+     a4c:	003406        	j	b20 <wDev_ProcessFiq+0x92c>
+     a4f:	00          	.byte 00
+     a50:	00          	.byte 00
+     a51:	0020c0        	memw
+     a54:	0328      	l32i.n	a2, a3, 0
+     a56:	452820        	extui	a2, a2, 24, 5
+     a59:	32fc      	bnez.n	a2, a90 <wDev_ProcessFiq+0x89c>
+     a5b:	0020c0        	memw
+     a5e:	0328      	l32i.n	a2, a3, 0
+     a60:	102260        	and	a2, a2, a6
+     a63:	0020c0        	memw
+     a66:	0329      	s32i.n	a2, a3, 0
+     a68:	0020c0        	memw
+     a6b:	0328      	l32i.n	a2, a3, 0
+     a6d:	102270        	and	a2, a2, a7
+     a70:	0020c0        	memw
+     a73:	0329      	s32i.n	a2, a3, 0
+     a75:	0020c0        	memw
+     a78:	0328      	l32i.n	a2, a3, 0
+     a7a:	b42020        	extui	a2, a2, 0, 12
+     a7d:	114240        	slli	a4, a2, 12
+     a80:	0020c0        	memw
+     a83:	0328      	l32i.n	a2, a3, 0
+     a85:	102280        	and	a2, a2, a8
+     a88:	202240        	or	a2, a2, a4
+     a8b:	0020c0        	memw
+     a8e:	0329      	s32i.n	a2, a3, 0
+     a90:	4128      	l32i.n	a2, a1, 16
+     a92:	7a9237        	bne	a2, a3, b10 <wDev_ProcessFiq+0x91c>
+     a95:	0020c0        	memw
+     a98:	0c28      	l32i.n	a2, a12, 0
+     a9a:	fd88e1        	l32r	a14, bc <wDev_ProcessFiq-0x138>
+     a9d:	2022e0        	or	a2, a2, a14
+     aa0:	0020c0        	memw
+     aa3:	0c29      	s32i.n	a2, a12, 0
+     aa5:	0c2d      	mov.n	a2, a12
+     aa7:	e139      	s32i.n	a3, a1, 56
+     aa9:	f159      	s32i.n	a5, a1, 60
+     aab:	fdbb01        	l32r	a0, 198 <wDev_ProcessFiq-0x5c>
+     aae:	0000c0        	callx0	a0
+     ab1:	e138      	l32i.n	a3, a1, 56
+     ab3:	fd7f21        	l32r	a2, b0 <wDev_ProcessFiq-0x144>
+     ab6:	0020c0        	memw
+     ab9:	0348      	l32i.n	a4, a3, 0
+     abb:	102420        	and	a2, a4, a2
+     abe:	0020c0        	memw
+     ac1:	0329      	s32i.n	a2, a3, 0
+     ac3:	0020c0        	memw
+     ac6:	0348      	l32i.n	a4, a3, 0
+     ac8:	fd7b21        	l32r	a2, b4 <wDev_ProcessFiq-0x140>
+     acb:	102420        	and	a2, a4, a2
+     ace:	0020c0        	memw
+     ad1:	0329      	s32i.n	a2, a3, 0
+     ad3:	0020c0        	memw
+     ad6:	0328      	l32i.n	a2, a3, 0
+     ad8:	0020c0        	memw
+     adb:	0368      	l32i.n	a6, a3, 0
+     add:	b42020        	extui	a2, a2, 0, 12
+     ae0:	114240        	slli	a4, a2, 12
+     ae3:	fd7521        	l32r	a2, b8 <wDev_ProcessFiq-0x13c>
+     ae6:	102620        	and	a2, a6, a2
+     ae9:	202240        	or	a2, a2, a4
+     aec:	0020c0        	memw
+     aef:	0329      	s32i.n	a2, a3, 0
+     af1:	0020c0        	memw
+     af4:	0328      	l32i.n	a2, a3, 0
+     af6:	fd4b41        	l32r	a4, 24 <wDev_ProcessFiq-0x1d0>
+     af9:	20e2e0        	or	a14, a2, a14
+     afc:	0020c0        	memw
+     aff:	03e9      	s32i.n	a14, a3, 0
+     b01:	4168      	l32i.n	a6, a1, 16
+     b03:	fd7221        	l32r	a2, cc <wDev_ProcessFiq-0x128>
+     b06:	f158      	l32i.n	a5, a1, 60
+     b08:	399637        	bne	a6, a3, b45 <wDev_ProcessFiq+0x951>
+     b0b:	0007c6        	j	b2e <wDev_ProcessFiq+0x93a>
+     b0e:	00          	.byte 00
+     b0f:	00          	.byte 00
+     b10:	020922        	l8ui	a2, a9, 2
+     b13:	33cb      	addi.n	a3, a3, 12
+     b15:	902220        	addx2	a2, a2, a2
+     b18:	a02250        	addx4	a2, a2, a5
+     b1b:	013327        	bltu	a3, a2, b20 <wDev_ProcessFiq+0x92c>
+     b1e:	053d      	mov.n	a3, a5
+     b20:	0020c0        	memw
+     b23:	0328      	l32i.n	a2, a3, 0
+     b25:	02f2e7        	bbsi	a2, 30, b2b <wDev_ProcessFiq+0x937>
+     b28:	ffc946        	j	a51 <wDev_ProcessFiq+0x85d>
+     b2b:	ffd986        	j	a95 <wDev_ProcessFiq+0x8a1>
+     b2e:	020222        	l8ui	a2, a2, 2
+     b31:	4198      	l32i.n	a9, a1, 16
+     b33:	902220        	addx2	a2, a2, a2
+     b36:	39cb      	addi.n	a3, a9, 12
+     b38:	a02250        	addx4	a2, a2, a5
+     b3b:	013327        	bltu	a3, a2, b40 <wDev_ProcessFiq+0x94c>
+     b3e:	053d      	mov.n	a3, a5
+     b40:	1439      	s32i.n	a3, a4, 4
+     b42:	021ec6        	j	13c1 <wDev_ProcessFiq+0x11cd>
+     b45:	020222        	l8ui	a2, a2, 2
+     b48:	c3cb      	addi.n	a12, a3, 12
+     b4a:	902220        	addx2	a2, a2, a2
+     b4d:	a02250        	addx4	a2, a2, a5
+     b50:	013c27        	bltu	a12, a2, b55 <wDev_ProcessFiq+0x961>
+     b53:	05cd      	mov.n	a12, a5
+     b55:	14c9      	s32i.n	a12, a4, 4
+     b57:	ff02c6        	j	766 <wDev_ProcessFiq+0x572>
+     b5a:	00          	.byte 00
+     b5b:	00          	.byte 00
+     b5c:	fd3831        	l32r	a3, 3c <wDev_ProcessFiq-0x1b8>
+     b5f:	0020c0        	memw
+     b62:	0348      	l32i.n	a4, a3, 0
+     b64:	0020c0        	memw
+     b67:	0228      	l32i.n	a2, a2, 0
+     b69:	fd5931        	l32r	a3, d0 <wDev_ProcessFiq-0x124>
+     b6c:	2129      	s32i.n	a2, a1, 8
+     b6e:	0338      	l32i.n	a3, a3, 0
+     b70:	fd2d21        	l32r	a2, 24 <wDev_ProcessFiq-0x1d0>
+     b73:	343a      	add.n	a3, a4, a3
+     b75:	12c8      	l32i.n	a12, a2, 4
+     b77:	066132        	s32i	a3, a1, 24
+     b7a:	012c72        	l32i	a7, a12, 4
+     b7d:	126172        	s32i	a7, a1, 72
+     b80:	fd8701        	l32r	a0, 19c <wDev_ProcessFiq-0x58>
+     b83:	0000c0        	callx0	a0
+     b86:	3129      	s32i.n	a2, a1, 12
+     b88:	0020c0        	memw
+     b8b:	0c28      	l32i.n	a2, a12, 0
+     b8d:	fd4631        	l32r	a3, a8 <wDev_ProcessFiq-0x14c>
+     b90:	102230        	and	a2, a2, a3
+     b93:	0020c0        	memw
+     b96:	0c29      	s32i.n	a2, a12, 0
+     b98:	0c2d      	mov.n	a2, a12
+     b9a:	fd8101        	l32r	a0, 1a0 <wDev_ProcessFiq-0x54>
+     b9d:	0000c0        	callx0	a0
+     ba0:	0020c0        	memw
+     ba3:	002c22        	l32i	a2, a12, 0
+     ba6:	fd4b41        	l32r	a4, d4 <wDev_ProcessFiq-0x120>
+     ba9:	102240        	and	a2, a2, a4
+     bac:	0020c0        	memw
+     baf:	006c22        	s32i	a2, a12, 0
+     bb2:	fd7c01        	l32r	a0, 1a4 <wDev_ProcessFiq-0x50>
+     bb5:	0000c0        	callx0	a0
+     bb8:	112200        	slli	a2, a2, 16
+     bbb:	122172        	l32i	a7, a1, 72
+     bbe:	312020        	srai	a2, a2, 16
+     bc1:	7129      	s32i.n	a2, a1, 28
+     bc3:	1758      	l32i.n	a5, a7, 4
+     bc5:	fd1221        	l32r	a2, 10 <wDev_ProcessFiq-0x1e4>
+     bc8:	1c68      	l32i.n	a6, a12, 4
+     bca:	105520        	and	a5, a5, a2
+     bcd:	2f3516        	beqz	a5, ec4 <wDev_ProcessFiq+0xcd0>
+     bd0:	fd1521        	l32r	a2, 24 <wDev_ProcessFiq-0x1d0>
+     bd3:	3198      	l32i.n	a9, a1, 12
+     bd5:	8228      	l32i.n	a2, a2, 32
+     bd7:	c30c      	movi.n	a3, 12
+     bd9:	1228      	l32i.n	a2, a2, 4
+     bdb:	01c9      	s32i.n	a12, a1, 0
+     bdd:	9129      	s32i.n	a2, a1, 36
+     bdf:	fd3b21        	l32r	a2, cc <wDev_ProcessFiq-0x128>
+     be2:	2248      	l32i.n	a4, a2, 8
+     be4:	0d0622        	l8ui	a2, a6, 13
+     be7:	f4c442        	addi	a4, a4, -12
+     bea:	042620        	extui	a2, a2, 6, 1
+     bed:	4149      	s32i.n	a4, a1, 16
+     bef:	440c      	movi.n	a4, 4
+     bf1:	833420        	moveqz	a3, a4, a2
+     bf4:	342090        	extui	a2, a9, 0, 4
+     bf7:	060c      	movi.n	a6, 0
+     bf9:	112200        	slli	a2, a2, 16
+     bfc:	a139      	s32i.n	a3, a1, 40
+     bfe:	5169      	s32i.n	a6, a1, 20
+     c00:	b129      	s32i.n	a2, a1, 44
+     c02:	00a606        	j	e9e <wDev_ProcessFiq+0xcaa>
+     c05:	000fe2        	l8ui	a14, a15, 0
+     c08:	28ce56        	bnez	a14, e98 <wDev_ProcessFiq+0xca4>
+     c0b:	fd3021        	l32r	a2, cc <wDev_ProcessFiq-0x128>
+     c0e:	000222        	l8ui	a2, a2, 0
+     c11:	283216        	beqz	a2, e98 <wDev_ProcessFiq+0xca4>
+     c14:	fd1641        	l32r	a4, 6c <wDev_ProcessFiq-0x188>
+     c17:	6fa252        	movi	a5, 0x26f
+     c1a:	04a032        	movi	a3, 4
+     c1d:	c20c      	movi.n	a2, 12
+     c1f:	126172        	s32i	a7, a1, 72
+     c22:	fd6101        	l32r	a0, 1a8 <wDev_ProcessFiq-0x4c>
+     c25:	0000c0        	callx0	a0
+     c28:	028d      	mov.n	a8, a2
+     c2a:	025d      	mov.n	a5, a2
+     c2c:	130c      	movi.n	a3, 1
+     c2e:	122172        	l32i	a7, a1, 72
+     c31:	12bc      	beqz.n	a2, c66 <wDev_ProcessFiq+0xa72>
+     c33:	720c      	movi.n	a2, 7
+     c35:	106182        	s32i	a8, a1, 64
+     c38:	fd5d01        	l32r	a0, 1ac <wDev_ProcessFiq-0x48>
+     c3b:	0000c0        	callx0	a0
+     c3e:	025d      	mov.n	a5, a2
+     c40:	0e3d      	mov.n	a3, a14
+     c42:	122172        	l32i	a7, a1, 72
+     c45:	102182        	l32i	a8, a1, 64
+     c48:	a2dc      	bnez.n	a2, c66 <wDev_ProcessFiq+0xa72>
+     c4a:	fd0831        	l32r	a3, 6c <wDev_ProcessFiq-0x188>
+     c4d:	202880        	or	a2, a8, a8
+     c50:	78a242        	movi	a4, 0x278
+     c53:	0f6152        	s32i	a5, a1, 60
+     c56:	fd5601        	l32r	a0, 1b0 <wDev_ProcessFiq-0x44>
+     c59:	0000c0        	callx0	a0
+     c5c:	102182        	l32i	a8, a1, 64
+     c5f:	122172        	l32i	a7, a1, 72
+     c62:	f158      	l32i.n	a5, a1, 60
+     c64:	130c      	movi.n	a3, 1
+     c66:	0f28      	l32i.n	a2, a15, 0
+     c68:	741c      	movi.n	a4, 23
+     c6a:	b42820        	extui	a2, a2, 8, 12
+     c6d:	572427        	blt	a4, a2, cc8 <wDev_ProcessFiq+0xad4>
+     c70:	8d48      	l32i.n	a4, a13, 32
+     c72:	fd0f21        	l32r	a2, b0 <wDev_ProcessFiq-0x144>
+     c75:	0020c0        	memw
+     c78:	0438      	l32i.n	a3, a4, 0
+     c7a:	102320        	and	a2, a3, a2
+     c7d:	0020c0        	memw
+     c80:	0429      	s32i.n	a2, a4, 0
+     c82:	0020c0        	memw
+     c85:	0438      	l32i.n	a3, a4, 0
+     c87:	fd0b21        	l32r	a2, b4 <wDev_ProcessFiq-0x140>
+     c8a:	102320        	and	a2, a3, a2
+     c8d:	0020c0        	memw
+     c90:	0429      	s32i.n	a2, a4, 0
+     c92:	0020c0        	memw
+     c95:	0428      	l32i.n	a2, a4, 0
+     c97:	0020c0        	memw
+     c9a:	0458      	l32i.n	a5, a4, 0
+     c9c:	b42020        	extui	a2, a2, 0, 12
+     c9f:	113240        	slli	a3, a2, 12
+     ca2:	fd0521        	l32r	a2, b8 <wDev_ProcessFiq-0x13c>
+     ca5:	102520        	and	a2, a5, a2
+     ca8:	202230        	or	a2, a2, a3
+     cab:	0020c0        	memw
+     cae:	0429      	s32i.n	a2, a4, 0
+     cb0:	0020c0        	memw
+     cb3:	0438      	l32i.n	a3, a4, 0
+     cb5:	fd0121        	l32r	a2, bc <wDev_ProcessFiq-0x138>
+     cb8:	202320        	or	a2, a3, a2
+     cbb:	0020c0        	memw
+     cbe:	0429      	s32i.n	a2, a4, 0
+     cc0:	2428      	l32i.n	a2, a4, 8
+     cc2:	8d29      	s32i.n	a2, a13, 32
+     cc4:	007d06        	j	ebc <wDev_ProcessFiq+0xcc8>
+     cc7:	00          	.byte 00
+     cc8:	07b8      	l32i.n	a11, a7, 0
+     cca:	fce441        	l32r	a4, 5c <wDev_ProcessFiq-0x198>
+     ccd:	120b47        	bnone	a11, a4, ce3 <wDev_ProcessFiq+0xaef>
+     cd0:	17b8      	l32i.n	a11, a7, 4
+     cd2:	fd01a1        	l32r	a10, d8 <wDev_ProcessFiq-0x11c>
+     cd5:	114280        	slli	a4, a2, 8
+     cd8:	10aba0        	and	a10, a11, a10
+     cdb:	204a40        	or	a4, a10, a4
+     cde:	1749      	s32i.n	a4, a7, 4
+     ce0:	000346        	j	cf1 <wDev_ProcessFiq+0xafd>
+     ce3:	fcfea1        	l32r	a10, dc <wDev_ProcessFiq-0x118>
+     ce6:	114200        	slli	a4, a2, 16
+     ce9:	10aba0        	and	a10, a11, a10
+     cec:	204a40        	or	a4, a10, a4
+     cef:	0749      	s32i.n	a4, a7, 0
+     cf1:	27a8      	l32i.n	a10, a7, 8
+     cf3:	fce141        	l32r	a4, 78 <wDev_ProcessFiq-0x17c>
+     cf6:	b168      	l32i.n	a6, a1, 44
+     cf8:	104a40        	and	a4, a10, a4
+     cfb:	204460        	or	a4, a4, a6
+     cfe:	2749      	s32i.n	a4, a7, 8
+     d00:	a198      	l32i.n	a9, a1, 40
+     d02:	fcf741        	l32r	a4, e0 <wDev_ProcessFiq-0x114>
+     d05:	c02290        	sub	a2, a2, a9
+     d08:	b42020        	extui	a2, a2, 0, 12
+     d0b:	223b      	addi.n	a2, a2, 3
+     d0d:	102240        	and	a2, a2, a4
+     d10:	b42020        	extui	a2, a2, 0, 12
+     d13:	0fa8      	l32i.n	a10, a15, 0
+     d15:	114280        	slli	a4, a2, 8
+     d18:	fcf321        	l32r	a2, e4 <wDev_ProcessFiq-0x110>
+     d1b:	102a20        	and	a2, a10, a2
+     d1e:	202240        	or	a2, a2, a4
+     d21:	0f29      	s32i.n	a2, a15, 0
+     d23:	0168      	l32i.n	a6, a1, 0
+     d25:	fce921        	l32r	a2, cc <wDev_ProcessFiq-0x128>
+     d28:	16b8      	l32i.n	a11, a6, 4
+     d2a:	22a8      	l32i.n	a10, a2, 8
+     d2c:	13ec      	bnez.n	a3, d51 <wDev_ProcessFiq+0xb5d>
+     d2e:	0020c0        	memw
+     d31:	0628      	l32i.n	a2, a6, 0
+     d33:	fce841        	l32r	a4, d4 <wDev_ProcessFiq-0x120>
+     d36:	452820        	extui	a2, a2, 24, 5
+     d39:	0020c0        	memw
+     d3c:	06d8      	l32i.n	a13, a6, 0
+     d3e:	221b      	addi.n	a2, a2, 1
+     d40:	442020        	extui	a2, a2, 0, 5
+     d43:	012280        	slli	a2, a2, 24
+     d46:	104d40        	and	a4, a13, a4
+     d49:	202420        	or	a2, a4, a2
+     d4c:	0020c0        	memw
+     d4f:	0629      	s32i.n	a2, a6, 0
+     d51:	41d8      	l32i.n	a13, a1, 16
+     d53:	01e8      	l32i.n	a14, a1, 0
+     d55:	160c      	movi.n	a6, 1
+     d57:	0025c6        	j	df2 <wDev_ProcessFiq+0xbfe>
+     d5a:	00          	.byte 00
+     d5b:	00          	.byte 00
+     d5c:	00          	.byte 00
+     d5d:	c0d2d0        	sub	a13, a2, a13
+     d60:	fce191        	l32r	a9, e4 <wDev_ProcessFiq-0x110>
+     d63:	b4d0d0        	extui	a13, a13, 0, 12
+     d66:	11dd80        	slli	a13, a13, 8
+     d69:	104490        	and	a4, a4, a9
+     d6c:	2044d0        	or	a4, a4, a13
+     d6f:	fcd621        	l32r	a2, c8 <wDev_ProcessFiq-0x12c>
+     d72:	0f49      	s32i.n	a4, a15, 0
+     d74:	0248      	l32i.n	a4, a2, 0
+     d76:	fcd521        	l32r	a2, cc <wDev_ProcessFiq-0x128>
+     d79:	eecb      	addi.n	a14, a14, 12
+     d7b:	020222        	l8ui	a2, a2, 2
+     d7e:	902220        	addx2	a2, a2, a2
+     d81:	a02240        	addx4	a2, a2, a4
+     d84:	013e27        	bltu	a14, a2, d89 <wDev_ProcessFiq+0xb95>
+     d87:	04ed      	mov.n	a14, a4
+     d89:	0020c0        	memw
+     d8c:	0e28      	l32i.n	a2, a14, 0
+     d8e:	fcd1d1        	l32r	a13, d4 <wDev_ProcessFiq-0x120>
+     d91:	661b      	addi.n	a6, a6, 1
+     d93:	1022d0        	and	a2, a2, a13
+     d96:	0020c0        	memw
+     d99:	0e29      	s32i.n	a2, a14, 0
+     d9b:	0020c0        	memw
+     d9e:	0e48      	l32i.n	a4, a14, 0
+     da0:	fcc221        	l32r	a2, a8 <wDev_ProcessFiq-0x14c>
+     da3:	102420        	and	a2, a4, a2
+     da6:	0020c0        	memw
+     da9:	0e29      	s32i.n	a2, a14, 0
+     dab:	0e2d      	mov.n	a2, a14
+     dad:	e139      	s32i.n	a3, a1, 56
+     daf:	f159      	s32i.n	a5, a1, 60
+     db1:	116162        	s32i	a6, a1, 68
+     db4:	126172        	s32i	a7, a1, 72
+     db7:	106182        	s32i	a8, a1, 64
+     dba:	0d61a2        	s32i	a10, a1, 52
+     dbd:	0c61b2        	s32i	a11, a1, 48
+     dc0:	fcfd01        	l32r	a0, 1b4 <wDev_ProcessFiq-0x40>
+     dc3:	0000c0        	callx0	a0
+     dc6:	e138      	l32i.n	a3, a1, 56
+     dc8:	f158      	l32i.n	a5, a1, 60
+     dca:	112162        	l32i	a6, a1, 68
+     dcd:	122172        	l32i	a7, a1, 72
+     dd0:	102182        	l32i	a8, a1, 64
+     dd3:	d1a8      	l32i.n	a10, a1, 52
+     dd5:	c1b8      	l32i.n	a11, a1, 48
+     dd7:	23dc      	bnez.n	a3, ded <wDev_ProcessFiq+0xbf9>
+     dd9:	0020c0        	memw
+     ddc:	0e28      	l32i.n	a2, a14, 0
+     dde:	10d2d0        	and	a13, a2, a13
+     de1:	fc9521        	l32r	a2, 38 <wDev_ProcessFiq-0x1bc>
+     de4:	20dd20        	or	a13, a13, a2
+     de7:	0020c0        	memw
+     dea:	006ed2        	s32i	a13, a14, 0
+     ded:	fcb721        	l32r	a2, cc <wDev_ProcessFiq-0x128>
+     df0:	22d8      	l32i.n	a13, a2, 8
+     df2:	0f48      	l32i.n	a4, a15, 0
+     df4:	b42840        	extui	a2, a4, 8, 12
+     df7:	02bd27        	bgeu	a13, a2, dfd <wDev_ProcessFiq+0xc09>
+     dfa:	ffd7c6        	j	d5d <wDev_ProcessFiq+0xb69>
+     dfd:	c0dd20        	sub	a13, a13, a2
+     e00:	090356        	bnez	a3, e94 <wDev_ProcessFiq+0xca0>
+     e03:	4198      	l32i.n	a9, a1, 16
+     e05:	073d      	mov.n	a3, a7
+     e07:	c04a90        	sub	a4, a10, a9
+     e0a:	fb4a      	add.n	a15, a11, a4
+     e0c:	082d      	mov.n	a2, a8
+     e0e:	c40c      	movi.n	a4, 12
+     e10:	f159      	s32i.n	a5, a1, 60
+     e12:	116162        	s32i	a6, a1, 68
+     e15:	126172        	s32i	a7, a1, 72
+     e18:	fce801        	l32r	a0, 1b8 <wDev_ProcessFiq-0x3c>
+     e1b:	0000c0        	callx0	a0
+     e1e:	f158      	l32i.n	a5, a1, 60
+     e20:	6198      	l32i.n	a9, a1, 24
+     e22:	a538      	l32i.n	a3, a5, 40
+     e24:	112162        	l32i	a6, a1, 68
+     e27:	1399      	s32i.n	a9, a3, 4
+     e29:	3198      	l32i.n	a9, a1, 12
+     e2b:	4529      	s32i.n	a2, a5, 16
+     e2d:	35f9      	s32i.n	a15, a5, 12
+     e2f:	034392        	s8i	a9, a3, 3
+     e32:	045562        	s16i	a6, a5, 8
+     e35:	7198      	l32i.n	a9, a1, 28
+     e37:	0168      	l32i.n	a6, a1, 0
+     e39:	0e5592        	s16i	a9, a5, 28
+     e3c:	0569      	s32i.n	a6, a5, 0
+     e3e:	0348      	l32i.n	a4, a3, 0
+     e40:	028d      	mov.n	a8, a2
+     e42:	021c      	movi.n	a2, 16
+     e44:	202420        	or	a2, a4, a2
+     e47:	0329      	s32i.n	a2, a3, 0
+     e49:	0828      	l32i.n	a2, a8, 0
+     e4b:	fc8431        	l32r	a3, 5c <wDev_ProcessFiq-0x198>
+     e4e:	b54020        	extui	a4, a2, 16, 12
+     e51:	122172        	l32i	a7, a1, 72
+     e54:	040237        	bnone	a2, a3, e5c <wDev_ProcessFiq+0xc68>
+     e57:	1848      	l32i.n	a4, a8, 4
+     e59:	f44840        	extui	a4, a4, 8, 16
+     e5c:	fc8b21        	l32r	a2, 88 <wDev_ProcessFiq-0x16c>
+     e5f:	4f4a      	add.n	a4, a15, a4
+     e61:	0228      	l32i.n	a2, a2, 0
+     e63:	17b247        	bgeu	a2, a4, e7e <wDev_ProcessFiq+0xc8a>
+     e66:	fc8931        	l32r	a3, 8c <wDev_ProcessFiq-0x168>
+     e69:	c04420        	sub	a4, a4, a2
+     e6c:	0338      	l32i.n	a3, a3, 0
+     e6e:	f159      	s32i.n	a5, a1, 60
+     e70:	126172        	s32i	a7, a1, 72
+     e73:	fcd201        	l32r	a0, 1bc <wDev_ProcessFiq-0x38>
+     e76:	0000c0        	callx0	a0
+     e79:	122172        	l32i	a7, a1, 72
+     e7c:	f158      	l32i.n	a5, a1, 60
+     e7e:	052d      	mov.n	a2, a5
+     e80:	126172        	s32i	a7, a1, 72
+     e83:	fccf01        	l32r	a0, 1c0 <wDev_ProcessFiq-0x34>
+     e86:	0000c0        	callx0	a0
+     e89:	122172        	l32i	a7, a1, 72
+     e8c:	41d9      	s32i.n	a13, a1, 16
+     e8e:	01e9      	s32i.n	a14, a1, 0
+     e90:	000106        	j	e98 <wDev_ProcessFiq+0xca4>
+     e93:	00          	.byte 00
+     e94:	41d9      	s32i.n	a13, a1, 16
+     e96:	01e9      	s32i.n	a14, a1, 0
+     e98:	5168      	l32i.n	a6, a1, 20
+     e9a:	661b      	addi.n	a6, a6, 1
+     e9c:	5169      	s32i.n	a6, a1, 20
+     e9e:	fc61d1        	l32r	a13, 24 <wDev_ProcessFiq-0x1d0>
+     ea1:	5198      	l32i.n	a9, a1, 20
+     ea3:	8d28      	l32i.n	a2, a13, 32
+     ea5:	9168      	l32i.n	a6, a1, 36
+     ea7:	0020c0        	memw
+     eaa:	0228      	l32i.n	a2, a2, 0
+     eac:	a0f960        	addx4	a15, a9, a6
+     eaf:	942e20        	extui	a2, a2, 14, 10
+     eb2:	02a927        	bge	a9, a2, eb8 <wDev_ProcessFiq+0xcc4>
+     eb5:	ff5306        	j	c05 <wDev_ProcessFiq+0xa11>
+     eb8:	ff6d06        	j	c70 <wDev_ProcessFiq+0xa7c>
+     ebb:	00          	.byte 00
+     ebc:	fc83f1        	l32r	a15, c8 <wDev_ProcessFiq-0x12c>
+     ebf:	011586        	j	1319 <wDev_ProcessFiq+0x1125>
+     ec2:	00          	.byte 00
+     ec3:	00          	.byte 00
+     ec4:	080782        	l8ui	a8, a7, 8
+     ec7:	120c      	movi.n	a2, 1
+     ec9:	cec842        	addi	a4, a8, -50
+     ecc:	053d      	mov.n	a3, a5
+     ece:	059d      	mov.n	a9, a5
+     ed0:	933280        	movnez	a3, a2, a8
+     ed3:	939240        	movnez	a9, a2, a4
+     ed6:	0c06f2        	l8ui	a15, a6, 12
+     ed9:	104390        	and	a4, a3, a9
+     edc:	744040        	extui	a4, a4, 0, 8
+     edf:	74f0f0        	extui	a15, a15, 0, 8
+     ee2:	c48c      	beqz.n	a4, ef2 <wDev_ProcessFiq+0xcfe>
+     ee4:	0baf32        	movi	a3, -245
+     ee7:	383a      	add.n	a3, a8, a3
+     ee9:	832530        	moveqz	a2, a5, a3
+     eec:	742020        	extui	a2, a2, 0, 8
+     eef:	54a256        	bnez	a2, 143d <wDev_ProcessFiq+0x1249>
+     ef2:	0748      	l32i.n	a4, a7, 0
+     ef4:	fc7d31        	l32r	a3, e8 <wDev_ProcessFiq-0x10c>
+     ef7:	103430        	and	a3, a4, a3
+     efa:	08b316        	beqz	a3, f89 <wDev_ProcessFiq+0xd95>
+     efd:	3430f0        	extui	a3, a15, 0, 4
+     f00:	6e4326        	beqi	a3, 4, f72 <wDev_ProcessFiq+0xd7e>
+     f03:	0e0c      	movi.n	a14, 0
+     f05:	0edd      	mov.n	a13, a14
+     f07:	028366        	bnei	a3, 8, f0d <wDev_ProcessFiq+0xd19>
+     f0a:	004586        	j	1024 <wDev_ProcessFiq+0xe30>
+     f0d:	0413e7        	beq	a3, a14, f15 <wDev_ProcessFiq+0xd21>
+     f10:	1d0c      	movi.n	a13, 1
+     f12:	004386        	j	1024 <wDev_ProcessFiq+0xe30>
+     f15:	027c      	movi.n	a2, -16
+     f17:	102f20        	and	a2, a15, a2
+     f1a:	36d226        	beqi	a2, 64, f54 <wDev_ProcessFiq+0xd60>
+     f1d:	1e0c      	movi.n	a14, 1
+     f1f:	02e226        	beqi	a2, 128, f25 <wDev_ProcessFiq+0xd31>
+     f22:	003bc6        	j	1015 <wDev_ProcessFiq+0xe21>
+     f25:	fc7121        	l32r	a2, ec <wDev_ProcessFiq-0x108>
+     f28:	105420        	and	a5, a4, a2
+     f2b:	119527        	bne	a5, a2, f40 <wDev_ProcessFiq+0xd4c>
+     f2e:	fc5ee1        	l32r	a14, a8 <wDev_ProcessFiq-0x14c>
+     f31:	10e4e0        	and	a14, a4, a14
+     f34:	07e9      	s32i.n	a14, a7, 0
+     f36:	2198      	l32i.n	a9, a1, 8
+     f38:	c0d9c0        	sub	a13, a9, a12
+     f3b:	000306        	j	f4b <wDev_ProcessFiq+0xd57>
+     f3e:	00          	.byte 00
+     f3f:	00          	.byte 00
+     f40:	fc6cd1        	l32r	a13, f0 <wDev_ProcessFiq-0x104>
+     f43:	fc6c21        	l32r	a2, f4 <wDev_ProcessFiq-0x100>
+     f46:	10d4d0        	and	a13, a4, a13
+     f49:	dd2a      	add.n	a13, a13, a2
+     f4b:	1e0c      	movi.n	a14, 1
+     f4d:	933ed0        	movnez	a3, a14, a13
+     f50:	003046        	j	1015 <wDev_ProcessFiq+0xe21>
+     f53:	00          	.byte 00
+     f54:	fc6921        	l32r	a2, f8 <wDev_ProcessFiq-0xfc>
+     f57:	1e0c      	movi.n	a14, 1
+     f59:	3228      	l32i.n	a2, a2, 12
+     f5b:	03dd      	mov.n	a13, a3
+     f5d:	0c3256        	bnez	a2, 1024 <wDev_ProcessFiq+0xe30>
+     f60:	fc6721        	l32r	a2, fc <wDev_ProcessFiq-0xf8>
+     f63:	1e0c      	movi.n	a14, 1
+     f65:	0228      	l32i.n	a2, a2, 0
+     f67:	0d0c      	movi.n	a13, 0
+     f69:	83de20        	moveqz	a13, a14, a2
+     f6c:	74d0d0        	extui	a13, a13, 0, 8
+     f6f:	002c46        	j	1024 <wDev_ProcessFiq+0xe30>
+     f72:	027c      	movi.n	a2, -16
+     f74:	102f20        	and	a2, a15, a2
+     f77:	a0a032        	movi	a3, 160
+     f7a:	0e0c      	movi.n	a14, 0
+     f7c:	c05230        	sub	a5, a2, a3
+     f7f:	0edd      	mov.n	a13, a14
+     f81:	052d      	mov.n	a2, a5
+     f83:	83ee50        	moveqz	a14, a14, a5
+     f86:	000646        	j	fa3 <wDev_ProcessFiq+0xdaf>
+     f89:	fc5de1        	l32r	a14, 100 <wDev_ProcessFiq-0xf4>
+     f8c:	10e4e0        	and	a14, a4, a14
+     f8f:	056e16        	beqz	a14, fe9 <wDev_ProcessFiq+0xdf5>
+     f92:	3420f0        	extui	a2, a15, 0, 4
+     f95:	329c      	beqz.n	a2, fac <wDev_ProcessFiq+0xdb8>
+     f97:	f8c242        	addi	a4, a2, -8
+     f9a:	03ed      	mov.n	a14, a3
+     f9c:	03dd      	mov.n	a13, a3
+     f9e:	93e340        	movnez	a14, a3, a4
+     fa1:	042d      	mov.n	a2, a4
+     fa3:	130c      	movi.n	a3, 1
+     fa5:	93d320        	movnez	a13, a3, a2
+     fa8:	001e06        	j	1024 <wDev_ProcessFiq+0xe30>
+     fab:	00          	.byte 00
+     fac:	1cef26        	beqi	a15, 128, fcc <wDev_ProcessFiq+0xdd8>
+     faf:	80a032        	movi	a3, 128
+     fb2:	0533f7        	bltu	a3, a15, fbb <wDev_ProcessFiq+0xdc7>
+     fb5:	20df26        	beqi	a15, 64, fd9 <wDev_ProcessFiq+0xde5>
+     fb8:	0002c6        	j	fc7 <wDev_ProcessFiq+0xdd3>
+     fbb:	d0a022        	movi	a2, 208
+     fbe:	581f27        	beq	a15, a2, 101a <wDev_ProcessFiq+0xe26>
+     fc1:	e0a022        	movi	a2, 224
+     fc4:	521f27        	beq	a15, a2, 101a <wDev_ProcessFiq+0xe26>
+     fc7:	1e0c      	movi.n	a14, 1
+     fc9:	001546        	j	1022 <wDev_ProcessFiq+0xe2e>
+     fcc:	2198      	l32i.n	a9, a1, 8
+     fce:	1e0c      	movi.n	a14, 1
+     fd0:	c0d9c0        	sub	a13, a9, a12
+     fd3:	932ed0        	movnez	a2, a14, a13
+     fd6:	000246        	j	fe3 <wDev_ProcessFiq+0xdef>
+     fd9:	fc4731        	l32r	a3, f8 <wDev_ProcessFiq-0xfc>
+     fdc:	3338      	l32i.n	a3, a3, 12
+     fde:	f7e316        	beqz	a3, f60 <wDev_ProcessFiq+0xd6c>
+     fe1:	1e0c      	movi.n	a14, 1
+     fe3:	02dd      	mov.n	a13, a2
+     fe5:	000ec6        	j	1024 <wDev_ProcessFiq+0xe30>
+     fe8:	00          	.byte 00
+     fe9:	fc4331        	l32r	a3, f8 <wDev_ProcessFiq-0xfc>
+     fec:	140c      	movi.n	a4, 1
+     fee:	01d332        	addmi	a3, a3, 0x100
+     ff1:	4103d2        	l8ui	a13, a3, 65
+     ff4:	0e2d      	mov.n	a2, a14
+     ff6:	dd0b      	addi.n	a13, a13, -1
+     ff8:	9324d0        	movnez	a2, a4, a13
+     ffb:	74d020        	extui	a13, a2, 0, 8
+     ffe:	30af22        	movi	a2, -208
+    1001:	2f2a      	add.n	a2, a15, a2
+    1003:	934e20        	movnez	a4, a14, a2
+    1006:	742040        	extui	a2, a4, 0, 8
+    1009:	328c      	beqz.n	a2, 1010 <wDev_ProcessFiq+0xe1c>
+    100b:	600322        	l8ui	a2, a3, 96
+    100e:	02dc      	bnez.n	a2, 1022 <wDev_ProcessFiq+0xe2e>
+    1010:	0e0c      	movi.n	a14, 0
+    1012:	000386        	j	1024 <wDev_ProcessFiq+0xe30>
+    1015:	03dd      	mov.n	a13, a3
+    1017:	000246        	j	1024 <wDev_ProcessFiq+0xe30>
+    101a:	1e0c      	movi.n	a14, 1
+    101c:	0d0c      	movi.n	a13, 0
+    101e:	000086        	j	1024 <wDev_ProcessFiq+0xe30>
+    1021:	00          	.byte 00
+    1022:	0edd      	mov.n	a13, a14
+    1024:	116162        	s32i	a6, a1, 68
+    1027:	126172        	s32i	a7, a1, 72
+    102a:	fc6601        	l32r	a0, 1c4 <wDev_ProcessFiq-0x30>
+    102d:	0000c0        	callx0	a0
+    1030:	112162        	l32i	a6, a1, 68
+    1033:	122172        	l32i	a7, a1, 72
+    1036:	7e52f6        	bgeui	a2, 5, 10b8 <wDev_ProcessFiq+0xec4>
+    1039:	07be56        	bnez	a14, 10b8 <wDev_ProcessFiq+0xec4>
+    103c:	34f0f0        	extui	a15, a15, 0, 4
+    103f:	028f26        	beqi	a15, 8, 1045 <wDev_ProcessFiq+0xe51>
+    1042:	00fdc6        	j	143d <wDev_ProcessFiq+0x1249>
+    1045:	fbf721        	l32r	a2, 24 <wDev_ProcessFiq-0x1d0>
+    1048:	e31c      	movi.n	a3, 30
+    104a:	1228      	l32i.n	a2, a2, 4
+    104c:	88a0a2        	movi	a10, 136
+    104f:	1248      	l32i.n	a4, a2, 4
+    1051:	821c      	movi.n	a2, 24
+    1053:	0d0452        	l8ui	a5, a4, 13
+    1056:	148050        	extui	a8, a5, 0, 2
+    1059:	fdc892        	addi	a9, a8, -3
+    105c:	832390        	moveqz	a2, a3, a9
+    105f:	0c0492        	l8ui	a9, a4, 12
+    1062:	8ca032        	movi	a3, 140
+    1065:	103930        	and	a3, a9, a3
+    1068:	c033a0        	sub	a3, a3, a10
+    106b:	922b      	addi.n	a9, a2, 2
+    106d:	832930        	moveqz	a2, a9, a3
+    1070:	fbfba1        	l32r	a10, 5c <wDev_ProcessFiq-0x198>
+    1073:	0798      	l32i.n	a9, a7, 0
+    1075:	b53090        	extui	a3, a9, 16, 12
+    1078:	0409a7        	bnone	a9, a10, 1080 <wDev_ProcessFiq+0xe8c>
+    107b:	1738      	l32i.n	a3, a7, 4
+    107d:	f43830        	extui	a3, a3, 8, 16
+    1080:	022826        	beqi	a8, 2, 1086 <wDev_ProcessFiq+0xe92>
+    1083:	00ed86        	j	143d <wDev_ProcessFiq+0x1249>
+    1086:	02a327        	bge	a3, a2, 108c <wDev_ProcessFiq+0xe98>
+    1089:	00ec06        	j	143d <wDev_ProcessFiq+0x1249>
+    108c:	22cb      	addi.n	a2, a2, 12
+    108e:	442a      	add.n	a4, a4, a2
+    1090:	0c6567        	bbci	a5, 6, 10a0 <wDev_ProcessFiq+0xeac>
+    1093:	030422        	l8ui	a2, a4, 3
+    1096:	348b      	addi.n	a3, a4, 8
+    1098:	042520        	extui	a2, a2, 5, 1
+    109b:	444b      	addi.n	a4, a4, 4
+    109d:	934320        	movnez	a4, a3, a2
+    10a0:	070432        	l8ui	a3, a4, 7
+    10a3:	060452        	l8ui	a5, a4, 6
+    10a6:	fc1721        	l32r	a2, 104 <wDev_ProcessFiq-0xf0>
+    10a9:	113380        	slli	a3, a3, 8
+    10ac:	203350        	or	a3, a3, a5
+    10af:	f42020        	extui	a2, a2, 0, 16
+    10b2:	021327        	beq	a3, a2, 10b8 <wDev_ProcessFiq+0xec4>
+    10b5:	00e106        	j	143d <wDev_ProcessFiq+0x1249>
+    10b8:	0d0622        	l8ui	a2, a6, 13
+    10bb:	142020        	extui	a2, a2, 0, 2
+    10be:	1e2266        	bnei	a2, 2, 10e0 <wDev_ProcessFiq+0xeec>
+    10c1:	fc1121        	l32r	a2, 108 <wDev_ProcessFiq-0xec>
+    10c4:	1cc632        	addi	a3, a6, 28
+    10c7:	640c      	movi.n	a4, 6
+    10c9:	116162        	s32i	a6, a1, 68
+    10cc:	126172        	s32i	a7, a1, 72
+    10cf:	fc3e01        	l32r	a0, 1c8 <wDev_ProcessFiq-0x2c>
+    10d2:	0000c0        	callx0	a0
+    10d5:	130c      	movi.n	a3, 1
+    10d7:	122172        	l32i	a7, a1, 72
+    10da:	112162        	l32i	a6, a1, 68
+    10dd:	83d320        	moveqz	a13, a3, a2
+    10e0:	0738      	l32i.n	a3, a7, 0
+    10e2:	fbde21        	l32r	a2, 5c <wDev_ProcessFiq-0x198>
+    10e5:	0b0327        	bnone	a3, a2, 10f4 <wDev_ProcessFiq+0xf00>
+    10e8:	1738      	l32i.n	a3, a7, 4
+    10ea:	f43830        	extui	a3, a3, 8, 16
+    10ed:	23bb      	addi.n	a2, a3, 11
+    10ef:	c37c      	movi.n	a3, -4
+    10f1:	000186        	j	10fb <wDev_ProcessFiq+0xf07>
+    10f4:	b53030        	extui	a3, a3, 16, 12
+    10f7:	33bb      	addi.n	a3, a3, 11
+    10f9:	c27c      	movi.n	a2, -4
+    10fb:	103320        	and	a3, a3, a2
+    10fe:	0d0622        	l8ui	a2, a6, 13
+    1101:	f8c342        	addi	a4, a3, -8
+    1104:	042620        	extui	a2, a2, 6, 1
+    1107:	933420        	movnez	a3, a4, a2
+    110a:	fbf021        	l32r	a2, cc <wDev_ProcessFiq-0x128>
+    110d:	fbee41        	l32r	a4, c8 <wDev_ProcessFiq-0x12c>
+    1110:	2298      	l32i.n	a9, a2, 8
+    1112:	04a8      	l32i.n	a10, a4, 0
+    1114:	020242        	l8ui	a4, a2, 2
+    1117:	038d      	mov.n	a8, a3
+    1119:	904440        	addx2	a4, a4, a4
+    111c:	a044a0        	addx4	a4, a4, a10
+    111f:	0c2d      	mov.n	a2, a12
+    1121:	000506        	j	1139 <wDev_ProcessFiq+0xf45>
+    1124:	0020c0        	memw
+    1127:	0258      	l32i.n	a5, a2, 0
+    1129:	c08890        	sub	a8, a8, a9
+    112c:	055e50        	extui	a5, a5, 30, 1
+    112f:	0d1526        	beqi	a5, 1, 1140 <wDev_ProcessFiq+0xf4c>
+    1132:	22cb      	addi.n	a2, a2, 12
+    1134:	013247        	bltu	a2, a4, 1139 <wDev_ProcessFiq+0xf45>
+    1137:	0a2d      	mov.n	a2, a10
+    1139:	e73987        	bltu	a9, a8, 1124 <wDev_ProcessFiq+0xf30>
+    113c:	000086        	j	1142 <wDev_ProcessFiq+0xf4e>
+    113f:	00          	.byte 00
+    1140:	05dd      	mov.n	a13, a5
+    1142:	0020c0        	memw
+    1145:	02f8      	l32i.n	a15, a2, 0
+    1147:	1e0c      	movi.n	a14, 1
+    1149:	05fef0        	extui	a15, a15, 30, 1
+    114c:	af9c      	beqz.n	a15, 116a <wDev_ProcessFiq+0xf76>
+    114e:	0f0c      	movi.n	a15, 0
+    1150:	189df7        	bne	a13, a15, 116c <wDev_ProcessFiq+0xf78>
+    1153:	720c      	movi.n	a2, 7
+    1155:	e139      	s32i.n	a3, a1, 56
+    1157:	126172        	s32i	a7, a1, 72
+    115a:	fc1c01        	l32r	a0, 1cc <wDev_ProcessFiq-0x28>
+    115d:	0000c0        	callx0	a0
+    1160:	02fd      	mov.n	a15, a2
+    1162:	e138      	l32i.n	a3, a1, 56
+    1164:	122172        	l32i	a7, a1, 72
+    1167:	000046        	j	116c <wDev_ProcessFiq+0xf78>
+    116a:	0edd      	mov.n	a13, a14
+    116c:	020c      	movi.n	a2, 0
+    116e:	832ef0        	moveqz	a2, a14, a15
+    1171:	273d27        	bltu	a13, a2, 119c <wDev_ProcessFiq+0xfa8>
+    1174:	6dec      	bnez.n	a13, 119e <wDev_ProcessFiq+0xfaa>
+    1176:	0020c0        	memw
+    1179:	0c28      	l32i.n	a2, a12, 0
+    117b:	0020c0        	memw
+    117e:	0c58      	l32i.n	a5, a12, 0
+    1180:	452820        	extui	a2, a2, 24, 5
+    1183:	221b      	addi.n	a2, a2, 1
+    1185:	442020        	extui	a2, a2, 0, 5
+    1188:	014280        	slli	a4, a2, 24
+    118b:	fbd221        	l32r	a2, d4 <wDev_ProcessFiq-0x120>
+    118e:	102520        	and	a2, a5, a2
+    1191:	202240        	or	a2, a2, a4
+    1194:	0020c0        	memw
+    1197:	0c29      	s32i.n	a2, a12, 0
+    1199:	000046        	j	119e <wDev_ProcessFiq+0xfaa>
+    119c:	1d0c      	movi.n	a13, 1
+    119e:	0c4d      	mov.n	a4, a12
+    11a0:	1e0c      	movi.n	a14, 1
+    11a2:	001dc6        	j	121d <wDev_ProcessFiq+0x1029>
+    11a5:	c03320        	sub	a3, a3, a2
+    11a8:	0020c0        	memw
+    11ab:	0428      	l32i.n	a2, a4, 0
+    11ad:	0772e7        	bbci	a2, 30, 11b8 <wDev_ProcessFiq+0xfc4>
+    11b0:	d08d56        	bnez	a13, ebc <wDev_ProcessFiq+0xcc8>
+    11b3:	001d06        	j	122b <wDev_ProcessFiq+0x1037>
+    11b6:	00          	.byte 00
+    11b7:	00          	.byte 00
+    11b8:	fbc561        	l32r	a6, cc <wDev_ProcessFiq-0x128>
+    11bb:	fbc351        	l32r	a5, c8 <wDev_ProcessFiq-0x12c>
+    11be:	020622        	l8ui	a2, a6, 2
+    11c1:	0588      	l32i.n	a8, a5, 0
+    11c3:	902220        	addx2	a2, a2, a2
+    11c6:	44cb      	addi.n	a4, a4, 12
+    11c8:	a02280        	addx4	a2, a2, a8
+    11cb:	013427        	bltu	a4, a2, 11d0 <wDev_ProcessFiq+0xfdc>
+    11ce:	084d      	mov.n	a4, a8
+    11d0:	0020c0        	memw
+    11d3:	0488      	l32i.n	a8, a4, 0
+    11d5:	fbb421        	l32r	a2, a8 <wDev_ProcessFiq-0x14c>
+    11d8:	ee1b      	addi.n	a14, a14, 1
+    11da:	102820        	and	a2, a8, a2
+    11dd:	0020c0        	memw
+    11e0:	0429      	s32i.n	a2, a4, 0
+    11e2:	042d      	mov.n	a2, a4
+    11e4:	e139      	s32i.n	a3, a1, 56
+    11e6:	c149      	s32i.n	a4, a1, 48
+    11e8:	126172        	s32i	a7, a1, 72
+    11eb:	fbf901        	l32r	a0, 1d0 <wDev_ProcessFiq-0x24>
+    11ee:	0000c0        	callx0	a0
+    11f1:	e138      	l32i.n	a3, a1, 56
+    11f3:	c148      	l32i.n	a4, a1, 48
+    11f5:	122172        	l32i	a7, a1, 72
+    11f8:	1dec      	bnez.n	a13, 121d <wDev_ProcessFiq+0x1029>
+    11fa:	0020c0        	memw
+    11fd:	0428      	l32i.n	a2, a4, 0
+    11ff:	fbb581        	l32r	a8, d4 <wDev_ProcessFiq-0x120>
+    1202:	452820        	extui	a2, a2, 24, 5
+    1205:	0020c0        	memw
+    1208:	0498      	l32i.n	a9, a4, 0
+    120a:	221b      	addi.n	a2, a2, 1
+    120c:	442020        	extui	a2, a2, 0, 5
+    120f:	012280        	slli	a2, a2, 24
+    1212:	108980        	and	a8, a9, a8
+    1215:	202820        	or	a2, a8, a2
+    1218:	0020c0        	memw
+    121b:	0429      	s32i.n	a2, a4, 0
+    121d:	fbab91        	l32r	a9, cc <wDev_ProcessFiq-0x128>
+    1220:	2928      	l32i.n	a2, a9, 8
+    1222:	02b237        	bgeu	a2, a3, 1228 <wDev_ProcessFiq+0x1034>
+    1225:	ffdf06        	j	11a5 <wDev_ProcessFiq+0xfb1>
+    1228:	ffe106        	j	11b0 <wDev_ProcessFiq+0xfbc>
+    122b:	3168      	l32i.n	a6, a1, 12
+    122d:	2748      	l32i.n	a4, a7, 8
+    122f:	342060        	extui	a2, a6, 0, 4
+    1232:	113200        	slli	a3, a2, 16
+    1235:	fb9021        	l32r	a2, 78 <wDev_ProcessFiq-0x17c>
+    1238:	102420        	and	a2, a4, a2
+    123b:	202230        	or	a2, a2, a3
+    123e:	2729      	s32i.n	a2, a7, 8
+    1240:	1c28      	l32i.n	a2, a12, 4
+    1242:	af48      	l32i.n	a4, a15, 40
+    1244:	6198      	l32i.n	a9, a1, 24
+    1246:	32cb      	addi.n	a3, a2, 12
+    1248:	1499      	s32i.n	a9, a4, 4
+    124a:	3f39      	s32i.n	a3, a15, 12
+    124c:	4f29      	s32i.n	a2, a15, 16
+    124e:	0fc9      	s32i.n	a12, a15, 0
+    1250:	045fe2        	s16i	a14, a15, 8
+    1253:	034462        	s8i	a6, a4, 3
+    1256:	7168      	l32i.n	a6, a1, 28
+    1258:	0258      	l32i.n	a5, a2, 0
+    125a:	fb8071        	l32r	a7, 5c <wDev_ProcessFiq-0x198>
+    125d:	0e5f62        	s16i	a6, a15, 28
+    1260:	b54050        	extui	a4, a5, 16, 12
+    1263:	050577        	bnone	a5, a7, 126c <wDev_ProcessFiq+0x1078>
+    1266:	012242        	l32i	a4, a2, 4
+    1269:	f44840        	extui	a4, a4, 8, 16
+    126c:	fb8721        	l32r	a2, 88 <wDev_ProcessFiq-0x16c>
+    126f:	434a      	add.n	a4, a3, a4
+    1271:	0228      	l32i.n	a2, a2, 0
+    1273:	0db247        	bgeu	a2, a4, 1284 <wDev_ProcessFiq+0x1090>
+    1276:	fb8531        	l32r	a3, 8c <wDev_ProcessFiq-0x168>
+    1279:	c04420        	sub	a4, a4, a2
+    127c:	0338      	l32i.n	a3, a3, 0
+    127e:	fbd501        	l32r	a0, 1d4 <wDev_ProcessFiq-0x20>
+    1281:	0000c0        	callx0	a0
+    1284:	0f2d      	mov.n	a2, a15
+    1286:	fbd401        	l32r	a0, 1d8 <wDev_ProcessFiq-0x1c>
+    1289:	0000c0        	callx0	a0
+    128c:	ff0b06        	j	ebc <wDev_ProcessFiq+0xcc8>
+    128f:	00          	.byte 00
+    1290:	0020c0        	memw
+    1293:	0c28      	l32i.n	a2, a12, 0
+    1295:	452820        	extui	a2, a2, 24, 5
+    1298:	055256        	bnez	a2, 12f1 <wDev_ProcessFiq+0x10fd>
+    129b:	0020c0        	memw
+    129e:	0c38      	l32i.n	a3, a12, 0
+    12a0:	fb8421        	l32r	a2, b0 <wDev_ProcessFiq-0x144>
+    12a3:	102320        	and	a2, a3, a2
+    12a6:	0020c0        	memw
+    12a9:	0c29      	s32i.n	a2, a12, 0
+    12ab:	0020c0        	memw
+    12ae:	0c38      	l32i.n	a3, a12, 0
+    12b0:	fb8121        	l32r	a2, b4 <wDev_ProcessFiq-0x140>
+    12b3:	102320        	and	a2, a3, a2
+    12b6:	0020c0        	memw
+    12b9:	0c29      	s32i.n	a2, a12, 0
+    12bb:	0020c0        	memw
+    12be:	0c28      	l32i.n	a2, a12, 0
+    12c0:	0020c0        	memw
+    12c3:	0c48      	l32i.n	a4, a12, 0
+    12c5:	b42020        	extui	a2, a2, 0, 12
+    12c8:	113240        	slli	a3, a2, 12
+    12cb:	fb7b21        	l32r	a2, b8 <wDev_ProcessFiq-0x13c>
+    12ce:	102420        	and	a2, a4, a2
+    12d1:	202230        	or	a2, a2, a3
+    12d4:	0020c0        	memw
+    12d7:	0c29      	s32i.n	a2, a12, 0
+    12d9:	0020c0        	memw
+    12dc:	0c38      	l32i.n	a3, a12, 0
+    12de:	fb7721        	l32r	a2, bc <wDev_ProcessFiq-0x138>
+    12e1:	202320        	or	a2, a3, a2
+    12e4:	0020c0        	memw
+    12e7:	0c29      	s32i.n	a2, a12, 0
+    12e9:	0c2d      	mov.n	a2, a12
+    12eb:	fbbc01        	l32r	a0, 1dc <wDev_ProcessFiq-0x18>
+    12ee:	0000c0        	callx0	a0
+    12f1:	2198      	l32i.n	a9, a1, 8
+    12f3:	0d99c7        	bne	a9, a12, 1304 <wDev_ProcessFiq+0x1110>
+    12f6:	0020c0        	memw
+    12f9:	0c28      	l32i.n	a2, a12, 0
+    12fb:	452820        	extui	a2, a2, 24, 5
+    12fe:	080256        	bnez	a2, 1382 <wDev_ProcessFiq+0x118e>
+    1301:	0009c6        	j	132c <wDev_ProcessFiq+0x1138>
+    1304:	fb7241        	l32r	a4, cc <wDev_ProcessFiq-0x128>
+    1307:	0f38      	l32i.n	a3, a15, 0
+    1309:	020422        	l8ui	a2, a4, 2
+    130c:	cccb      	addi.n	a12, a12, 12
+    130e:	902220        	addx2	a2, a2, a2
+    1311:	a02230        	addx4	a2, a2, a3
+    1314:	013c27        	bltu	a12, a2, 1319 <wDev_ProcessFiq+0x1125>
+    1317:	03cd      	mov.n	a12, a3
+    1319:	0020c0        	memw
+    131c:	0c28      	l32i.n	a2, a12, 0
+    131e:	0fdd      	mov.n	a13, a15
+    1320:	fb6be1        	l32r	a14, cc <wDev_ProcessFiq-0x128>
+    1323:	02f2e7        	bbsi	a2, 30, 1329 <wDev_ProcessFiq+0x1135>
+    1326:	ffd986        	j	1290 <wDev_ProcessFiq+0x109c>
+    1329:	fff246        	j	12f6 <wDev_ProcessFiq+0x1102>
+    132c:	0020c0        	memw
+    132f:	0c38      	l32i.n	a3, a12, 0
+    1331:	fb5f21        	l32r	a2, b0 <wDev_ProcessFiq-0x144>
+    1334:	102320        	and	a2, a3, a2
+    1337:	0020c0        	memw
+    133a:	0c29      	s32i.n	a2, a12, 0
+    133c:	0020c0        	memw
+    133f:	0c38      	l32i.n	a3, a12, 0
+    1341:	fb5c21        	l32r	a2, b4 <wDev_ProcessFiq-0x140>
+    1344:	102320        	and	a2, a3, a2
+    1347:	0020c0        	memw
+    134a:	0c29      	s32i.n	a2, a12, 0
+    134c:	0020c0        	memw
+    134f:	0c28      	l32i.n	a2, a12, 0
+    1351:	0020c0        	memw
+    1354:	0c48      	l32i.n	a4, a12, 0
+    1356:	b42020        	extui	a2, a2, 0, 12
+    1359:	113240        	slli	a3, a2, 12
+    135c:	fb5721        	l32r	a2, b8 <wDev_ProcessFiq-0x13c>
+    135f:	102420        	and	a2, a4, a2
+    1362:	202230        	or	a2, a2, a3
+    1365:	0020c0        	memw
+    1368:	0c29      	s32i.n	a2, a12, 0
+    136a:	0020c0        	memw
+    136d:	0c38      	l32i.n	a3, a12, 0
+    136f:	fb5321        	l32r	a2, bc <wDev_ProcessFiq-0x138>
+    1372:	202320        	or	a2, a3, a2
+    1375:	0020c0        	memw
+    1378:	0c29      	s32i.n	a2, a12, 0
+    137a:	0c2d      	mov.n	a2, a12
+    137c:	fb9901        	l32r	a0, 1e0 <wDev_ProcessFiq-0x14>
+    137f:	0000c0        	callx0	a0
+    1382:	2168      	l32i.n	a6, a1, 8
+    1384:	fb2841        	l32r	a4, 24 <wDev_ProcessFiq-0x1d0>
+    1387:	1d96c7        	bne	a6, a12, 13a8 <wDev_ProcessFiq+0x11b4>
+    138a:	020e22        	l8ui	a2, a14, 2
+    138d:	0d58      	l32i.n	a5, a13, 0
+    138f:	902220        	addx2	a2, a2, a2
+    1392:	36cb      	addi.n	a3, a6, 12
+    1394:	a02250        	addx4	a2, a2, a5
+    1397:	013327        	bltu	a3, a2, 139c <wDev_ProcessFiq+0x11a8>
+    139a:	053d      	mov.n	a3, a5
+    139c:	1439      	s32i.n	a3, a4, 4
+    139e:	fb9101        	l32r	a0, 1e4 <wDev_ProcessFiq-0x10>
+    13a1:	0000c0        	callx0	a0
+    13a4:	000646        	j	13c1 <wDev_ProcessFiq+0x11cd>
+    13a7:	00          	.byte 00
+    13a8:	020e22        	l8ui	a2, a14, 2
+    13ab:	0d38      	l32i.n	a3, a13, 0
+    13ad:	902220        	addx2	a2, a2, a2
+    13b0:	cccb      	addi.n	a12, a12, 12
+    13b2:	a02230        	addx4	a2, a2, a3
+    13b5:	013c27        	bltu	a12, a2, 13ba <wDev_ProcessFiq+0x11c6>
+    13b8:	03cd      	mov.n	a12, a3
+    13ba:	14c9      	s32i.n	a12, a4, 4
+    13bc:	fdee86        	j	b7a <wDev_ProcessFiq+0x986>
+    13bf:	00          	.byte 00
+    13c0:	00          	.byte 00
+    13c1:	1198      	l32i.n	a9, a1, 4
+    13c3:	0979d7        	bbci	a9, 29, 13d0 <wDev_ProcessFiq+0x11dc>
+    13c6:	030c      	movi.n	a3, 0
+    13c8:	c20c      	movi.n	a2, 12
+    13ca:	fb8701        	l32r	a0, 1e8 <wDev_ProcessFiq-0xc>
+    13cd:	0000c0        	callx0	a0
+    13d0:	1168      	l32i.n	a6, a1, 4
+    13d2:	127647        	bbci	a6, 20, 13e8 <wDev_ProcessFiq+0x11f4>
+    13d5:	fb1531        	l32r	a3, 2c <wDev_ProcessFiq-0x1c8>
+    13d8:	fb1621        	l32r	a2, 30 <wDev_ProcessFiq-0x1c4>
+    13db:	79a642        	movi	a4, 0x679
+    13de:	fb8301        	l32r	a0, 1ec <wDev_ProcessFiq-0x8>
+    13e1:	0000c0        	callx0	a0
+    13e4:	ffff06        	j	13e4 <wDev_ProcessFiq+0x11f0>
+    13e7:	00          	.byte 00
+    13e8:	1198      	l32i.n	a9, a1, 4
+    13ea:	1279c7        	bbci	a9, 28, 1400 <wDev_ProcessFiq+0x120c>
+    13ed:	fb0f31        	l32r	a3, 2c <wDev_ProcessFiq-0x1c8>
+    13f0:	fb1021        	l32r	a2, 30 <wDev_ProcessFiq-0x1c4>
+    13f3:	7ea642        	movi	a4, 0x67e
+    13f6:	fb7e01        	l32r	a0, 1f0 <wDev_ProcessFiq-0x4>
+    13f9:	0000c0        	callx0	a0
+    13fc:	ffff06        	j	13fc <wDev_ProcessFiq+0x1208>
+    13ff:	00          	.byte 00
+    1400:	fb0621        	l32r	a2, 18 <wDev_ProcessFiq-0x1dc>
+    1403:	040c      	movi.n	a4, 0
+    1405:	0020c0        	memw
+    1408:	0249      	s32i.n	a4, a2, 0
+    140a:	0020c0        	memw
+    140d:	0238      	l32i.n	a3, a2, 0
+    140f:	ff2356        	bnez	a3, 1405 <wDev_ProcessFiq+0x1211>
+    1412:	fafb31        	l32r	a3, 0 <wDev_ProcessFiq-0x1f4>
+    1415:	000322        	l8ui	a2, a3, 0
+    1418:	220b      	addi.n	a2, a2, -1
+    141a:	004322        	s8i	a2, a3, 0
+    141d:	fb0121        	l32r	a2, 24 <wDev_ProcessFiq-0x1d0>
+    1420:	000222        	l8ui	a2, a2, 0
+    1423:	928c      	beqz.n	a2, 1430 <wDev_ProcessFiq+0x123c>
+    1425:	fafd21        	l32r	a2, 1c <wDev_ProcessFiq-0x1d8>
+    1428:	1168      	l32i.n	a6, a1, 4
+    142a:	0020c0        	memw
+    142d:	006262        	s32i	a6, a2, 0
+    1430:	faf521        	l32r	a2, 4 <wDev_ProcessFiq-0x1f0>
+    1433:	8198      	l32i.n	a9, a1, 32
+    1435:	0020c0        	memw
+    1438:	0299      	s32i.n	a9, a2, 0
+    143a:	000106        	j	1442 <wDev_ProcessFiq+0x124e>
+    143d:	1d0c      	movi.n	a13, 1
+    143f:	ff1d46        	j	10b8 <wDev_ProcessFiq+0xec4>
+    1442:	1b2102        	l32i	a0, a1, 108
+    1445:	1a21c2        	l32i	a12, a1, 104
+    1448:	1921d2        	l32i	a13, a1, 100
+    144b:	1821e2        	l32i	a14, a1, 96
+    144e:	1721f2        	l32i	a15, a1, 92
+    1451:	70c112        	addi	a1, a1, 112
+    1454:	f00d      	ret.n
+
+Disassembly of section .text.wDev_EnableTransmit:
+
+00000000 <wDev_EnableTransmit-0xc>:
+   0:	c0 0d f2 3f 	
+   4:	c4 0d f2 3f 	
+   8:	00 00 00 c0 	
+
+0000000c <wDev_EnableTransmit>:
+   c:	742020        	extui	a2, a2, 0, 8
+   f:	1132e0        	slli	a3, a2, 2
+  12:	c02230        	sub	a2, a2, a3
+  15:	fffa31        	l32r	a3, 0 <wDev_EnableTransmit-0xc>
+  18:	1122d0        	slli	a2, a2, 3
+  1b:	944040        	extui	a4, a4, 0, 10
+  1e:	323a      	add.n	a3, a2, a3
+  20:	114440        	slli	a4, a4, 12
+  23:	0020c0        	memw
+  26:	0349      	s32i.n	a4, a3, 0
+  28:	fff731        	l32r	a3, 4 <wDev_EnableTransmit-0x8>
+  2b:	223a      	add.n	a2, a2, a3
+  2d:	0020c0        	memw
+  30:	0248      	l32i.n	a4, a2, 0
+  32:	fff531        	l32r	a3, 8 <wDev_EnableTransmit-0x4>
+  35:	203430        	or	a3, a4, a3
+  38:	0020c0        	memw
+  3b:	0239      	s32i.n	a3, a2, 0
+  3d:	f00d      	ret.n
+
+Disassembly of section .text2.18:
+
+00000000 <wDev_SetMacAddress-0x28>:
+   0:	48 0c f2 3f 	
+   4:	4c 0c f2 3f 	
+   8:	58 0c f2 3f 	
+   c:	5c 0c f2 3f 	
+  10:	ff ff 00 00 	
+  14:	00 00 01 00 	
+  18:	50 0c f2 3f 	
+  1c:	54 0c f2 3f 	
+  20:	60 0c f2 3f 	
+  24:	64 0c f2 3f 	
+
+00000028 <wDev_SetMacAddress>:
+  28:	742020        	extui	a2, a2, 0, 8
+  2b:	000342        	l8ui	a4, a3, 0
+  2e:	010352        	l8ui	a5, a3, 1
+  31:	020372        	l8ui	a7, a3, 2
+  34:	030362        	l8ui	a6, a3, 3
+  37:	d2fc      	bnez.n	a2, 78 <wDev_SetMacAddress+0x50>
+  39:	115580        	slli	a5, a5, 8
+  3c:	205540        	or	a5, a5, a4
+  3f:	114700        	slli	a4, a7, 16
+  42:	202450        	or	a2, a4, a5
+  45:	014680        	slli	a4, a6, 24
+  48:	204420        	or	a4, a4, a2
+  4b:	ffed21        	l32r	a2, 0 <wDev_SetMacAddress-0x28>
+  4e:	0020c0        	memw
+  51:	0249      	s32i.n	a4, a2, 0
+  53:	050322        	l8ui	a2, a3, 5
+  56:	040342        	l8ui	a4, a3, 4
+  59:	112280        	slli	a2, a2, 8
+  5c:	ffea31        	l32r	a3, 4 <wDev_SetMacAddress-0x24>
+  5f:	202240        	or	a2, a2, a4
+  62:	0020c0        	memw
+  65:	0329      	s32i.n	a2, a3, 0
+  67:	ffe821        	l32r	a2, 8 <wDev_SetMacAddress-0x20>
+  6a:	f37c      	movi.n	a3, -1
+  6c:	0020c0        	memw
+  6f:	0239      	s32i.n	a3, a2, 0
+  71:	ffe621        	l32r	a2, c <wDev_SetMacAddress-0x1c>
+  74:	000ec6        	j	b3 <wDev_SetMacAddress+0x8b>
+  77:	00          	.byte 00
+  78:	112580        	slli	a2, a5, 8
+  7b:	204240        	or	a4, a2, a4
+  7e:	112700        	slli	a2, a7, 16
+  81:	202240        	or	a2, a2, a4
+  84:	014680        	slli	a4, a6, 24
+  87:	204420        	or	a4, a4, a2
+  8a:	ffe321        	l32r	a2, 18 <wDev_SetMacAddress-0x10>
+  8d:	0020c0        	memw
+  90:	0249      	s32i.n	a4, a2, 0
+  92:	050322        	l8ui	a2, a3, 5
+  95:	040342        	l8ui	a4, a3, 4
+  98:	112280        	slli	a2, a2, 8
+  9b:	ffe031        	l32r	a3, 1c <wDev_SetMacAddress-0xc>
+  9e:	202240        	or	a2, a2, a4
+  a1:	0020c0        	memw
+  a4:	0329      	s32i.n	a2, a3, 0
+  a6:	ffde21        	l32r	a2, 20 <wDev_SetMacAddress-0x8>
+  a9:	f37c      	movi.n	a3, -1
+  ab:	0020c0        	memw
+  ae:	0239      	s32i.n	a3, a2, 0
+  b0:	ffdd21        	l32r	a2, 24 <wDev_SetMacAddress-0x4>
+  b3:	ffd731        	l32r	a3, 10 <wDev_SetMacAddress-0x18>
+  b6:	0020c0        	memw
+  b9:	0239      	s32i.n	a3, a2, 0
+  bb:	0020c0        	memw
+  be:	0248      	l32i.n	a4, a2, 0
+  c0:	ffd531        	l32r	a3, 14 <wDev_SetMacAddress-0x14>
+  c3:	203430        	or	a3, a4, a3
+  c6:	0020c0        	memw
+  c9:	0239      	s32i.n	a3, a2, 0
+  cb:	f00d      	ret.n
+
+Disassembly of section .text2.20:
+
+00000000 <wDev_SetBssid-0x2c>:
+   0:	3c 0c f2 3f 	
+   4:	ff ff fe ff 	
+   8:	28 0c f2 3f 	
+   c:	2c 0c f2 3f 	
+  10:	38 0c f2 3f 	
+  14:	ff ff 00 00 	
+  18:	00 00 01 00 	
+  1c:	44 0c f2 3f 	
+  20:	30 0c f2 3f 	
+  24:	34 0c f2 3f 	
+  28:	40 0c f2 3f 	
+
+0000002c <wDev_SetBssid>:
+  2c:	742020        	extui	a2, a2, 0, 8
+  2f:	fff541        	l32r	a4, 4 <wDev_SetBssid-0x28>
+  32:	052256        	bnez	a2, 88 <wDev_SetBssid+0x5c>
+  35:	fff271        	l32r	a7, 0 <wDev_SetBssid-0x2c>
+  38:	0020c0        	memw
+  3b:	0728      	l32i.n	a2, a7, 0
+  3d:	104240        	and	a4, a2, a4
+  40:	0020c0        	memw
+  43:	0749      	s32i.n	a4, a7, 0
+  45:	010342        	l8ui	a4, a3, 1
+  48:	000362        	l8ui	a6, a3, 0
+  4b:	020322        	l8ui	a2, a3, 2
+  4e:	114480        	slli	a4, a4, 8
+  51:	112200        	slli	a2, a2, 16
+  54:	205460        	or	a5, a4, a6
+  57:	204250        	or	a4, a2, a5
+  5a:	030322        	l8ui	a2, a3, 3
+  5d:	012280        	slli	a2, a2, 24
+  60:	202240        	or	a2, a2, a4
+  63:	ffe941        	l32r	a4, 8 <wDev_SetBssid-0x24>
+  66:	0020c0        	memw
+  69:	0429      	s32i.n	a2, a4, 0
+  6b:	050322        	l8ui	a2, a3, 5
+  6e:	040342        	l8ui	a4, a3, 4
+  71:	112280        	slli	a2, a2, 8
+  74:	ffe631        	l32r	a3, c <wDev_SetBssid-0x20>
+  77:	202240        	or	a2, a2, a4
+  7a:	0020c0        	memw
+  7d:	0329      	s32i.n	a2, a3, 0
+  7f:	f37c      	movi.n	a3, -1
+  81:	ffe321        	l32r	a2, 10 <wDev_SetBssid-0x1c>
+  84:	0013c6        	j	d7 <wDev_SetBssid+0xab>
+  87:	00          	.byte 00
+  88:	ffe571        	l32r	a7, 1c <wDev_SetBssid-0x10>
+  8b:	0020c0        	memw
+  8e:	0728      	l32i.n	a2, a7, 0
+  90:	104240        	and	a4, a2, a4
+  93:	0020c0        	memw
+  96:	0749      	s32i.n	a4, a7, 0
+  98:	010342        	l8ui	a4, a3, 1
+  9b:	000362        	l8ui	a6, a3, 0
+  9e:	020322        	l8ui	a2, a3, 2
+  a1:	114480        	slli	a4, a4, 8
+  a4:	112200        	slli	a2, a2, 16
+  a7:	205460        	or	a5, a4, a6
+  aa:	204250        	or	a4, a2, a5
+  ad:	030322        	l8ui	a2, a3, 3
+  b0:	012280        	slli	a2, a2, 24
+  b3:	202240        	or	a2, a2, a4
+  b6:	ffda41        	l32r	a4, 20 <wDev_SetBssid-0xc>
+  b9:	0020c0        	memw
+  bc:	0429      	s32i.n	a2, a4, 0
+  be:	050322        	l8ui	a2, a3, 5
+  c1:	040342        	l8ui	a4, a3, 4
+  c4:	112280        	slli	a2, a2, 8
+  c7:	ffd731        	l32r	a3, 24 <wDev_SetBssid-0x8>
+  ca:	202240        	or	a2, a2, a4
+  cd:	0020c0        	memw
+  d0:	0329      	s32i.n	a2, a3, 0
+  d2:	ffd521        	l32r	a2, 28 <wDev_SetBssid-0x4>
+  d5:	f37c      	movi.n	a3, -1
+  d7:	0020c0        	memw
+  da:	0239      	s32i.n	a3, a2, 0
+  dc:	ffce21        	l32r	a2, 14 <wDev_SetBssid-0x18>
+  df:	0020c0        	memw
+  e2:	0729      	s32i.n	a2, a7, 0
+  e4:	0020c0        	memw
+  e7:	0738      	l32i.n	a3, a7, 0
+  e9:	ffcb21        	l32r	a2, 18 <wDev_SetBssid-0x14>
+  ec:	202320        	or	a2, a3, a2
+  ef:	0020c0        	memw
+  f2:	0729      	s32i.n	a2, a7, 0
+  f4:	f00d      	ret.n
+
+Disassembly of section .text2.19:
+
+00000000 <wDev_SetRxPolicy-0x14>:
+   0:	3c 0c f2 3f 	
+   4:	ff ff fe ff 	
+   8:	44 0c f2 3f 	
+	...
+
+00000014 <wDev_SetRxPolicy>:
+  14:	f0c112        	addi	a1, a1, -16
+  17:	025d      	mov.n	a5, a2
+  19:	3109      	s32i.n	a0, a1, 12
+  1b:	742030        	extui	a2, a3, 0, 8
+  1e:	e5dc      	bnez.n	a5, 40 <wDev_SetRxPolicy+0x2c>
+  20:	fff931        	l32r	a3, 4 <wDev_SetRxPolicy-0x10>
+  23:	52cc      	bnez.n	a2, 2c <wDev_SetRxPolicy+0x18>
+  25:	fff621        	l32r	a2, 0 <wDev_SetRxPolicy-0x14>
+  28:	0000c6        	j	2f <wDev_SetRxPolicy+0x1b>
+  2b:	00          	.byte 00
+  2c:	fff721        	l32r	a2, 8 <wDev_SetRxPolicy-0xc>
+  2f:	0020c0        	memw
+  32:	0248      	l32i.n	a4, a2, 0
+  34:	103430        	and	a3, a4, a3
+  37:	0020c0        	memw
+  3a:	0239      	s32i.n	a3, a2, 0
+  3c:	0004c6        	j	53 <wDev_SetRxPolicy+0x3f>
+  3f:	00          	.byte 00
+  40:	fff331        	l32r	a3, c <wDev_SetRxPolicy-0x8>
+  43:	061526        	beqi	a5, 1, 4d <wDev_SetRxPolicy+0x39>
+  46:	948c      	beqz.n	a4, 53 <wDev_SetRxPolicy+0x3f>
+  48:	072566        	bnei	a5, 2, 53 <wDev_SetRxPolicy+0x3f>
+  4b:	043d      	mov.n	a3, a4
+  4d:	fff001        	l32r	a0, 10 <wDev_SetRxPolicy-0x4>
+  50:	0000c0        	callx0	a0
+  53:	3108      	l32i.n	a0, a1, 12
+  55:	10c112        	addi	a1, a1, 16
+  58:	f00d      	ret.n
+
+Disassembly of section .text2.23:
+
+00000000 <wDev_Get_KeyEntry-0x10>:
+   0:	00 14 f2 3f 	
+   4:	04 14 f2 3f 	
+   8:	08 14 f2 3f 	
+   c:	00 00 00 00 	
+
+00000010 <wDev_Get_KeyEntry>:
+  10:	a06660        	addx4	a6, a6, a6
+  13:	fffb81        	l32r	a8, 0 <wDev_Get_KeyEntry-0x10>
+  16:	1166d0        	slli	a6, a6, 3
+  19:	868a      	add.n	a8, a6, a8
+  1b:	0020c0        	memw
+  1e:	0898      	l32i.n	a9, a8, 0
+  20:	fff981        	l32r	a8, 4 <wDev_Get_KeyEntry-0xc>
+  23:	f0c112        	addi	a1, a1, -16
+  26:	868a      	add.n	a8, a6, a8
+  28:	0020c0        	memw
+  2b:	0888      	l32i.n	a8, a8, 0
+  2d:	3109      	s32i.n	a0, a1, 12
+  2f:	41a890        	srli	a10, a9, 8
+  32:	004592        	s8i	a9, a5, 0
+  35:	0145a2        	s8i	a10, a5, 1
+  38:	f5a090        	extui	a10, a9, 16, 16
+  3b:	759890        	extui	a9, a9, 24, 8
+  3e:	034592        	s8i	a9, a5, 3
+  41:	419880        	srli	a9, a8, 8
+  44:	044582        	s8i	a8, a5, 4
+  47:	0245a2        	s8i	a10, a5, 2
+  4a:	054592        	s8i	a9, a5, 5
+  4d:	055880        	extui	a5, a8, 24, 1
+  50:	004352        	s8i	a5, a3, 0
+  53:	153e80        	extui	a3, a8, 30, 2
+  56:	0439      	s32i.n	a3, a4, 0
+  58:	253280        	extui	a3, a8, 18, 3
+  5b:	158080        	extui	a8, a8, 16, 2
+  5e:	041866        	bnei	a8, 1, 66 <wDev_Get_KeyEntry+0x56>
+  61:	011366        	bnei	a3, 1, 66 <wDev_Get_KeyEntry+0x56>
+  64:	530c      	movi.n	a3, 5
+  66:	0239      	s32i.n	a3, a2, 0
+  68:	ffe831        	l32r	a3, 8 <wDev_Get_KeyEntry-0x8>
+  6b:	4148      	l32i.n	a4, a1, 16
+  6d:	363a      	add.n	a3, a6, a3
+  6f:	202770        	or	a2, a7, a7
+  72:	ffe601        	l32r	a0, c <wDev_Get_KeyEntry-0x4>
+  75:	0000c0        	callx0	a0
+  78:	3108      	l32i.n	a0, a1, 12
+  7a:	020c      	movi.n	a2, 0
+  7c:	10c112        	addi	a1, a1, 16
+  7f:	f00d      	ret.n
+
+Disassembly of section .text2.24:
+
+00000000 <wDev_remove_KeyEntry-0x2c>:
+   0:	0c 08 f2 3f 	
+   4:	00 14 f2 3f 	
+   8:	04 14 f2 3f 	
+   c:	08 14 f2 3f 	
+  10:	0c 14 f2 3f 	
+  14:	10 14 f2 3f 	
+  18:	14 14 f2 3f 	
+  1c:	18 14 f2 3f 	
+  20:	1c 14 f2 3f 	
+  24:	20 14 f2 3f 	
+  28:	24 14 f2 3f 	
+
+0000002c <wDev_remove_KeyEntry>:
+  2c:	fff551        	l32r	a5, 0 <wDev_remove_KeyEntry-0x2c>
+  2f:	e37c      	movi.n	a3, -2
+  31:	0020c0        	memw
+  34:	0548      	l32i.n	a4, a5, 0
+  36:	401200        	ssl	a2
+  39:	813330        	src	a3, a3, a3
+  3c:	103340        	and	a3, a3, a4
+  3f:	a02220        	addx4	a2, a2, a2
+  42:	fff041        	l32r	a4, 4 <wDev_remove_KeyEntry-0x28>
+  45:	1122d0        	slli	a2, a2, 3
+  48:	0020c0        	memw
+  4b:	0539      	s32i.n	a3, a5, 0
+  4d:	424a      	add.n	a4, a2, a4
+  4f:	030c      	movi.n	a3, 0
+  51:	0020c0        	memw
+  54:	0439      	s32i.n	a3, a4, 0
+  56:	ffec41        	l32r	a4, 8 <wDev_remove_KeyEntry-0x24>
+  59:	424a      	add.n	a4, a2, a4
+  5b:	0020c0        	memw
+  5e:	0439      	s32i.n	a3, a4, 0
+  60:	ffeb41        	l32r	a4, c <wDev_remove_KeyEntry-0x20>
+  63:	424a      	add.n	a4, a2, a4
+  65:	0020c0        	memw
+  68:	0439      	s32i.n	a3, a4, 0
+  6a:	ffe941        	l32r	a4, 10 <wDev_remove_KeyEntry-0x1c>
+  6d:	424a      	add.n	a4, a2, a4
+  6f:	0020c0        	memw
+  72:	0439      	s32i.n	a3, a4, 0
+  74:	ffe841        	l32r	a4, 14 <wDev_remove_KeyEntry-0x18>
+  77:	424a      	add.n	a4, a2, a4
+  79:	0020c0        	memw
+  7c:	0439      	s32i.n	a3, a4, 0
+  7e:	ffe641        	l32r	a4, 18 <wDev_remove_KeyEntry-0x14>
+  81:	424a      	add.n	a4, a2, a4
+  83:	0020c0        	memw
+  86:	0439      	s32i.n	a3, a4, 0
+  88:	ffe541        	l32r	a4, 1c <wDev_remove_KeyEntry-0x10>
+  8b:	424a      	add.n	a4, a2, a4
+  8d:	0020c0        	memw
+  90:	0439      	s32i.n	a3, a4, 0
+  92:	ffe341        	l32r	a4, 20 <wDev_remove_KeyEntry-0xc>
+  95:	424a      	add.n	a4, a2, a4
+  97:	0020c0        	memw
+  9a:	0439      	s32i.n	a3, a4, 0
+  9c:	ffe241        	l32r	a4, 24 <wDev_remove_KeyEntry-0x8>
+  9f:	424a      	add.n	a4, a2, a4
+  a1:	0020c0        	memw
+  a4:	0439      	s32i.n	a3, a4, 0
+  a6:	ffe041        	l32r	a4, 28 <wDev_remove_KeyEntry-0x4>
+  a9:	224a      	add.n	a2, a2, a4
+  ab:	0020c0        	memw
+  ae:	0239      	s32i.n	a3, a2, 0
+  b0:	f00d      	ret.n
+
+Disassembly of section .text2.22:
+
+00000000 <wDev_Insert_KeyEntry-0x24>:
+   0:	7c 14 f2 3f 	
+   4:	00 00 00 00 	
+   8:	00 14 f2 3f 	
+   c:	04 14 f2 3f 	
+  10:	0c 08 f2 3f 	
+  14:	00 00 00 00 	
+  18:	08 14 f2 3f 	
+	...
+
+00000024 <wDev_Insert_KeyEntry>:
+  24:	d0c112        	addi	a1, a1, -48
+  27:	a1c9      	s32i.n	a12, a1, 40
+  29:	81e9      	s32i.n	a14, a1, 32
+  2b:	71f9      	s32i.n	a15, a1, 28
+  2d:	b109      	s32i.n	a0, a1, 44
+  2f:	91d9      	s32i.n	a13, a1, 36
+  31:	06fd      	mov.n	a15, a6
+  33:	74c020        	extui	a12, a2, 0, 8
+  36:	030562        	l8ui	a6, a5, 3
+  39:	020522        	l8ui	a2, a5, 2
+  3c:	016680        	slli	a6, a6, 24
+  3f:	112200        	slli	a2, a2, 16
+  42:	662a      	add.n	a6, a6, a2
+  44:	010522        	l8ui	a2, a5, 1
+  47:	050582        	l8ui	a8, a5, 5
+  4a:	112280        	slli	a2, a2, 8
+  4d:	262a      	add.n	a2, a6, a2
+  4f:	000562        	l8ui	a6, a5, 0
+  52:	07ed      	mov.n	a14, a7
+  54:	626a      	add.n	a6, a2, a6
+  56:	112880        	slli	a2, a8, 8
+  59:	040582        	l8ui	a8, a5, 4
+  5c:	743030        	extui	a3, a3, 0, 8
+  5f:	828a      	add.n	a8, a2, a8
+  61:	025c66        	bnei	a12, 5, 67 <wDev_Insert_KeyEntry+0x43>
+  64:	003706        	j	144 <wDev_Insert_KeyEntry+0x120>
+  67:	0d0c      	movi.n	a13, 0
+  69:	252f66        	bnei	a15, 2, 92 <wDev_Insert_KeyEntry+0x6e>
+  6c:	ffe521        	l32r	a2, 0 <wDev_Insert_KeyEntry-0x24>
+  6f:	0020c0        	memw
+  72:	0228      	l32i.n	a2, a2, 0
+  74:	152e20        	extui	a2, a2, 30, 2
+  77:	179247        	bne	a2, a4, 92 <wDev_Insert_KeyEntry+0x6e>
+  7a:	320c      	movi.n	a2, 3
+  7c:	2139      	s32i.n	a3, a1, 8
+  7e:	3149      	s32i.n	a4, a1, 12
+  80:	0169      	s32i.n	a6, a1, 0
+  82:	1189      	s32i.n	a8, a1, 4
+  84:	ffe601        	l32r	a0, 1c <wDev_Insert_KeyEntry-0x8>
+  87:	0000c0        	callx0	a0
+  8a:	1188      	l32i.n	a8, a1, 4
+  8c:	0168      	l32i.n	a6, a1, 0
+  8e:	3148      	l32i.n	a4, a1, 12
+  90:	2138      	l32i.n	a3, a1, 8
+  92:	750c      	movi.n	a5, 7
+  94:	061c26        	beqi	a12, 1, 9e <wDev_Insert_KeyEntry+0x7a>
+  97:	250c      	movi.n	a5, 2
+  99:	016fe6        	bgei	a15, 6, 9e <wDev_Insert_KeyEntry+0x7a>
+  9c:	650c      	movi.n	a5, 6
+  9e:	170c      	movi.n	a7, 1
+  a0:	0123b6        	bltui	a3, 2, a5 <wDev_Insert_KeyEntry+0x81>
+  a3:	070c      	movi.n	a7, 0
+  a5:	120c      	movi.n	a2, 1
+  a7:	012fe6        	bgei	a15, 2, ac <wDev_Insert_KeyEntry+0x88>
+  aa:	020c      	movi.n	a2, 0
+  ac:	107720        	and	a7, a7, a2
+  af:	747070        	extui	a7, a7, 0, 8
+  b2:	779c      	beqz.n	a7, cd <wDev_Insert_KeyEntry+0xa9>
+  b4:	ffd4a1        	l32r	a10, 4 <wDev_Insert_KeyEntry-0x20>
+  b7:	120c      	movi.n	a2, 1
+  b9:	a0a3a0        	addx4	a10, a3, a10
+  bc:	401f00        	ssl	a15
+  bf:	a19200        	sll	a9, a2
+  c2:	562a22        	l32i	a2, a10, 0x158
+  c5:	102920        	and	a2, a9, a2
+  c8:	390c      	movi.n	a9, 3
+  ca:	935920        	movnez	a5, a9, a2
+  cd:	a02ff0        	addx4	a2, a15, a15
+  d0:	ffce91        	l32r	a9, 8 <wDev_Insert_KeyEntry-0x1c>
+  d3:	1122d0        	slli	a2, a2, 3
+  d6:	929a      	add.n	a9, a2, a9
+  d8:	0020c0        	memw
+  db:	0969      	s32i.n	a6, a9, 0
+  dd:	049030        	extui	a9, a3, 0, 1
+  e0:	019980        	slli	a9, a9, 24
+  e3:	014420        	slli	a4, a4, 30
+  e6:	494a      	add.n	a4, a9, a4
+  e8:	448a      	add.n	a4, a4, a8
+  ea:	11dd00        	slli	a13, a13, 16
+  ed:	24c0c0        	extui	a12, a12, 0, 3
+  f0:	44da      	add.n	a4, a4, a13
+  f2:	ffc661        	l32r	a6, c <wDev_Insert_KeyEntry-0x18>
+  f5:	01cce0        	slli	a12, a12, 18
+  f8:	c4ca      	add.n	a12, a4, a12
+  fa:	0155b0        	slli	a5, a5, 21
+  fd:	626a      	add.n	a6, a2, a6
+  ff:	cc5a      	add.n	a12, a12, a5
+ 101:	ffc381        	l32r	a8, 10 <wDev_Insert_KeyEntry-0x14>
+ 104:	0020c0        	memw
+ 107:	06c9      	s32i.n	a12, a6, 0
+ 109:	0020c0        	memw
+ 10c:	0858      	l32i.n	a5, a8, 0
+ 10e:	140c      	movi.n	a4, 1
+ 110:	401f00        	ssl	a15
+ 113:	a16400        	sll	a6, a4
+ 116:	204560        	or	a4, a5, a6
+ 119:	0020c0        	memw
+ 11c:	0849      	s32i.n	a4, a8, 0
+ 11e:	f78c      	beqz.n	a7, 131 <wDev_Insert_KeyEntry+0x10d>
+ 120:	ffbd41        	l32r	a4, 14 <wDev_Insert_KeyEntry-0x10>
+ 123:	338b      	addi.n	a3, a3, 8
+ 125:	a03340        	addx4	a3, a3, a4
+ 128:	012342        	l32i	a4, a3, 4
+ 12b:	206460        	or	a6, a4, a6
+ 12e:	016362        	s32i	a6, a3, 4
+ 131:	ffb951        	l32r	a5, 18 <wDev_Insert_KeyEntry-0xc>
+ 134:	c148      	l32i.n	a4, a1, 48
+ 136:	0e3d      	mov.n	a3, a14
+ 138:	225a      	add.n	a2, a2, a5
+ 13a:	ffb901        	l32r	a0, 20 <wDev_Insert_KeyEntry-0x4>
+ 13d:	0000c0        	callx0	a0
+ 140:	0003c6        	j	153 <wDev_Insert_KeyEntry+0x12f>
+ 143:	00          	.byte 00
+ 144:	1d0c      	movi.n	a13, 1
+ 146:	0dcd      	mov.n	a12, a13
+ 148:	750c      	movi.n	a5, 7
+ 14a:	022f26        	beqi	a15, 2, 150 <wDev_Insert_KeyEntry+0x12c>
+ 14d:	ffd346        	j	9e <wDev_Insert_KeyEntry+0x7a>
+ 150:	ffc606        	j	6c <wDev_Insert_KeyEntry+0x48>
+ 153:	b108      	l32i.n	a0, a1, 44
+ 155:	a1c8      	l32i.n	a12, a1, 40
+ 157:	91d8      	l32i.n	a13, a1, 36
+ 159:	81e8      	l32i.n	a14, a1, 32
+ 15b:	71f8      	l32i.n	a15, a1, 28
+ 15d:	30c112        	addi	a1, a1, 48
+ 160:	f00d      	ret.n
+
+Disassembly of section .text2.16:
+
+00000000 <wDev_Initialize-0x60>:
+   0:	18 0c f2 3f 	
+   4:	24 0c f2 3f 	
+   8:	00 08 f2 3f 	
+   c:	00 00 03 00 	
+  10:	04 08 f2 3f 	
+  14:	00 00 00 00 	
+  18:	08 08 f2 3f 	
+  1c:	00 04 f2 3f 	
+  20:	10 32 50 76 	
+  24:	04 04 f2 3f 	
+  28:	bb bb bb bb 	
+  2c:	08 04 f2 3f 	
+  30:	6c 00 f2 3f 	
+  34:	ff ef ff ff 	
+  38:	00 00 00 00 	
+  3c:	78 01 f2 3f 	
+  40:	04 00 f2 3f 	
+  44:	ff ff ff 7f 	
+	...
+  54:	80 00 00 00 	
+	...
+
+00000060 <wDev_Initialize>:
+  60:	d0c112        	addi	a1, a1, -48
+  63:	81e9      	s32i.n	a14, a1, 32
+  65:	ffe6e1        	l32r	a14, 0 <wDev_Initialize-0x60>
+  68:	b109      	s32i.n	a0, a1, 44
+  6a:	a1c9      	s32i.n	a12, a1, 40
+  6c:	91d9      	s32i.n	a13, a1, 36
+  6e:	0c0c      	movi.n	a12, 0
+  70:	71f9      	s32i.n	a15, a1, 28
+  72:	ffe421        	l32r	a2, 4 <wDev_Initialize-0x5c>
+  75:	0020c0        	memw
+  78:	0ec9      	s32i.n	a12, a14, 0
+  7a:	f37c      	movi.n	a3, -1
+  7c:	0020c0        	memw
+  7f:	006232        	s32i	a3, a2, 0
+  82:	fff101        	l32r	a0, 48 <wDev_Initialize-0x18>
+  85:	0000c0        	callx0	a0
+  88:	ffe121        	l32r	a2, c <wDev_Initialize-0x54>
+  8b:	ffdf31        	l32r	a3, 8 <wDev_Initialize-0x58>
+  8e:	ffe1d1        	l32r	a13, 14 <wDev_Initialize-0x4c>
+  91:	0020c0        	memw
+  94:	0329      	s32i.n	a2, a3, 0
+  96:	ffde31        	l32r	a3, 10 <wDev_Initialize-0x50>
+  99:	6f0c      	movi.n	a15, 6
+  9b:	0020c0        	memw
+  9e:	0329      	s32i.n	a2, a3, 0
+  a0:	01f9      	s32i.n	a15, a1, 0
+  a2:	0d7d      	mov.n	a7, a13
+  a4:	0c6d      	mov.n	a6, a12
+  a6:	0d5d      	mov.n	a5, a13
+  a8:	0c4d      	mov.n	a4, a12
+  aa:	0c3d      	mov.n	a3, a12
+  ac:	320c      	movi.n	a2, 3
+  ae:	ffe701        	l32r	a0, 4c <wDev_Initialize-0x14>
+  b1:	0000c0        	callx0	a0
+  b4:	160c      	movi.n	a6, 1
+  b6:	0d7d      	mov.n	a7, a13
+  b8:	0d5d      	mov.n	a5, a13
+  ba:	063d      	mov.n	a3, a6
+  bc:	0c4d      	mov.n	a4, a12
+  be:	01f9      	s32i.n	a15, a1, 0
+  c0:	320c      	movi.n	a2, 3
+  c2:	ffe301        	l32r	a0, 50 <wDev_Initialize-0x10>
+  c5:	0000c0        	callx0	a0
+  c8:	ffd421        	l32r	a2, 18 <wDev_Initialize-0x48>
+  cb:	0020c0        	memw
+  ce:	02c9      	s32i.n	a12, a2, 0
+  d0:	ffe101        	l32r	a0, 54 <wDev_Initialize-0xc>
+  d3:	0000c0        	callx0	a0
+  d6:	ffd231        	l32r	a3, 20 <wDev_Initialize-0x40>
+  d9:	ffd021        	l32r	a2, 1c <wDev_Initialize-0x44>
+  dc:	0020c0        	memw
+  df:	0239      	s32i.n	a3, a2, 0
+  e1:	ffd121        	l32r	a2, 28 <wDev_Initialize-0x38>
+  e4:	ffd031        	l32r	a3, 24 <wDev_Initialize-0x3c>
+  e7:	0020c0        	memw
+  ea:	0329      	s32i.n	a2, a3, 0
+  ec:	ffd031        	l32r	a3, 2c <wDev_Initialize-0x34>
+  ef:	0020c0        	memw
+  f2:	0329      	s32i.n	a2, a3, 0
+  f4:	ffcf21        	l32r	a2, 30 <wDev_Initialize-0x30>
+  f7:	07a732        	movi	a3, 0x707
+  fa:	0020c0        	memw
+  fd:	0248      	l32i.n	a4, a2, 0
+  ff:	203430        	or	a3, a4, a3
+ 102:	0020c0        	memw
+ 105:	0239      	s32i.n	a3, a2, 0
+ 107:	0020c0        	memw
+ 10a:	0248      	l32i.n	a4, a2, 0
+ 10c:	f36c      	movi.n	a3, -17
+ 10e:	103430        	and	a3, a4, a3
+ 111:	0020c0        	memw
+ 114:	0239      	s32i.n	a3, a2, 0
+ 116:	0020c0        	memw
+ 119:	0248      	l32i.n	a4, a2, 0
+ 11b:	ffc631        	l32r	a3, 34 <wDev_Initialize-0x2c>
+ 11e:	103430        	and	a3, a4, a3
+ 121:	0020c0        	memw
+ 124:	0239      	s32i.n	a3, a2, 0
+ 126:	0c4d      	mov.n	a4, a12
+ 128:	0c3d      	mov.n	a3, a12
+ 12a:	0c2d      	mov.n	a2, a12
+ 12c:	ffcb01        	l32r	a0, 58 <wDev_Initialize-0x8>
+ 12f:	0000c0        	callx0	a0
+ 132:	0c4d      	mov.n	a4, a12
+ 134:	202cc0        	or	a2, a12, a12
+ 137:	01a032        	movi	a3, 1
+ 13a:	ffc801        	l32r	a0, 5c <wDev_Initialize-0x4>
+ 13d:	0000c0        	callx0	a0
+ 140:	ffbe21        	l32r	a2, 38 <wDev_Initialize-0x28>
+ 143:	ffbe31        	l32r	a3, 3c <wDev_Initialize-0x24>
+ 146:	0228      	l32i.n	a2, a2, 0
+ 148:	b108      	l32i.n	a0, a1, 44
+ 14a:	0020c0        	memw
+ 14d:	0e29      	s32i.n	a2, a14, 0
+ 14f:	0020c0        	memw
+ 152:	0348      	l32i.n	a4, a3, 0
+ 154:	220c      	movi.n	a2, 2
+ 156:	202420        	or	a2, a4, a2
+ 159:	0020c0        	memw
+ 15c:	0329      	s32i.n	a2, a3, 0
+ 15e:	ffb831        	l32r	a3, 40 <wDev_Initialize-0x20>
+ 161:	ffb821        	l32r	a2, 44 <wDev_Initialize-0x1c>
+ 164:	0020c0        	memw
+ 167:	0348      	l32i.n	a4, a3, 0
+ 169:	a1c8      	l32i.n	a12, a1, 40
+ 16b:	102420        	and	a2, a4, a2
+ 16e:	91d8      	l32i.n	a13, a1, 36
+ 170:	81e8      	l32i.n	a14, a1, 32
+ 172:	71f8      	l32i.n	a15, a1, 28
+ 174:	0020c0        	memw
+ 177:	0329      	s32i.n	a2, a3, 0
+ 179:	30c112        	addi	a1, a1, 48
+ 17c:	f00d      	ret.n
+
+Disassembly of section .text2.25:
+
+00000000 <wDev_remove_KeyEntry_all_cnx-0xc>:
+	...
+
+0000000c <wDev_remove_KeyEntry_all_cnx>:
+   c:	fffd31        	l32r	a3, 0 <wDev_remove_KeyEntry_all_cnx-0xc>
+   f:	742020        	extui	a2, a2, 0, 8
+  12:	a03230        	addx4	a3, a2, a3
+  15:	f0c112        	addi	a1, a1, -16
+  18:	562332        	l32i	a3, a3, 0x158
+  1b:	11d9      	s32i.n	a13, a1, 4
+  1d:	fd7c      	movi.n	a13, -1
+  1f:	30dd30        	xor	a13, a13, a3
+  22:	fff831        	l32r	a3, 4 <wDev_remove_KeyEntry_all_cnx-0x8>
+  25:	21c9      	s32i.n	a12, a1, 8
+  27:	a02230        	addx4	a2, a2, a3
+  2a:	9228      	l32i.n	a2, a2, 36
+  2c:	01e9      	s32i.n	a14, a1, 0
+  2e:	3109      	s32i.n	a0, a1, 12
+  30:	10dd20        	and	a13, a13, a2
+  33:	00a0c2        	movi	a12, 0
+  36:	19a0e2        	movi	a14, 25
+  39:	075dc7        	bbc	a13, a12, 44 <wDev_remove_KeyEntry_all_cnx+0x38>
+  3c:	0c2d      	mov.n	a2, a12
+  3e:	fff201        	l32r	a0, 8 <wDev_remove_KeyEntry_all_cnx-0x4>
+  41:	0000c0        	callx0	a0
+  44:	cc1b      	addi.n	a12, a12, 1
+  46:	ef9ce7        	bne	a12, a14, 39 <wDev_remove_KeyEntry_all_cnx+0x2d>
+  49:	3108      	l32i.n	a0, a1, 12
+  4b:	21c8      	l32i.n	a12, a1, 8
+  4d:	11d8      	l32i.n	a13, a1, 4
+  4f:	01e8      	l32i.n	a14, a1, 0
+  51:	10c112        	addi	a1, a1, 16
+  54:	f00d      	ret.n
+
+Disassembly of section .text2.26:
+
+00000000 <wDev_Crypto_Conf-0x14>:
+   0:	00 08 f2 3f 	
+   4:	03 03 01 00 	
+   8:	00 00 00 10 	
+   c:	00 00 02 00 	
+  10:	04 08 f2 3f 	
+
+00000014 <wDev_Crypto_Conf>:
+  14:	742020        	extui	a2, a2, 0, 8
+  17:	743030        	extui	a3, a3, 0, 8
+  1a:	744040        	extui	a4, a4, 0, 8
+  1d:	fff961        	l32r	a6, 4 <wDev_Crypto_Conf-0x10>
+  20:	b57c      	movi.n	a5, -5
+  22:	62cc      	bnez.n	a2, 2c <wDev_Crypto_Conf+0x18>
+  24:	fff721        	l32r	a2, 0 <wDev_Crypto_Conf-0x14>
+  27:	000106        	j	2f <wDev_Crypto_Conf+0x1b>
+  2a:	00          	.byte 00
+  2b:	00          	.byte 00
+  2c:	fff921        	l32r	a2, 10 <wDev_Crypto_Conf-0x4>
+  2f:	0020c0        	memw
+  32:	0269      	s32i.n	a6, a2, 0
+  34:	105350        	and	a5, a3, a5
+  37:	0f1566        	bnei	a5, 1, 4a <wDev_Crypto_Conf+0x36>
+  3a:	0020c0        	memw
+  3d:	0258      	l32i.n	a5, a2, 0
+  3f:	fff231        	l32r	a3, 8 <wDev_Crypto_Conf-0xc>
+  42:	203530        	or	a3, a5, a3
+  45:	0020c0        	memw
+  48:	0239      	s32i.n	a3, a2, 0
+  4a:	e48c      	beqz.n	a4, 5c <wDev_Crypto_Conf+0x48>
+  4c:	0020c0        	memw
+  4f:	0248      	l32i.n	a4, a2, 0
+  51:	ffee31        	l32r	a3, c <wDev_Crypto_Conf-0x8>
+  54:	203430        	or	a3, a4, a3
+  57:	0020c0        	memw
+  5a:	0239      	s32i.n	a3, a2, 0
+  5c:	f00d      	ret.n
+
+Disassembly of section .text2.28:
+
+00000000 <wDev_Crypto_Disable-0x14>:
+   0:	00 00 00 00 	
+   4:	00 08 f2 3f 	
+   8:	00 00 03 00 	
+   c:	04 08 f2 3f 	
+  10:	0c 08 f2 3f 	
+
+00000014 <wDev_Crypto_Disable>:
+  14:	fffb31        	l32r	a3, 0 <wDev_Crypto_Disable-0x14>
+  17:	742020        	extui	a2, a2, 0, 8
+  1a:	a03230        	addx4	a3, a2, a3
+  1d:	9348      	l32i.n	a4, a3, 36
+  1f:	fffa31        	l32r	a3, 8 <wDev_Crypto_Disable-0xc>
+  22:	62cc      	bnez.n	a2, 2c <wDev_Crypto_Disable+0x18>
+  24:	fff821        	l32r	a2, 4 <wDev_Crypto_Disable-0x10>
+  27:	000106        	j	2f <wDev_Crypto_Disable+0x1b>
+  2a:	00          	.byte 00
+  2b:	00          	.byte 00
+  2c:	fff821        	l32r	a2, c <wDev_Crypto_Disable-0x8>
+  2f:	fff851        	l32r	a5, 10 <wDev_Crypto_Disable-0x4>
+  32:	0020c0        	memw
+  35:	0239      	s32i.n	a3, a2, 0
+  37:	0020c0        	memw
+  3a:	0538      	l32i.n	a3, a5, 0
+  3c:	f27c      	movi.n	a2, -1
+  3e:	302240        	xor	a2, a2, a4
+  41:	102230        	and	a2, a2, a3
+  44:	0020c0        	memw
+  47:	0529      	s32i.n	a2, a5, 0
+  49:	f00d      	ret.n
+
+Disassembly of section .text2.29:
+
+00000000 <wDev_AddRXBA-0x14>:
+   0:	54 01 f2 3f 	
+   4:	50 01 f2 3f 	
+   8:	58 01 f2 3f 	
+   c:	05 00 00 c0 	
+  10:	4c 01 f2 3f 	
+
+00000014 <wDev_AddRXBA>:
+  14:	010382        	l8ui	a8, a3, 1
+  17:	0003a2        	l8ui	a10, a3, 0
+  1a:	020372        	l8ui	a7, a3, 2
+  1d:	118880        	slli	a8, a8, 8
+  20:	117700        	slli	a7, a7, 16
+  23:	2098a0        	or	a9, a8, a10
+  26:	208790        	or	a8, a7, a9
+  29:	030372        	l8ui	a7, a3, 3
+  2c:	742020        	extui	a2, a2, 0, 8
+  2f:	017780        	slli	a7, a7, 24
+  32:	207780        	or	a7, a7, a8
+  35:	1182e0        	slli	a8, a2, 2
+  38:	c02280        	sub	a2, a2, a8
+  3b:	fff181        	l32r	a8, 0 <wDev_AddRXBA-0x14>
+  3e:	1122d0        	slli	a2, a2, 3
+  41:	828a      	add.n	a8, a2, a8
+  43:	0020c0        	memw
+  46:	0879      	s32i.n	a7, a8, 0
+  48:	050372        	l8ui	a7, a3, 5
+  4b:	040382        	l8ui	a8, a3, 4
+  4e:	ffed31        	l32r	a3, 4 <wDev_AddRXBA-0x10>
+  51:	117780        	slli	a7, a7, 8
+  54:	323a      	add.n	a3, a2, a3
+  56:	207780        	or	a7, a7, a8
+  59:	0020c0        	memw
+  5c:	0379      	s32i.n	a7, a3, 0
+  5e:	646060        	extui	a6, a6, 0, 7
+  61:	ffe931        	l32r	a3, 8 <wDev_AddRXBA-0xc>
+  64:	116630        	slli	a6, a6, 13
+  67:	b45050        	extui	a5, a5, 0, 12
+  6a:	323a      	add.n	a3, a2, a3
+  6c:	744040        	extui	a4, a4, 0, 8
+  6f:	205650        	or	a5, a6, a5
+  72:	0020c0        	memw
+  75:	0359      	s32i.n	a5, a3, 0
+  77:	114440        	slli	a4, a4, 12
+  7a:	ffe431        	l32r	a3, c <wDev_AddRXBA-0x8>
+  7d:	f44040        	extui	a4, a4, 0, 16
+  80:	204430        	or	a4, a4, a3
+  83:	ffe331        	l32r	a3, 10 <wDev_AddRXBA-0x4>
+  86:	223a      	add.n	a2, a2, a3
+  88:	0020c0        	memw
+  8b:	0249      	s32i.n	a4, a2, 0
+  8d:	f00d      	ret.n
+
+Disassembly of section .text2.30:
+
+00000000 <wDev_RemoveRXBA-0x10>:
+   0:	54 01 f2 3f 	
+   4:	50 01 f2 3f 	
+   8:	58 01 f2 3f 	
+   c:	4c 01 f2 3f 	
+
+00000010 <wDev_RemoveRXBA>:
+  10:	742020        	extui	a2, a2, 0, 8
+  13:	1132e0        	slli	a3, a2, 2
+  16:	c02230        	sub	a2, a2, a3
+  19:	fff941        	l32r	a4, 0 <wDev_RemoveRXBA-0x10>
+  1c:	1122d0        	slli	a2, a2, 3
+  1f:	030c      	movi.n	a3, 0
+  21:	424a      	add.n	a4, a2, a4
+  23:	0020c0        	memw
+  26:	0439      	s32i.n	a3, a4, 0
+  28:	fff741        	l32r	a4, 4 <wDev_RemoveRXBA-0xc>
+  2b:	424a      	add.n	a4, a2, a4
+  2d:	0020c0        	memw
+  30:	0439      	s32i.n	a3, a4, 0
+  32:	fff541        	l32r	a4, 8 <wDev_RemoveRXBA-0x8>
+  35:	424a      	add.n	a4, a2, a4
+  37:	0020c0        	memw
+  3a:	0439      	s32i.n	a3, a4, 0
+  3c:	fff441        	l32r	a4, c <wDev_RemoveRXBA-0x4>
+  3f:	224a      	add.n	a2, a2, a4
+  41:	0020c0        	memw
+  44:	0239      	s32i.n	a3, a2, 0
+  46:	f00d      	ret.n
+
+Disassembly of section .text2.31:
+
+00000000 <wDev_set_promiscuous_filter-0x4>:
+   0:	00 00 00 00 	
+
+00000004 <wDev_set_promiscuous_filter>:
+   4:	000242        	l8ui	a4, a2, 0
+   7:	fffe31        	l32r	a3, 0 <wDev_set_promiscuous_filter-0x4>
+   a:	010252        	l8ui	a5, a2, 1
+   d:	004342        	s8i	a4, a3, 0
+  10:	020242        	l8ui	a4, a2, 2
+  13:	014352        	s8i	a5, a3, 1
+  16:	030222        	l8ui	a2, a2, 3
+  19:	024342        	s8i	a4, a3, 2
+  1c:	034322        	s8i	a2, a3, 3
+  1f:	f00d      	ret.n
+
+Disassembly of section .text2.32:
+
+00000000 <wDev_get_promiscuous_filter-0x4>:
+   0:	00 00 00 00 	
+
+00000004 <wDev_get_promiscuous_filter>:
+   4:	ffff31        	l32r	a3, 0 <wDev_get_promiscuous_filter-0x4>
+   7:	000342        	l8ui	a4, a3, 0
+   a:	010352        	l8ui	a5, a3, 1
+   d:	004242        	s8i	a4, a2, 0
+  10:	020342        	l8ui	a4, a3, 2
+  13:	014252        	s8i	a5, a2, 1
+  16:	030332        	l8ui	a3, a3, 3
+  19:	024242        	s8i	a4, a2, 2
+  1c:	034232        	s8i	a3, a2, 3
+  1f:	f00d      	ret.n
+
+Disassembly of section .text2.33:
+
+00000000 <wDev_set_promiscuous_ctrl_filter-0x4>:
+   0:	00 00 00 00 	
+
+00000004 <wDev_set_promiscuous_ctrl_filter>:
+   4:	000242        	l8ui	a4, a2, 0
+   7:	fffe31        	l32r	a3, 0 <wDev_set_promiscuous_ctrl_filter-0x4>
+   a:	010252        	l8ui	a5, a2, 1
+   d:	004342        	s8i	a4, a3, 0
+  10:	020242        	l8ui	a4, a2, 2
+  13:	014352        	s8i	a5, a3, 1
+  16:	030222        	l8ui	a2, a2, 3
+  19:	024342        	s8i	a4, a3, 2
+  1c:	034322        	s8i	a2, a3, 3
+  1f:	f00d      	ret.n
+
+Disassembly of section .text2.34:
+
+00000000 <wDev_get_promiscuous_ctrl_filter-0x4>:
+   0:	00 00 00 00 	
+
+00000004 <wDev_get_promiscuous_ctrl_filter>:
+   4:	ffff31        	l32r	a3, 0 <wDev_get_promiscuous_ctrl_filter-0x4>
+   7:	000342        	l8ui	a4, a3, 0
+   a:	010352        	l8ui	a5, a3, 1
+   d:	004242        	s8i	a4, a2, 0
+  10:	020342        	l8ui	a4, a3, 2
+  13:	014252        	s8i	a5, a2, 1
+  16:	030332        	l8ui	a3, a3, 3
+  19:	024242        	s8i	a4, a2, 2
+  1c:	034232        	s8i	a3, a2, 3
+  1f:	f00d      	ret.n
+
+Disassembly of section .text2.35:
+
+00000000 <wdev_go_sniffer-0x5c>:
+   0:	00 00 00 00 	
+   4:	0c 00 f2 3f 	
+   8:	88 0c f2 3f 	
+   c:	00 00 04 00 	
+  10:	00 08 f2 3f 	
+  14:	00 00 00 03 	
+  18:	ff ff fe ff 	
+  1c:	04 08 f2 3f 	
+  20:	00 00 00 00 	
+  24:	5c 0c f2 3f 	
+  28:	3c 0c f2 3f 	
+  2c:	58 0c f2 3f 	
+  30:	00 00 01 00 	
+  34:	38 0c f2 3f 	
+  38:	00 00 00 00 	
+  3c:	18 0c f2 3f 	
+  40:	44 9d 00 60 	
+  44:	ff ff ff db 	
+  48:	98 3a 00 00 	
+  4c:	94 0c f2 3f 	
+	...
+
+0000005c <wdev_go_sniffer>:
+  5c:	ffe921        	l32r	a2, 0 <wdev_go_sniffer-0x5c>
+  5f:	f0c112        	addi	a1, a1, -16
+  62:	3109      	s32i.n	a0, a1, 12
+  64:	130c      	movi.n	a3, 1
+  66:	004232        	s8i	a3, a2, 0
+  69:	8238      	l32i.n	a3, a2, 32
+  6b:	ffe621        	l32r	a2, 4 <wdev_go_sniffer-0x58>
+  6e:	0020c0        	memw
+  71:	0239      	s32i.n	a3, a2, 0
+  73:	ffe531        	l32r	a3, 8 <wdev_go_sniffer-0x54>
+  76:	ffe521        	l32r	a2, c <wdev_go_sniffer-0x50>
+  79:	0020c0        	memw
+  7c:	0348      	l32i.n	a4, a3, 0
+  7e:	202420        	or	a2, a4, a2
+  81:	0020c0        	memw
+  84:	0329      	s32i.n	a2, a3, 0
+  86:	ffe231        	l32r	a3, 10 <wdev_go_sniffer-0x4c>
+  89:	ffe241        	l32r	a4, 14 <wdev_go_sniffer-0x48>
+  8c:	0020c0        	memw
+  8f:	0328      	l32i.n	a2, a3, 0
+  91:	202240        	or	a2, a2, a4
+  94:	0020c0        	memw
+  97:	0329      	s32i.n	a2, a3, 0
+  99:	0020c0        	memw
+  9c:	0358      	l32i.n	a5, a3, 0
+  9e:	ffde21        	l32r	a2, 18 <wdev_go_sniffer-0x44>
+  a1:	105520        	and	a5, a5, a2
+  a4:	0020c0        	memw
+  a7:	0359      	s32i.n	a5, a3, 0
+  a9:	ffdc31        	l32r	a3, 1c <wdev_go_sniffer-0x40>
+  ac:	0020c0        	memw
+  af:	0358      	l32i.n	a5, a3, 0
+  b1:	204540        	or	a4, a5, a4
+  b4:	0020c0        	memw
+  b7:	0349      	s32i.n	a4, a3, 0
+  b9:	0020c0        	memw
+  bc:	0348      	l32i.n	a4, a3, 0
+  be:	104420        	and	a4, a4, a2
+  c1:	0020c0        	memw
+  c4:	0349      	s32i.n	a4, a3, 0
+  c6:	ffd631        	l32r	a3, 20 <wdev_go_sniffer-0x3c>
+  c9:	ffd641        	l32r	a4, 24 <wdev_go_sniffer-0x38>
+  cc:	000332        	l8ui	a3, a3, 0
+  cf:	939c      	beqz.n	a3, ec <wdev_go_sniffer+0x90>
+  d1:	0020c0        	memw
+  d4:	0438      	l32i.n	a3, a4, 0
+  d6:	103320        	and	a3, a3, a2
+  d9:	0020c0        	memw
+  dc:	0439      	s32i.n	a3, a4, 0
+  de:	ffd231        	l32r	a3, 28 <wdev_go_sniffer-0x34>
+  e1:	0020c0        	memw
+  e4:	0348      	l32i.n	a4, a3, 0
+  e6:	102420        	and	a2, a4, a2
+  e9:	0006c6        	j	108 <wdev_go_sniffer+0xac>
+  ec:	ffd021        	l32r	a2, 2c <wdev_go_sniffer-0x30>
+  ef:	0020c0        	memw
+  f2:	0239      	s32i.n	a3, a2, 0
+  f4:	ffcf21        	l32r	a2, 30 <wdev_go_sniffer-0x2c>
+  f7:	0020c0        	memw
+  fa:	0429      	s32i.n	a2, a4, 0
+  fc:	ffce41        	l32r	a4, 34 <wdev_go_sniffer-0x28>
+  ff:	0020c0        	memw
+ 102:	006432        	s32i	a3, a4, 0
+ 105:	ffc831        	l32r	a3, 28 <wdev_go_sniffer-0x34>
+ 108:	0020c0        	memw
+ 10b:	006322        	s32i	a2, a3, 0
+ 10e:	ffd001        	l32r	a0, 50 <wdev_go_sniffer-0xc>
+ 111:	0000c0        	callx0	a0
+ 114:	ffc931        	l32r	a3, 38 <wdev_go_sniffer-0x24>
+ 117:	c40c      	movi.n	a4, 12
+ 119:	0328      	l32i.n	a2, a3, 0
+ 11b:	202420        	or	a2, a4, a2
+ 11e:	006322        	s32i	a2, a3, 0
+ 121:	ffc631        	l32r	a3, 3c <wdev_go_sniffer-0x20>
+ 124:	0020c0        	memw
+ 127:	006322        	s32i	a2, a3, 0
+ 12a:	ffca01        	l32r	a0, 54 <wdev_go_sniffer-0x8>
+ 12d:	0000c0        	callx0	a0
+ 130:	ffc431        	l32r	a3, 40 <wdev_go_sniffer-0x1c>
+ 133:	ffc421        	l32r	a2, 44 <wdev_go_sniffer-0x18>
+ 136:	0020c0        	memw
+ 139:	0348      	l32i.n	a4, a3, 0
+ 13b:	102420        	and	a2, a4, a2
+ 13e:	0020c0        	memw
+ 141:	0329      	s32i.n	a2, a3, 0
+ 143:	ffc121        	l32r	a2, 48 <wdev_go_sniffer-0x14>
+ 146:	ffc401        	l32r	a0, 58 <wdev_go_sniffer-0x4>
+ 149:	0000c0        	callx0	a0
+ 14c:	ffc031        	l32r	a3, 4c <wdev_go_sniffer-0x10>
+ 14f:	e27c      	movi.n	a2, -2
+ 151:	0020c0        	memw
+ 154:	0348      	l32i.n	a4, a3, 0
+ 156:	3108      	l32i.n	a0, a1, 12
+ 158:	102420        	and	a2, a4, a2
+ 15b:	0020c0        	memw
+ 15e:	0329      	s32i.n	a2, a3, 0
+ 160:	10c112        	addi	a1, a1, 16
+ 163:	f00d      	ret.n
+
+Disassembly of section .text2.36:
+
+00000000 <wdev_disable_unicast_pkt-0x28>:
+   0:	48 0c f2 3f 	
+   4:	4c 0c f2 3f 	
+   8:	ff ff 00 00 	
+   c:	58 0c f2 3f 	
+  10:	5c 0c f2 3f 	
+  14:	ff ff 01 00 	
+  18:	28 0c f2 3f 	
+  1c:	2c 0c f2 3f 	
+  20:	38 0c f2 3f 	
+  24:	6c 00 f2 3f 	
+
+00000028 <wdev_disable_unicast_pkt>:
+  28:	fff631        	l32r	a3, 0 <wdev_disable_unicast_pkt-0x28>
+  2b:	f27c      	movi.n	a2, -1
+  2d:	0020c0        	memw
+  30:	0329      	s32i.n	a2, a3, 0
+  32:	fff441        	l32r	a4, 4 <wdev_disable_unicast_pkt-0x24>
+  35:	fff431        	l32r	a3, 8 <wdev_disable_unicast_pkt-0x20>
+  38:	fff651        	l32r	a5, 10 <wdev_disable_unicast_pkt-0x18>
+  3b:	0020c0        	memw
+  3e:	0439      	s32i.n	a3, a4, 0
+  40:	fff341        	l32r	a4, c <wdev_disable_unicast_pkt-0x1c>
+  43:	0020c0        	memw
+  46:	0429      	s32i.n	a2, a4, 0
+  48:	fff341        	l32r	a4, 14 <wdev_disable_unicast_pkt-0x14>
+  4b:	0020c0        	memw
+  4e:	0549      	s32i.n	a4, a5, 0
+  50:	fff251        	l32r	a5, 18 <wdev_disable_unicast_pkt-0x10>
+  53:	0020c0        	memw
+  56:	0529      	s32i.n	a2, a5, 0
+  58:	fff151        	l32r	a5, 1c <wdev_disable_unicast_pkt-0xc>
+  5b:	0020c0        	memw
+  5e:	0539      	s32i.n	a3, a5, 0
+  60:	fff031        	l32r	a3, 20 <wdev_disable_unicast_pkt-0x8>
+  63:	0020c0        	memw
+  66:	0329      	s32i.n	a2, a3, 0
+  68:	ffef21        	l32r	a2, 24 <wdev_disable_unicast_pkt-0x4>
+  6b:	0020c0        	memw
+  6e:	0349      	s32i.n	a4, a3, 0
+  70:	0020c0        	memw
+  73:	0248      	l32i.n	a4, a2, 0
+  75:	130c      	movi.n	a3, 1
+  77:	203430        	or	a3, a4, a3
+  7a:	0020c0        	memw
+  7d:	0239      	s32i.n	a3, a2, 0
+  7f:	0020c0        	memw
+  82:	0248      	l32i.n	a4, a2, 0
+  84:	230c      	movi.n	a3, 2
+  86:	203430        	or	a3, a4, a3
+  89:	0020c0        	memw
+  8c:	0239      	s32i.n	a3, a2, 0
+  8e:	f00d      	ret.n
+
+Disassembly of section .text2.37:
+
+00000000 <wdev_set_sniffer_addr-0x8>:
+   0:	6c 00 f2 3f 	
+   4:	00 00 00 00 	
+
+00000008 <wdev_set_sniffer_addr>:
+   8:	fffe31        	l32r	a3, 0 <wdev_set_sniffer_addr-0x8>
+   b:	f0c112        	addi	a1, a1, -16
+   e:	0020c0        	memw
+  11:	0358      	l32i.n	a5, a3, 0
+  13:	140c      	movi.n	a4, 1
+  15:	3109      	s32i.n	a0, a1, 12
+  17:	204540        	or	a4, a5, a4
+  1a:	0020c0        	memw
+  1d:	0349      	s32i.n	a4, a3, 0
+  1f:	0020c0        	memw
+  22:	0358      	l32i.n	a5, a3, 0
+  24:	240c      	movi.n	a4, 2
+  26:	204540        	or	a4, a5, a4
+  29:	0020c0        	memw
+  2c:	0349      	s32i.n	a4, a3, 0
+  2e:	0020c0        	memw
+  31:	0358      	l32i.n	a5, a3, 0
+  33:	440c      	movi.n	a4, 4
+  35:	204540        	or	a4, a5, a4
+  38:	0020c0        	memw
+  3b:	0349      	s32i.n	a4, a3, 0
+  3d:	023d      	mov.n	a3, a2
+  3f:	00a022        	movi	a2, 0
+  42:	fff001        	l32r	a0, 4 <wdev_set_sniffer_addr-0x4>
+  45:	0000c0        	callx0	a0
+  48:	3108      	l32i.n	a0, a1, 12
+  4a:	10c112        	addi	a1, a1, 16
+  4d:	f00d      	ret.n
+
+Disassembly of section .text2.38:
+
+00000000 <wdev_exit_sniffer-0x58>:
+   0:	00 00 00 00 	
+   4:	94 0c f2 3f 	
+   8:	44 9d 00 60 	
+   c:	00 00 00 24 	
+  10:	00 00 00 00 	
+  14:	18 0c f2 3f 	
+  18:	58 0c f2 3f 	
+  1c:	5c 0c f2 3f 	
+  20:	ff ff 01 00 	
+  24:	38 0c f2 3f 	
+  28:	3c 0c f2 3f 	
+  2c:	ff ff 00 00 	
+  30:	00 08 f2 3f 	
+  34:	ff ff ff fc 	
+  38:	00 00 01 00 	
+  3c:	04 08 f2 3f 	
+  40:	88 0c f2 3f 	
+  44:	ff ff fb ff 	
+  48:	00 00 00 00 	
+  4c:	0c 00 f2 3f 	
+	...
+
+00000058 <wdev_exit_sniffer>:
+  58:	f0c112        	addi	a1, a1, -16
+  5b:	21c9      	s32i.n	a12, a1, 8
+  5d:	ffe8c1        	l32r	a12, 0 <wdev_exit_sniffer-0x58>
+  60:	3109      	s32i.n	a0, a1, 12
+  62:	000c22        	l8ui	a2, a12, 0
+  65:	0d3216        	beqz	a2, 13c <wdev_exit_sniffer+0xe4>
+  68:	ffe731        	l32r	a3, 4 <wdev_exit_sniffer-0x54>
+  6b:	120c      	movi.n	a2, 1
+  6d:	0020c0        	memw
+  70:	0348      	l32i.n	a4, a3, 0
+  72:	202420        	or	a2, a4, a2
+  75:	0020c0        	memw
+  78:	0329      	s32i.n	a2, a3, 0
+  7a:	ffe331        	l32r	a3, 8 <wdev_exit_sniffer-0x50>
+  7d:	ffe321        	l32r	a2, c <wdev_exit_sniffer-0x4c>
+  80:	0020c0        	memw
+  83:	002342        	l32i	a4, a3, 0
+  86:	202420        	or	a2, a4, a2
+  89:	0020c0        	memw
+  8c:	006322        	s32i	a2, a3, 0
+  8f:	fff001        	l32r	a0, 50 <wdev_exit_sniffer-0x8>
+  92:	0000c0        	callx0	a0
+  95:	ffde31        	l32r	a3, 10 <wdev_exit_sniffer-0x48>
+  98:	347c      	movi.n	a4, -13
+  9a:	0328      	l32i.n	a2, a3, 0
+  9c:	102420        	and	a2, a4, a2
+  9f:	0329      	s32i.n	a2, a3, 0
+  a1:	ffdc31        	l32r	a3, 14 <wdev_exit_sniffer-0x44>
+  a4:	0020c0        	memw
+  a7:	006322        	s32i	a2, a3, 0
+  aa:	ffea01        	l32r	a0, 54 <wdev_exit_sniffer-0x4>
+  ad:	0000c0        	callx0	a0
+  b0:	ffda31        	l32r	a3, 18 <wdev_exit_sniffer-0x40>
+  b3:	f27c      	movi.n	a2, -1
+  b5:	0020c0        	memw
+  b8:	0329      	s32i.n	a2, a3, 0
+  ba:	ffd941        	l32r	a4, 20 <wdev_exit_sniffer-0x38>
+  bd:	ffd731        	l32r	a3, 1c <wdev_exit_sniffer-0x3c>
+  c0:	0020c0        	memw
+  c3:	0349      	s32i.n	a4, a3, 0
+  c5:	ffd731        	l32r	a3, 24 <wdev_exit_sniffer-0x34>
+  c8:	ffdb41        	l32r	a4, 34 <wdev_exit_sniffer-0x24>
+  cb:	0020c0        	memw
+  ce:	0329      	s32i.n	a2, a3, 0
+  d0:	ffd731        	l32r	a3, 2c <wdev_exit_sniffer-0x2c>
+  d3:	ffd521        	l32r	a2, 28 <wdev_exit_sniffer-0x30>
+  d6:	0020c0        	memw
+  d9:	0239      	s32i.n	a3, a2, 0
+  db:	ffd521        	l32r	a2, 30 <wdev_exit_sniffer-0x28>
+  de:	0020c0        	memw
+  e1:	0238      	l32i.n	a3, a2, 0
+  e3:	103340        	and	a3, a3, a4
+  e6:	0020c0        	memw
+  e9:	0239      	s32i.n	a3, a2, 0
+  eb:	0020c0        	memw
+  ee:	0258      	l32i.n	a5, a2, 0
+  f0:	ffd231        	l32r	a3, 38 <wdev_exit_sniffer-0x20>
+  f3:	205530        	or	a5, a5, a3
+  f6:	0020c0        	memw
+  f9:	0259      	s32i.n	a5, a2, 0
+  fb:	ffd021        	l32r	a2, 3c <wdev_exit_sniffer-0x1c>
+  fe:	0020c0        	memw
+ 101:	0258      	l32i.n	a5, a2, 0
+ 103:	104540        	and	a4, a5, a4
+ 106:	0020c0        	memw
+ 109:	0249      	s32i.n	a4, a2, 0
+ 10b:	0020c0        	memw
+ 10e:	0248      	l32i.n	a4, a2, 0
+ 110:	203430        	or	a3, a4, a3
+ 113:	0020c0        	memw
+ 116:	0239      	s32i.n	a3, a2, 0
+ 118:	ffca31        	l32r	a3, 40 <wdev_exit_sniffer-0x18>
+ 11b:	ffca21        	l32r	a2, 44 <wdev_exit_sniffer-0x14>
+ 11e:	0020c0        	memw
+ 121:	0348      	l32i.n	a4, a3, 0
+ 123:	102420        	and	a2, a4, a2
+ 126:	0020c0        	memw
+ 129:	0329      	s32i.n	a2, a3, 0
+ 12b:	ffc821        	l32r	a2, 4c <wdev_exit_sniffer-0xc>
+ 12e:	ffc631        	l32r	a3, 48 <wdev_exit_sniffer-0x10>
+ 131:	0020c0        	memw
+ 134:	0239      	s32i.n	a3, a2, 0
+ 136:	00a022        	movi	a2, 0
+ 139:	004c22        	s8i	a2, a12, 0
+ 13c:	3108      	l32i.n	a0, a1, 12
+ 13e:	21c8      	l32i.n	a12, a1, 8
+ 140:	10c112        	addi	a1, a1, 16
+ 143:	f00d      	ret.n
+
+Disassembly of section .text2.39:
+
+00000000 <esp_wifi_set_promiscuous_data_len-0x4>:
+   0:	00 00 00 00 	
+
+00000004 <esp_wifi_set_promiscuous_data_len>:
+   4:	dca542        	movi	a4, 0x5dc
+   7:	fffe31        	l32r	a3, 0 <esp_wifi_set_promiscuous_data_len-0x4>
+   a:	03b427        	bgeu	a4, a2, 11 <esp_wifi_set_promiscuous_data_len+0xd>
+   d:	0349      	s32i.n	a4, a3, 0
+   f:	f00d      	ret.n
+  11:	0329      	s32i.n	a2, a3, 0
+  13:	f00d      	ret.n
+
+Disassembly of section .text2.40:
+
+00000000 <esp_wifi_get_promiscuous_data_len-0x4>:
+   0:	00 00 00 00 	
+
+00000004 <esp_wifi_get_promiscuous_data_len>:
+   4:	528c      	beqz.n	a2, d <esp_wifi_get_promiscuous_data_len+0x9>
+   6:	fffe31        	l32r	a3, 0 <esp_wifi_get_promiscuous_data_len-0x4>
+   9:	0338      	l32i.n	a3, a3, 0
+   b:	0239      	s32i.n	a3, a2, 0
+   d:	f00d      	ret.n
+
+Disassembly of section .text2.41:
+
+00000000 <esp_wifi_set_promiscuous_len_filter-0x8>:
+	...
+
+00000008 <esp_wifi_set_promiscuous_len_filter>:
+   8:	dca552        	movi	a5, 0x5dc
+   b:	fffd41        	l32r	a4, 0 <esp_wifi_set_promiscuous_len_filter-0x8>
+   e:	04b537        	bgeu	a5, a3, 16 <esp_wifi_set_promiscuous_len_filter+0xe>
+  11:	0459      	s32i.n	a5, a4, 0
+  13:	000046        	j	18 <esp_wifi_set_promiscuous_len_filter+0x10>
+  16:	0439      	s32i.n	a3, a4, 0
+  18:	fffb31        	l32r	a3, 4 <esp_wifi_set_promiscuous_len_filter-0x4>
+  1b:	0329      	s32i.n	a2, a3, 0
+  1d:	f00d      	ret.n
+
+Disassembly of section .text2.42:
+
+00000000 <esp_wifi_get_promiscuous_len_filter-0x4>:
+   0:	00 00 00 00 	
+
+00000004 <esp_wifi_get_promiscuous_len_filter>:
+   4:	160c      	movi.n	a6, 1
+   6:	050c      	movi.n	a5, 0
+   8:	835620        	moveqz	a5, a6, a2
+   b:	744050        	extui	a4, a5, 0, 8
+   e:	c4cc      	bnez.n	a4, 1e <esp_wifi_get_promiscuous_len_filter+0x1a>
+  10:	834630        	moveqz	a4, a6, a3
+  13:	74cc      	bnez.n	a4, 1e <esp_wifi_get_promiscuous_len_filter+0x1a>
+  15:	fffa41        	l32r	a4, 0 <esp_wifi_get_promiscuous_len_filter-0x4>
+  18:	0448      	l32i.n	a4, a4, 0
+  1a:	0249      	s32i.n	a4, a2, 0
+  1c:	0349      	s32i.n	a4, a3, 0
+  1e:	f00d      	ret.n
+
+Disassembly of section .text2.43:
+
+00000000 <esp_wifi_set_recv_data_frame_payload-0x4>:
+   0:	00 00 00 00 	
+
+00000004 <esp_wifi_set_recv_data_frame_payload>:
+   4:	ffff31        	l32r	a3, 0 <esp_wifi_set_recv_data_frame_payload-0x4>
+   7:	004322        	s8i	a2, a3, 0
+   a:	020c      	movi.n	a2, 0
+   c:	f00d      	ret.n
+
+Disassembly of section .text2.44:
+
+00000000 <esp_wifi_get_recv_data_frame_payload-0x4>:
+   0:	00 00 00 00 	
+
+00000004 <esp_wifi_get_recv_data_frame_payload>:
+   4:	ffff31        	l32r	a3, 0 <esp_wifi_get_recv_data_frame_payload-0x4>
+   7:	000332        	l8ui	a3, a3, 0
+   a:	004232        	s8i	a3, a2, 0
+   d:	020c      	movi.n	a2, 0
+   f:	f00d      	ret.n
+
+Disassembly of section .text2.55:
+
+00000000 <wdev_reg_store>:
+   0:	c03320        	sub	a3, a3, a2
+   3:	000286        	j	11 <wdev_reg_store+0x11>
+   6:	00          	.byte 00
+   7:	00          	.byte 00
+   8:	0020c0        	memw
+   b:	0558      	l32i.n	a5, a5, 0
+   d:	0259      	s32i.n	a5, a2, 0
+   f:	224b      	addi.n	a2, a2, 4
+  11:	440b      	addi.n	a4, a4, -1
+  13:	523a      	add.n	a5, a2, a3
+  15:	ef0466        	bnei	a4, -1, 8 <wdev_reg_store+0x8>
+  18:	f00d      	ret.n
+
+Disassembly of section .text2.56:
+
+00000000 <wdev_reg_restore>:
+   0:	c02230        	sub	a2, a2, a3
+   3:	000206        	j	f <wdev_reg_restore+0xf>
+   6:	0368      	l32i.n	a6, a3, 0
+   8:	334b      	addi.n	a3, a3, 4
+   a:	0020c0        	memw
+   d:	0569      	s32i.n	a6, a5, 0
+   f:	440b      	addi.n	a4, a4, -1
+  11:	532a      	add.n	a5, a3, a2
+  13:	ef0466        	bnei	a4, -1, 6 <wdev_reg_restore+0x6>
+  16:	f00d      	ret.n
+
+Disassembly of section .text2.57:
+
+00000000 <wdev_hw_mac_reset-0x7c>:
+   0:	58 01 f2 3f 	
+   4:	91 0b 00 00 	
+   8:	00 00 00 00 	
+   c:	04 00 f2 3f 	
+  10:	ff ff ff 7f 	
+  14:	00 00 f2 3f 	
+  18:	00 04 f2 3f 	
+  1c:	00 08 f2 3f 	
+  20:	00 0c f2 3f 	
+  24:	00 10 f2 3f 	
+  28:	98 00 f2 3f 	
+  2c:	48 0d 00 60 	
+  30:	70 0c f2 3f 	
+  34:	00 f0 ff ff 	
+  38:	78 0c f2 3f 	
+  3c:	78 01 f2 3f 	
+  40:	ed 0b 00 00 	
+  44:	00 00 00 80 	
+	...
+  74:	80 00 00 00 	
+  78:	00 00 00 00 	
+
+0000007c <wdev_hw_mac_reset>:
+  7c:	b0c112        	addi	a1, a1, -80
+  7f:	1161d2        	s32i	a13, a1, 68
+  82:	ffe1d1        	l32r	a13, 8 <wdev_hw_mac_reset-0x74>
+  85:	ffdf51        	l32r	a5, 4 <wdev_hw_mac_reset-0x78>
+  88:	0d4d      	mov.n	a4, a13
+  8a:	230c      	movi.n	a3, 2
+  8c:	69a122        	movi	a2, 0x169
+  8f:	1261c2        	s32i	a12, a1, 72
+  92:	136102        	s32i	a0, a1, 76
+  95:	1061e2        	s32i	a14, a1, 64
+  98:	f1f9      	s32i.n	a15, a1, 60
+  9a:	ffeb01        	l32r	a0, 48 <wdev_hw_mac_reset-0x34>
+  9d:	0000c0        	callx0	a0
+  a0:	02cd      	mov.n	a12, a2
+  a2:	17f216        	beqz	a2, 225 <wdev_hw_mac_reset+0x1a9>
+  a5:	ffd931        	l32r	a3, c <wdev_hw_mac_reset-0x70>
+  a8:	ffda21        	l32r	a2, 10 <wdev_hw_mac_reset-0x6c>
+  ab:	0020c0        	memw
+  ae:	0348      	l32i.n	a4, a3, 0
+  b0:	dca1e2        	movi	a14, 0x1dc
+  b3:	102420        	and	a2, a4, a2
+  b6:	0020c0        	memw
+  b9:	0329      	s32i.n	a2, a3, 0
+  bb:	ffd631        	l32r	a3, 14 <wdev_hw_mac_reset-0x68>
+  be:	77a042        	movi	a4, 119
+  c1:	0c2d      	mov.n	a2, a12
+  c3:	ffe201        	l32r	a0, 4c <wdev_hw_mac_reset-0x30>
+  c6:	0000c0        	callx0	a0
+  c9:	ffd331        	l32r	a3, 18 <wdev_hw_mac_reset-0x64>
+  cc:	ecea      	add.n	a14, a12, a14
+  ce:	940c      	movi.n	a4, 9
+  d0:	202ee0        	or	a2, a14, a14
+  d3:	ffdf01        	l32r	a0, 50 <wdev_hw_mac_reset-0x2c>
+  d6:	0000c0        	callx0	a0
+  d9:	ffd031        	l32r	a3, 1c <wdev_hw_mac_reset-0x60>
+  dc:	02dcf2        	addmi	a15, a12, 0x200
+  df:	c40c      	movi.n	a4, 12
+  e1:	0f2d      	mov.n	a2, a15
+  e3:	ffdc01        	l32r	a0, 54 <wdev_hw_mac_reset-0x28>
+  e6:	0000c0        	callx0	a0
+  e9:	30a2d2        	movi	a13, 0x230
+  ec:	ffcd31        	l32r	a3, 20 <wdev_hw_mac_reset-0x5c>
+  ef:	dcda      	add.n	a13, a12, a13
+  f1:	96a042        	movi	a4, 150
+  f4:	0d2d      	mov.n	a2, a13
+  f6:	ffd801        	l32r	a0, 58 <wdev_hw_mac_reset-0x24>
+  f9:	0000c0        	callx0	a0
+  fc:	ffca31        	l32r	a3, 24 <wdev_hw_mac_reset-0x58>
+  ff:	88a422        	movi	a2, 0x488
+ 102:	802c20        	add	a2, a12, a2
+ 105:	47a042        	movi	a4, 71
+ 108:	8129      	s32i.n	a2, a1, 32
+ 10a:	ffd401        	l32r	a0, 5c <wdev_hw_mac_reset-0x20>
+ 10d:	0000c0        	callx0	a0
+ 110:	ffbc21        	l32r	a2, 0 <wdev_hw_mac_reset-0x7c>
+ 113:	ffc561        	l32r	a6, 28 <wdev_hw_mac_reset-0x54>
+ 116:	205110        	or	a5, a1, a1
+ 119:	203110        	or	a3, a1, a1
+ 11c:	0020c0        	memw
+ 11f:	0248      	l32i.n	a4, a2, 0
+ 121:	e8c222        	addi	a2, a2, -24
+ 124:	b54440        	extui	a4, a4, 20, 12
+ 127:	0349      	s32i.n	a4, a3, 0
+ 129:	334b      	addi.n	a3, a3, 4
+ 12b:	ed9267        	bne	a2, a6, 11c <wdev_hw_mac_reset+0xa0>
+ 12e:	ffbf21        	l32r	a2, 2c <wdev_hw_mac_reset-0x50>
+ 131:	230c      	movi.n	a3, 2
+ 133:	0020c0        	memw
+ 136:	0248      	l32i.n	a4, a2, 0
+ 138:	203430        	or	a3, a4, a3
+ 13b:	0020c0        	memw
+ 13e:	0239      	s32i.n	a3, a2, 0
+ 140:	0020c0        	memw
+ 143:	0248      	l32i.n	a4, a2, 0
+ 145:	d37c      	movi.n	a3, -3
+ 147:	103430        	and	a3, a4, a3
+ 14a:	0020c0        	memw
+ 14d:	0239      	s32i.n	a3, a2, 0
+ 14f:	ffb831        	l32r	a3, 30 <wdev_hw_mac_reset-0x4c>
+ 152:	f0a022        	movi	a2, 240
+ 155:	0020c0        	memw
+ 158:	0348      	l32i.n	a4, a3, 0
+ 15a:	202420        	or	a2, a4, a2
+ 15d:	0020c0        	memw
+ 160:	006322        	s32i	a2, a3, 0
+ 163:	ffac21        	l32r	a2, 14 <wdev_hw_mac_reset-0x68>
+ 166:	77a042        	movi	a4, 119
+ 169:	203cc0        	or	a3, a12, a12
+ 16c:	9159      	s32i.n	a5, a1, 36
+ 16e:	ffbc01        	l32r	a0, 60 <wdev_hw_mac_reset-0x1c>
+ 171:	0000c0        	callx0	a0
+ 174:	ffa921        	l32r	a2, 18 <wdev_hw_mac_reset-0x64>
+ 177:	940c      	movi.n	a4, 9
+ 179:	0e3d      	mov.n	a3, a14
+ 17b:	ffba01        	l32r	a0, 64 <wdev_hw_mac_reset-0x18>
+ 17e:	0000c0        	callx0	a0
+ 181:	ffa621        	l32r	a2, 1c <wdev_hw_mac_reset-0x60>
+ 184:	0ca042        	movi	a4, 12
+ 187:	203ff0        	or	a3, a15, a15
+ 18a:	ffb701        	l32r	a0, 68 <wdev_hw_mac_reset-0x14>
+ 18d:	0000c0        	callx0	a0
+ 190:	ffa421        	l32r	a2, 20 <wdev_hw_mac_reset-0x5c>
+ 193:	96a042        	movi	a4, 150
+ 196:	0d3d      	mov.n	a3, a13
+ 198:	ffb501        	l32r	a0, 6c <wdev_hw_mac_reset-0x10>
+ 19b:	0000c0        	callx0	a0
+ 19e:	ffa121        	l32r	a2, 24 <wdev_hw_mac_reset-0x58>
+ 1a1:	082132        	l32i	a3, a1, 32
+ 1a4:	47a042        	movi	a4, 71
+ 1a7:	ffb201        	l32r	a0, 70 <wdev_hw_mac_reset-0xc>
+ 1aa:	0000c0        	callx0	a0
+ 1ad:	ff9421        	l32r	a2, 0 <wdev_hw_mac_reset-0x7c>
+ 1b0:	ffa171        	l32r	a7, 34 <wdev_hw_mac_reset-0x48>
+ 1b3:	ff9d61        	l32r	a6, 28 <wdev_hw_mac_reset-0x54>
+ 1b6:	9158      	l32i.n	a5, a1, 36
+ 1b8:	0020c0        	memw
+ 1bb:	0238      	l32i.n	a3, a2, 0
+ 1bd:	0548      	l32i.n	a4, a5, 0
+ 1bf:	103370        	and	a3, a3, a7
+ 1c2:	b44040        	extui	a4, a4, 0, 12
+ 1c5:	203430        	or	a3, a4, a3
+ 1c8:	0020c0        	memw
+ 1cb:	0239      	s32i.n	a3, a2, 0
+ 1cd:	e8c222        	addi	a2, a2, -24
+ 1d0:	554b      	addi.n	a5, a5, 4
+ 1d2:	e29267        	bne	a2, a6, 1b8 <wdev_hw_mac_reset+0x13c>
+ 1d5:	ff9821        	l32r	a2, 38 <wdev_hw_mac_reset-0x44>
+ 1d8:	030c      	movi.n	a3, 0
+ 1da:	0020c0        	memw
+ 1dd:	0239      	s32i.n	a3, a2, 0
+ 1df:	ff9721        	l32r	a2, 3c <wdev_hw_mac_reset-0x40>
+ 1e2:	230c      	movi.n	a3, 2
+ 1e4:	0020c0        	memw
+ 1e7:	006232        	s32i	a3, a2, 0
+ 1ea:	ff9131        	l32r	a3, 30 <wdev_hw_mac_reset-0x4c>
+ 1ed:	0faf22        	movi	a2, -241
+ 1f0:	0020c0        	memw
+ 1f3:	002342        	l32i	a4, a3, 0
+ 1f6:	102420        	and	a2, a4, a2
+ 1f9:	0020c0        	memw
+ 1fc:	0329      	s32i.n	a2, a3, 0
+ 1fe:	ff9d01        	l32r	a0, 74 <wdev_hw_mac_reset-0x8>
+ 201:	0000c0        	callx0	a0
+ 204:	ff8f41        	l32r	a4, 40 <wdev_hw_mac_reset-0x3c>
+ 207:	ff8031        	l32r	a3, 8 <wdev_hw_mac_reset-0x74>
+ 20a:	0c2d      	mov.n	a2, a12
+ 20c:	ff9b01        	l32r	a0, 78 <wdev_hw_mac_reset-0x4>
+ 20f:	0000c0        	callx0	a0
+ 212:	ff7e31        	l32r	a3, c <wdev_hw_mac_reset-0x70>
+ 215:	ff8b21        	l32r	a2, 44 <wdev_hw_mac_reset-0x38>
+ 218:	0020c0        	memw
+ 21b:	0348      	l32i.n	a4, a3, 0
+ 21d:	202420        	or	a2, a4, a2
+ 220:	0020c0        	memw
+ 223:	0329      	s32i.n	a2, a3, 0
+ 225:	132102        	l32i	a0, a1, 76
+ 228:	1221c2        	l32i	a12, a1, 72
+ 22b:	1121d2        	l32i	a13, a1, 68
+ 22e:	1021e2        	l32i	a14, a1, 64
+ 231:	f1f8      	l32i.n	a15, a1, 60
+ 233:	50c112        	addi	a1, a1, 80
+ 236:	f00d      	ret.n
+
+Disassembly of section .text2.58:
+
+00000000 <wdev_print_mac-0x3c>:
+   0:	01 0c 00 00 	
+   4:	00 00 00 00 	
+   8:	00 00 f2 3f 	
+   c:	00 04 f2 3f 	
+  10:	00 08 f2 3f 	
+  14:	00 0c f2 3f 	
+  18:	00 10 f2 3f 	
+  1c:	12 0c 00 00 	
+	...
+
+0000003c <wdev_print_mac>:
+  3c:	f0c112        	addi	a1, a1, -16
+  3f:	11d9      	s32i.n	a13, a1, 4
+  41:	fff0d1        	l32r	a13, 4 <wdev_print_mac-0x38>
+  44:	ffef51        	l32r	a5, 0 <wdev_print_mac-0x3c>
+  47:	0d4d      	mov.n	a4, a13
+  49:	230c      	movi.n	a3, 2
+  4b:	69a122        	movi	a2, 0x169
+  4e:	21c9      	s32i.n	a12, a1, 8
+  50:	3109      	s32i.n	a0, a1, 12
+  52:	fff301        	l32r	a0, 20 <wdev_print_mac-0x1c>
+  55:	0000c0        	callx0	a0
+  58:	02cd      	mov.n	a12, a2
+  5a:	058216        	beqz	a2, b6 <wdev_print_mac+0x7a>
+  5d:	ffea31        	l32r	a3, 8 <wdev_print_mac-0x34>
+  60:	77a042        	movi	a4, 119
+  63:	fff001        	l32r	a0, 24 <wdev_print_mac-0x18>
+  66:	0000c0        	callx0	a0
+  69:	ffe831        	l32r	a3, c <wdev_print_mac-0x30>
+  6c:	dca122        	movi	a2, 0x1dc
+  6f:	940c      	movi.n	a4, 9
+  71:	2c2a      	add.n	a2, a12, a2
+  73:	ffed01        	l32r	a0, 28 <wdev_print_mac-0x14>
+  76:	0000c0        	callx0	a0
+  79:	ffe531        	l32r	a3, 10 <wdev_print_mac-0x2c>
+  7c:	0ca042        	movi	a4, 12
+  7f:	02dc22        	addmi	a2, a12, 0x200
+  82:	ffea01        	l32r	a0, 2c <wdev_print_mac-0x10>
+  85:	0000c0        	callx0	a0
+  88:	ffe331        	l32r	a3, 14 <wdev_print_mac-0x28>
+  8b:	30a222        	movi	a2, 0x230
+  8e:	96a042        	movi	a4, 150
+  91:	2c2a      	add.n	a2, a12, a2
+  93:	ffe701        	l32r	a0, 30 <wdev_print_mac-0xc>
+  96:	0000c0        	callx0	a0
+  99:	ffdf31        	l32r	a3, 18 <wdev_print_mac-0x24>
+  9c:	88a422        	movi	a2, 0x488
+  9f:	744c      	movi.n	a4, 71
+  a1:	2c2a      	add.n	a2, a12, a2
+  a3:	ffe401        	l32r	a0, 34 <wdev_print_mac-0x8>
+  a6:	0000c0        	callx0	a0
+  a9:	ffdc41        	l32r	a4, 1c <wdev_print_mac-0x20>
+  ac:	0d3d      	mov.n	a3, a13
+  ae:	0c2d      	mov.n	a2, a12
+  b0:	ffe201        	l32r	a0, 38 <wdev_print_mac-0x4>
+  b3:	0000c0        	callx0	a0
+  b6:	3108      	l32i.n	a0, a1, 12
+  b8:	21c8      	l32i.n	a12, a1, 8
+  ba:	11d8      	l32i.n	a13, a1, 4
+  bc:	10c112        	addi	a1, a1, 16
+  bf:	f00d      	ret.n
+
+Disassembly of section .text2.59:
+
+00000000 <wdev_dbg_reg-0x1fc>:
+   0:	00 0c f2 3f 	
+   4:	23 00 00 00 	
+   8:	a7 00 00 00 	
+   c:	7c 01 f2 3f 	
+  10:	c5 00 00 00 	
+  14:	80 01 f2 3f 	
+  18:	f1 00 00 00 	
+  1c:	84 01 f2 3f 	
+  20:	1e 01 00 00 	
+  24:	88 01 f2 3f 	
+  28:	4a 01 00 00 	
+  2c:	8c 01 f2 3f 	
+  30:	72 01 00 00 	
+  34:	90 01 f2 3f 	
+  38:	9d 01 00 00 	
+  3c:	94 01 f2 3f 	
+  40:	c9 01 00 00 	
+  44:	98 01 f2 3f 	
+  48:	f6 01 00 00 	
+  4c:	9c 01 f2 3f 	
+  50:	2a 02 00 00 	
+  54:	a0 01 f2 3f 	
+  58:	57 02 00 00 	
+  5c:	a4 01 f2 3f 	
+  60:	89 02 00 00 	
+  64:	a8 01 f2 3f 	
+  68:	b6 02 00 00 	
+  6c:	ac 01 f2 3f 	
+  70:	e5 02 00 00 	
+  74:	b0 01 f2 3f 	
+  78:	11 03 00 00 	
+  7c:	b4 01 f2 3f 	
+  80:	3d 03 00 00 	
+  84:	b8 01 f2 3f 	
+  88:	69 03 00 00 	
+  8c:	bc 01 f2 3f 	
+  90:	96 03 00 00 	
+  94:	c0 01 f2 3f 	
+  98:	c3 03 00 00 	
+  9c:	2c 0e f2 3f 	
+  a0:	ec 03 00 00 	
+  a4:	30 0e f2 3f 	
+  a8:	10 04 00 00 	
+  ac:	34 0e f2 3f 	
+  b0:	34 04 00 00 	
+  b4:	38 0e f2 3f 	
+  b8:	58 04 00 00 	
+  bc:	cc 01 f2 3f 	
+  c0:	7c 04 00 00 	
+  c4:	d0 01 f2 3f 	
+  c8:	a0 04 00 00 	
+  cc:	d4 01 f2 3f 	
+  d0:	c4 04 00 00 	
+  d4:	d8 01 f2 3f 	
+  d8:	e8 04 00 00 	
+  dc:	10 04 f2 3f 	
+  e0:	0c 05 00 00 	
+  e4:	14 04 f2 3f 	
+  e8:	30 05 00 00 	
+  ec:	18 04 f2 3f 	
+  f0:	54 05 00 00 	
+  f4:	3c 0e f2 3f 	
+  f8:	79 05 00 00 	
+	...
+
+000001fc <wdev_dbg_reg>:
+ 1fc:	f0c112        	addi	a1, a1, -16
+ 1ff:	3109      	s32i.n	a0, a1, 12
+ 201:	21c9      	s32i.n	a12, a1, 8
+ 203:	11d9      	s32i.n	a13, a1, 4
+ 205:	01e9      	s32i.n	a14, a1, 0
+ 207:	ffbd01        	l32r	a0, fc <wdev_dbg_reg-0x100>
+ 20a:	0000c0        	callx0	a0
+ 20d:	ff7c31        	l32r	a3, 0 <wdev_dbg_reg-0x1fc>
+ 210:	ff7dc1        	l32r	a12, 4 <wdev_dbg_reg-0x1f8>
+ 213:	0020c0        	memw
+ 216:	0358      	l32i.n	a5, a3, 0
+ 218:	023d      	mov.n	a3, a2
+ 21a:	ff7b21        	l32r	a2, 8 <wdev_dbg_reg-0x1f4>
+ 21d:	0c4d      	mov.n	a4, a12
+ 21f:	ffb801        	l32r	a0, 100 <wdev_dbg_reg-0xfc>
+ 222:	0000c0        	callx0	a0
+ 225:	ffb701        	l32r	a0, 104 <wdev_dbg_reg-0xf8>
+ 228:	0000c0        	callx0	a0
+ 22b:	ff7831        	l32r	a3, c <wdev_dbg_reg-0x1f0>
+ 22e:	0c4d      	mov.n	a4, a12
+ 230:	0020c0        	memw
+ 233:	0358      	l32i.n	a5, a3, 0
+ 235:	203220        	or	a3, a2, a2
+ 238:	ff7621        	l32r	a2, 10 <wdev_dbg_reg-0x1ec>
+ 23b:	ffb301        	l32r	a0, 108 <wdev_dbg_reg-0xf4>
+ 23e:	0000c0        	callx0	a0
+ 241:	ffb201        	l32r	a0, 10c <wdev_dbg_reg-0xf0>
+ 244:	0000c0        	callx0	a0
+ 247:	ff7331        	l32r	a3, 14 <wdev_dbg_reg-0x1e8>
+ 24a:	0c4d      	mov.n	a4, a12
+ 24c:	0020c0        	memw
+ 24f:	0358      	l32i.n	a5, a3, 0
+ 251:	203220        	or	a3, a2, a2
+ 254:	ff7121        	l32r	a2, 18 <wdev_dbg_reg-0x1e4>
+ 257:	ffae01        	l32r	a0, 110 <wdev_dbg_reg-0xec>
+ 25a:	0000c0        	callx0	a0
+ 25d:	ffad01        	l32r	a0, 114 <wdev_dbg_reg-0xe8>
+ 260:	0000c0        	callx0	a0
+ 263:	ff6e31        	l32r	a3, 1c <wdev_dbg_reg-0x1e0>
+ 266:	0c4d      	mov.n	a4, a12
+ 268:	0020c0        	memw
+ 26b:	0358      	l32i.n	a5, a3, 0
+ 26d:	203220        	or	a3, a2, a2
+ 270:	ff6c21        	l32r	a2, 20 <wdev_dbg_reg-0x1dc>
+ 273:	ffa901        	l32r	a0, 118 <wdev_dbg_reg-0xe4>
+ 276:	0000c0        	callx0	a0
+ 279:	ffa801        	l32r	a0, 11c <wdev_dbg_reg-0xe0>
+ 27c:	0000c0        	callx0	a0
+ 27f:	ff6931        	l32r	a3, 24 <wdev_dbg_reg-0x1d8>
+ 282:	0c4d      	mov.n	a4, a12
+ 284:	0020c0        	memw
+ 287:	0358      	l32i.n	a5, a3, 0
+ 289:	203220        	or	a3, a2, a2
+ 28c:	ff6721        	l32r	a2, 28 <wdev_dbg_reg-0x1d4>
+ 28f:	ffa401        	l32r	a0, 120 <wdev_dbg_reg-0xdc>
+ 292:	0000c0        	callx0	a0
+ 295:	ffa301        	l32r	a0, 124 <wdev_dbg_reg-0xd8>
+ 298:	0000c0        	callx0	a0
+ 29b:	ff6431        	l32r	a3, 2c <wdev_dbg_reg-0x1d0>
+ 29e:	0c4d      	mov.n	a4, a12
+ 2a0:	0020c0        	memw
+ 2a3:	0358      	l32i.n	a5, a3, 0
+ 2a5:	203220        	or	a3, a2, a2
+ 2a8:	ff6221        	l32r	a2, 30 <wdev_dbg_reg-0x1cc>
+ 2ab:	ff9f01        	l32r	a0, 128 <wdev_dbg_reg-0xd4>
+ 2ae:	0000c0        	callx0	a0
+ 2b1:	ff9e01        	l32r	a0, 12c <wdev_dbg_reg-0xd0>
+ 2b4:	0000c0        	callx0	a0
+ 2b7:	ff5f31        	l32r	a3, 34 <wdev_dbg_reg-0x1c8>
+ 2ba:	0c4d      	mov.n	a4, a12
+ 2bc:	0020c0        	memw
+ 2bf:	0358      	l32i.n	a5, a3, 0
+ 2c1:	203220        	or	a3, a2, a2
+ 2c4:	ff5d21        	l32r	a2, 38 <wdev_dbg_reg-0x1c4>
+ 2c7:	ff9a01        	l32r	a0, 130 <wdev_dbg_reg-0xcc>
+ 2ca:	0000c0        	callx0	a0
+ 2cd:	ff9901        	l32r	a0, 134 <wdev_dbg_reg-0xc8>
+ 2d0:	0000c0        	callx0	a0
+ 2d3:	ff5a31        	l32r	a3, 3c <wdev_dbg_reg-0x1c0>
+ 2d6:	0c4d      	mov.n	a4, a12
+ 2d8:	0020c0        	memw
+ 2db:	0358      	l32i.n	a5, a3, 0
+ 2dd:	203220        	or	a3, a2, a2
+ 2e0:	ff5821        	l32r	a2, 40 <wdev_dbg_reg-0x1bc>
+ 2e3:	ff9501        	l32r	a0, 138 <wdev_dbg_reg-0xc4>
+ 2e6:	0000c0        	callx0	a0
+ 2e9:	ff9401        	l32r	a0, 13c <wdev_dbg_reg-0xc0>
+ 2ec:	0000c0        	callx0	a0
+ 2ef:	ff5531        	l32r	a3, 44 <wdev_dbg_reg-0x1b8>
+ 2f2:	0c4d      	mov.n	a4, a12
+ 2f4:	0020c0        	memw
+ 2f7:	0358      	l32i.n	a5, a3, 0
+ 2f9:	203220        	or	a3, a2, a2
+ 2fc:	ff5321        	l32r	a2, 48 <wdev_dbg_reg-0x1b4>
+ 2ff:	ff9001        	l32r	a0, 140 <wdev_dbg_reg-0xbc>
+ 302:	0000c0        	callx0	a0
+ 305:	ff8f01        	l32r	a0, 144 <wdev_dbg_reg-0xb8>
+ 308:	0000c0        	callx0	a0
+ 30b:	ff5031        	l32r	a3, 4c <wdev_dbg_reg-0x1b0>
+ 30e:	0c4d      	mov.n	a4, a12
+ 310:	0020c0        	memw
+ 313:	0358      	l32i.n	a5, a3, 0
+ 315:	203220        	or	a3, a2, a2
+ 318:	ff4e21        	l32r	a2, 50 <wdev_dbg_reg-0x1ac>
+ 31b:	ff8b01        	l32r	a0, 148 <wdev_dbg_reg-0xb4>
+ 31e:	0000c0        	callx0	a0
+ 321:	ff8a01        	l32r	a0, 14c <wdev_dbg_reg-0xb0>
+ 324:	0000c0        	callx0	a0
+ 327:	ff4b31        	l32r	a3, 54 <wdev_dbg_reg-0x1a8>
+ 32a:	0c4d      	mov.n	a4, a12
+ 32c:	0020c0        	memw
+ 32f:	0358      	l32i.n	a5, a3, 0
+ 331:	203220        	or	a3, a2, a2
+ 334:	ff4921        	l32r	a2, 58 <wdev_dbg_reg-0x1a4>
+ 337:	ff8601        	l32r	a0, 150 <wdev_dbg_reg-0xac>
+ 33a:	0000c0        	callx0	a0
+ 33d:	ff8501        	l32r	a0, 154 <wdev_dbg_reg-0xa8>
+ 340:	0000c0        	callx0	a0
+ 343:	ff4631        	l32r	a3, 5c <wdev_dbg_reg-0x1a0>
+ 346:	0c4d      	mov.n	a4, a12
+ 348:	0020c0        	memw
+ 34b:	0358      	l32i.n	a5, a3, 0
+ 34d:	203220        	or	a3, a2, a2
+ 350:	ff4421        	l32r	a2, 60 <wdev_dbg_reg-0x19c>
+ 353:	ff8101        	l32r	a0, 158 <wdev_dbg_reg-0xa4>
+ 356:	0000c0        	callx0	a0
+ 359:	ff8001        	l32r	a0, 15c <wdev_dbg_reg-0xa0>
+ 35c:	0000c0        	callx0	a0
+ 35f:	ff4131        	l32r	a3, 64 <wdev_dbg_reg-0x198>
+ 362:	0c4d      	mov.n	a4, a12
+ 364:	0020c0        	memw
+ 367:	0358      	l32i.n	a5, a3, 0
+ 369:	203220        	or	a3, a2, a2
+ 36c:	ff3f21        	l32r	a2, 68 <wdev_dbg_reg-0x194>
+ 36f:	ff7c01        	l32r	a0, 160 <wdev_dbg_reg-0x9c>
+ 372:	0000c0        	callx0	a0
+ 375:	ff7b01        	l32r	a0, 164 <wdev_dbg_reg-0x98>
+ 378:	0000c0        	callx0	a0
+ 37b:	ff3c31        	l32r	a3, 6c <wdev_dbg_reg-0x190>
+ 37e:	0c4d      	mov.n	a4, a12
+ 380:	0020c0        	memw
+ 383:	0358      	l32i.n	a5, a3, 0
+ 385:	203220        	or	a3, a2, a2
+ 388:	ff3a21        	l32r	a2, 70 <wdev_dbg_reg-0x18c>
+ 38b:	ff7701        	l32r	a0, 168 <wdev_dbg_reg-0x94>
+ 38e:	0000c0        	callx0	a0
+ 391:	ff7601        	l32r	a0, 16c <wdev_dbg_reg-0x90>
+ 394:	0000c0        	callx0	a0
+ 397:	ff3731        	l32r	a3, 74 <wdev_dbg_reg-0x188>
+ 39a:	0c4d      	mov.n	a4, a12
+ 39c:	0020c0        	memw
+ 39f:	0358      	l32i.n	a5, a3, 0
+ 3a1:	023d      	mov.n	a3, a2
+ 3a3:	ff3521        	l32r	a2, 78 <wdev_dbg_reg-0x184>
+ 3a6:	ff7201        	l32r	a0, 170 <wdev_dbg_reg-0x8c>
+ 3a9:	0000c0        	callx0	a0
+ 3ac:	ff7201        	l32r	a0, 174 <wdev_dbg_reg-0x88>
+ 3af:	0000c0        	callx0	a0
+ 3b2:	ff32e1        	l32r	a14, 7c <wdev_dbg_reg-0x180>
+ 3b5:	ff32d1        	l32r	a13, 80 <wdev_dbg_reg-0x17c>
+ 3b8:	0020c0        	memw
+ 3bb:	0e58      	l32i.n	a5, a14, 0
+ 3bd:	0c4d      	mov.n	a4, a12
+ 3bf:	023d      	mov.n	a3, a2
+ 3c1:	0d2d      	mov.n	a2, a13
+ 3c3:	ff6d01        	l32r	a0, 178 <wdev_dbg_reg-0x84>
+ 3c6:	0000c0        	callx0	a0
+ 3c9:	ff6c01        	l32r	a0, 17c <wdev_dbg_reg-0x80>
+ 3cc:	0000c0        	callx0	a0
+ 3cf:	ff2d31        	l32r	a3, 84 <wdev_dbg_reg-0x178>
+ 3d2:	0c4d      	mov.n	a4, a12
+ 3d4:	0020c0        	memw
+ 3d7:	0358      	l32i.n	a5, a3, 0
+ 3d9:	203220        	or	a3, a2, a2
+ 3dc:	ff2b21        	l32r	a2, 88 <wdev_dbg_reg-0x174>
+ 3df:	ff6801        	l32r	a0, 180 <wdev_dbg_reg-0x7c>
+ 3e2:	0000c0        	callx0	a0
+ 3e5:	ff6701        	l32r	a0, 184 <wdev_dbg_reg-0x78>
+ 3e8:	0000c0        	callx0	a0
+ 3eb:	0020c0        	memw
+ 3ee:	0e58      	l32i.n	a5, a14, 0
+ 3f0:	0c4d      	mov.n	a4, a12
+ 3f2:	023d      	mov.n	a3, a2
+ 3f4:	202dd0        	or	a2, a13, a13
+ 3f7:	ff6401        	l32r	a0, 188 <wdev_dbg_reg-0x74>
+ 3fa:	0000c0        	callx0	a0
+ 3fd:	ff6301        	l32r	a0, 18c <wdev_dbg_reg-0x70>
+ 400:	0000c0        	callx0	a0
+ 403:	ff2231        	l32r	a3, 8c <wdev_dbg_reg-0x170>
+ 406:	0c4d      	mov.n	a4, a12
+ 408:	0020c0        	memw
+ 40b:	0358      	l32i.n	a5, a3, 0
+ 40d:	203220        	or	a3, a2, a2
+ 410:	ff2021        	l32r	a2, 90 <wdev_dbg_reg-0x16c>
+ 413:	ff5f01        	l32r	a0, 190 <wdev_dbg_reg-0x6c>
+ 416:	0000c0        	callx0	a0
+ 419:	ff5e01        	l32r	a0, 194 <wdev_dbg_reg-0x68>
+ 41c:	0000c0        	callx0	a0
+ 41f:	ff1d31        	l32r	a3, 94 <wdev_dbg_reg-0x168>
+ 422:	0c4d      	mov.n	a4, a12
+ 424:	0020c0        	memw
+ 427:	0358      	l32i.n	a5, a3, 0
+ 429:	203220        	or	a3, a2, a2
+ 42c:	ff1b21        	l32r	a2, 98 <wdev_dbg_reg-0x164>
+ 42f:	ff5a01        	l32r	a0, 198 <wdev_dbg_reg-0x64>
+ 432:	0000c0        	callx0	a0
+ 435:	ff5901        	l32r	a0, 19c <wdev_dbg_reg-0x60>
+ 438:	0000c0        	callx0	a0
+ 43b:	ff1831        	l32r	a3, 9c <wdev_dbg_reg-0x160>
+ 43e:	0c4d      	mov.n	a4, a12
+ 440:	0020c0        	memw
+ 443:	0358      	l32i.n	a5, a3, 0
+ 445:	203220        	or	a3, a2, a2
+ 448:	ff1621        	l32r	a2, a0 <wdev_dbg_reg-0x15c>
+ 44b:	ff5501        	l32r	a0, 1a0 <wdev_dbg_reg-0x5c>
+ 44e:	0000c0        	callx0	a0
+ 451:	ff5401        	l32r	a0, 1a4 <wdev_dbg_reg-0x58>
+ 454:	0000c0        	callx0	a0
+ 457:	ff1331        	l32r	a3, a4 <wdev_dbg_reg-0x158>
+ 45a:	0c4d      	mov.n	a4, a12
+ 45c:	0020c0        	memw
+ 45f:	0358      	l32i.n	a5, a3, 0
+ 461:	203220        	or	a3, a2, a2
+ 464:	ff1121        	l32r	a2, a8 <wdev_dbg_reg-0x154>
+ 467:	ff5001        	l32r	a0, 1a8 <wdev_dbg_reg-0x54>
+ 46a:	0000c0        	callx0	a0
+ 46d:	ff4f01        	l32r	a0, 1ac <wdev_dbg_reg-0x50>
+ 470:	0000c0        	callx0	a0
+ 473:	ff0e31        	l32r	a3, ac <wdev_dbg_reg-0x150>
+ 476:	0c4d      	mov.n	a4, a12
+ 478:	0020c0        	memw
+ 47b:	0358      	l32i.n	a5, a3, 0
+ 47d:	203220        	or	a3, a2, a2
+ 480:	ff0c21        	l32r	a2, b0 <wdev_dbg_reg-0x14c>
+ 483:	ff4b01        	l32r	a0, 1b0 <wdev_dbg_reg-0x4c>
+ 486:	0000c0        	callx0	a0
+ 489:	ff4a01        	l32r	a0, 1b4 <wdev_dbg_reg-0x48>
+ 48c:	0000c0        	callx0	a0
+ 48f:	ff0931        	l32r	a3, b4 <wdev_dbg_reg-0x148>
+ 492:	0c4d      	mov.n	a4, a12
+ 494:	0020c0        	memw
+ 497:	0358      	l32i.n	a5, a3, 0
+ 499:	203220        	or	a3, a2, a2
+ 49c:	ff0721        	l32r	a2, b8 <wdev_dbg_reg-0x144>
+ 49f:	ff4601        	l32r	a0, 1b8 <wdev_dbg_reg-0x44>
+ 4a2:	0000c0        	callx0	a0
+ 4a5:	ff4501        	l32r	a0, 1bc <wdev_dbg_reg-0x40>
+ 4a8:	0000c0        	callx0	a0
+ 4ab:	ff0431        	l32r	a3, bc <wdev_dbg_reg-0x140>
+ 4ae:	0c4d      	mov.n	a4, a12
+ 4b0:	0020c0        	memw
+ 4b3:	0358      	l32i.n	a5, a3, 0
+ 4b5:	203220        	or	a3, a2, a2
+ 4b8:	ff0221        	l32r	a2, c0 <wdev_dbg_reg-0x13c>
+ 4bb:	ff4101        	l32r	a0, 1c0 <wdev_dbg_reg-0x3c>
+ 4be:	0000c0        	callx0	a0
+ 4c1:	ff4001        	l32r	a0, 1c4 <wdev_dbg_reg-0x38>
+ 4c4:	0000c0        	callx0	a0
+ 4c7:	feff31        	l32r	a3, c4 <wdev_dbg_reg-0x138>
+ 4ca:	0c4d      	mov.n	a4, a12
+ 4cc:	0020c0        	memw
+ 4cf:	0358      	l32i.n	a5, a3, 0
+ 4d1:	203220        	or	a3, a2, a2
+ 4d4:	fefd21        	l32r	a2, c8 <wdev_dbg_reg-0x134>
+ 4d7:	ff3c01        	l32r	a0, 1c8 <wdev_dbg_reg-0x34>
+ 4da:	0000c0        	callx0	a0
+ 4dd:	ff3b01        	l32r	a0, 1cc <wdev_dbg_reg-0x30>
+ 4e0:	0000c0        	callx0	a0
+ 4e3:	fefa31        	l32r	a3, cc <wdev_dbg_reg-0x130>
+ 4e6:	0c4d      	mov.n	a4, a12
+ 4e8:	0020c0        	memw
+ 4eb:	0358      	l32i.n	a5, a3, 0
+ 4ed:	203220        	or	a3, a2, a2
+ 4f0:	fef821        	l32r	a2, d0 <wdev_dbg_reg-0x12c>
+ 4f3:	ff3701        	l32r	a0, 1d0 <wdev_dbg_reg-0x2c>
+ 4f6:	0000c0        	callx0	a0
+ 4f9:	ff3601        	l32r	a0, 1d4 <wdev_dbg_reg-0x28>
+ 4fc:	0000c0        	callx0	a0
+ 4ff:	fef531        	l32r	a3, d4 <wdev_dbg_reg-0x128>
+ 502:	0c4d      	mov.n	a4, a12
+ 504:	0020c0        	memw
+ 507:	0358      	l32i.n	a5, a3, 0
+ 509:	203220        	or	a3, a2, a2
+ 50c:	fef321        	l32r	a2, d8 <wdev_dbg_reg-0x124>
+ 50f:	ff3201        	l32r	a0, 1d8 <wdev_dbg_reg-0x24>
+ 512:	0000c0        	callx0	a0
+ 515:	ff3101        	l32r	a0, 1dc <wdev_dbg_reg-0x20>
+ 518:	0000c0        	callx0	a0
+ 51b:	fef031        	l32r	a3, dc <wdev_dbg_reg-0x120>
+ 51e:	0c4d      	mov.n	a4, a12
+ 520:	0020c0        	memw
+ 523:	0358      	l32i.n	a5, a3, 0
+ 525:	203220        	or	a3, a2, a2
+ 528:	feee21        	l32r	a2, e0 <wdev_dbg_reg-0x11c>
+ 52b:	ff2d01        	l32r	a0, 1e0 <wdev_dbg_reg-0x1c>
+ 52e:	0000c0        	callx0	a0
+ 531:	ff2c01        	l32r	a0, 1e4 <wdev_dbg_reg-0x18>
+ 534:	0000c0        	callx0	a0
+ 537:	feeb31        	l32r	a3, e4 <wdev_dbg_reg-0x118>
+ 53a:	0c4d      	mov.n	a4, a12
+ 53c:	0020c0        	memw
+ 53f:	0358      	l32i.n	a5, a3, 0
+ 541:	203220        	or	a3, a2, a2
+ 544:	fee921        	l32r	a2, e8 <wdev_dbg_reg-0x114>
+ 547:	ff2801        	l32r	a0, 1e8 <wdev_dbg_reg-0x14>
+ 54a:	0000c0        	callx0	a0
+ 54d:	ff2701        	l32r	a0, 1ec <wdev_dbg_reg-0x10>
+ 550:	0000c0        	callx0	a0
+ 553:	fee631        	l32r	a3, ec <wdev_dbg_reg-0x110>
+ 556:	0c4d      	mov.n	a4, a12
+ 558:	0020c0        	memw
+ 55b:	0358      	l32i.n	a5, a3, 0
+ 55d:	203220        	or	a3, a2, a2
+ 560:	fee421        	l32r	a2, f0 <wdev_dbg_reg-0x10c>
+ 563:	ff2301        	l32r	a0, 1f0 <wdev_dbg_reg-0xc>
+ 566:	0000c0        	callx0	a0
+ 569:	ff2201        	l32r	a0, 1f4 <wdev_dbg_reg-0x8>
+ 56c:	0000c0        	callx0	a0
+ 56f:	fee131        	l32r	a3, f4 <wdev_dbg_reg-0x108>
+ 572:	0c4d      	mov.n	a4, a12
+ 574:	0020c0        	memw
+ 577:	0358      	l32i.n	a5, a3, 0
+ 579:	023d      	mov.n	a3, a2
+ 57b:	fedf21        	l32r	a2, f8 <wdev_dbg_reg-0x104>
+ 57e:	ff1e01        	l32r	a0, 1f8 <wdev_dbg_reg-0x4>
+ 581:	0000c0        	callx0	a0
+ 584:	3108      	l32i.n	a0, a1, 12
+ 586:	21c8      	l32i.n	a12, a1, 8
+ 588:	11d8      	l32i.n	a13, a1, 4
+ 58a:	01e8      	l32i.n	a14, a1, 0
+ 58c:	10c112        	addi	a1, a1, 16
+ 58f:	f00d      	ret.n
+
+Disassembly of section .text2.60:
+
+00000000 <print_rx_buff-0x1c>:
+	...
+   8:	9e 05 00 00 	
+   c:	a7 05 00 00 	
+	...
+
+0000001c <print_rx_buff>:
+  1c:	fffa21        	l32r	a2, 4 <print_rx_buff-0x18>
+  1f:	e0c112        	addi	a1, a1, -32
+  22:	51d9      	s32i.n	a13, a1, 20
+  24:	1238      	l32i.n	a3, a2, 4
+  26:	fff6d1        	l32r	a13, 0 <print_rx_buff-0x1c>
+  29:	fff721        	l32r	a2, 8 <print_rx_buff-0x14>
+  2c:	61c9      	s32i.n	a12, a1, 24
+  2e:	7109      	s32i.n	a0, a1, 28
+  30:	002dc2        	l32i	a12, a13, 0
+  33:	fff801        	l32r	a0, 14 <print_rx_buff-0x8>
+  36:	0000c0        	callx0	a0
+  39:	0020c0        	memw
+  3c:	0c48      	l32i.n	a4, a12, 0
+  3e:	0020c0        	memw
+  41:	0c58      	l32i.n	a5, a12, 0
+  43:	0020c0        	memw
+  46:	0c68      	l32i.n	a6, a12, 0
+  48:	0020c0        	memw
+  4b:	0c78      	l32i.n	a7, a12, 0
+  4d:	0020c0        	memw
+  50:	0c28      	l32i.n	a2, a12, 0
+  52:	0020c0        	memw
+  55:	0c38      	l32i.n	a3, a12, 0
+  57:	1c88      	l32i.n	a8, a12, 4
+  59:	052e20        	extui	a2, a2, 30, 1
+  5c:	053f30        	extui	a3, a3, 31, 1
+  5f:	0129      	s32i.n	a2, a1, 0
+  61:	ffea21        	l32r	a2, c <print_rx_buff-0x10>
+  64:	1139      	s32i.n	a3, a1, 4
+  66:	2189      	s32i.n	a8, a1, 8
+  68:	0c3d      	mov.n	a3, a12
+  6a:	057d70        	extui	a7, a7, 29, 1
+  6d:	456860        	extui	a6, a6, 24, 5
+  70:	b45c50        	extui	a5, a5, 12, 12
+  73:	b44040        	extui	a4, a4, 0, 12
+  76:	ffe801        	l32r	a0, 18 <print_rx_buff-0x4>
+  79:	0000c0        	callx0	a0
+  7c:	ffe531        	l32r	a3, 10 <print_rx_buff-0xc>
+  7f:	cccb      	addi.n	a12, a12, 12
+  81:	020322        	l8ui	a2, a3, 2
+  84:	0d38      	l32i.n	a3, a13, 0
+  86:	902220        	addx2	a2, a2, a2
+  89:	a02230        	addx4	a2, a2, a3
+  8c:	a93c27        	bltu	a12, a2, 39 <print_rx_buff+0x1d>
+  8f:	7108      	l32i.n	a0, a1, 28
+  91:	61c8      	l32i.n	a12, a1, 24
+  93:	51d8      	l32i.n	a13, a1, 20
+  95:	20c112        	addi	a1, a1, 32
+  98:	f00d      	ret.n

@@ -8,8 +8,10 @@ section 5 namespace over TCP 564 (bench-verified, B19/B26/B28)
 and improved IL (engine host-tested, listener on device, B29;
 Harvey interop not yet tested). The p9 substrate replaced the
 FreeRTOS kernel API under the blobs (PLAN9-OS Phases A-C);
-replacing the blob driver libraries is under way (esf_buf
-done, B24; RX stall fixed, B28). The board runs stock ESP-AT
+replacing the blob driver libraries is under way: all libpp objects
+are clean-room and in the link (esf_buf B24, rate_control/trc B31/B36,
+pp B37, pm B38, if_hwctrl B39, lmac B41, wdev B42); the lmac/wdev
+device round is pending. RX stall fixed, B28. The board runs stock ESP-AT
 between test rounds only because we restore it after each
 round; a verified full backup is in `../backup/` (see
 `../backup/BACKUP.md`).
@@ -238,6 +240,11 @@ Plan 9's channel discipline at this scale. No dynamic fid lifetimes
 beyond Tclunk; all protocol buffers are static.
 
 ### 6.1 Wi-Fi blob reverse engineering (parallel workstream)
+
+Status: libpp is clean-room in the build (B24, B31, B36-B39, B41,
+B42).  libnet80211 and libphy are still the closed libraries the
+campaign has not reached; lmac/wdev have host proof only, with the
+on-device tests recorded in their reports.
 
 Goal: replace libnet80211, libphy and libpp with our own source, one
 library at a time, each swap proven on hardware before the next starts.
