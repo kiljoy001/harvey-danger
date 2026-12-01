@@ -1,0 +1,202 @@
+# Integrating Harvey's active branches into one history
+
+Status: **comparison and plan committed for review. No merge has been
+performed yet.**
+
+This branch, `integration`, was cut from `arm32-touch-irq`
+(`3153fbf67`, 2026-11-30), the newest goyave lineage.  The old upstream
+`main` is preserved locally as `upstream-2022-main` (`bf084ee78`); `main`
+and our branches share no history, so nothing here is merged into `main`.
+When the work is integrated, `integration` becomes `main` (the
+coordinator does that with Scott's OK).  Nothing is pushed; no branch is
+rebased, squashed, rewritten or amended.  All merges are `git merge
+--no-ff`.
+
+Each branch is evaluated for whether it is the most advanced version of
+its subsystem.  A branch that is a strict ancestor of a newer branch is
+not merged on its own: its commits arrive through the newer tip, and it
+stays as a historical ref.  A partly superseded branch is merged and its
+unique pieces are kept.
+
+## Branch inventory at the time of writing
+
+| Branch | Tip | Relation to `integration` | Disposition |
+| --- | --- | --- | --- |
+| `arm32-system` | `b5dacba25` | Already an ancestor (0 commits not in `integration`) | Contained; no merge commit possible |
+| `dtb-platform` | `1562a7bf1` | Ancestor (inside `arm32-system`) | Contained |
+| `pdma` | `4ee5c5b8d` | Ancestor (inside `arm32-system`) | Contained |
+| `feature/9ring-ipc` | `64f39093c` | Ancestor (inside `arm32-system`) | Contained |
+| `feature/arm64-bringup` | `56772bb3f` | Ancestor (inside `arm32-system`) | Contained |
+| `opi3-driver-audit` | `6ab922ebd` | Ancestor (inside `arm32-system`) | Contained |
+| `dtb-pdma` | `ecab15e6d` | 22 commits ahead, merge base `02a280cc5` | Merge (most advanced GPU) |
+| `vmm-hypervisor` | `a0c954ab1` | 47 commits ahead, merge base `093d09cf4` | Merge (most advanced VM/browser) |
+| `dis32` | `534315787` | 22 commits ahead, merge base `bf644f747` | **Superseded**: tip is an ancestor of `disvm-threads`; not merged separately |
+| `disvm-threads` | `8b22e6dbe` | 34 commits ahead (22 are `dis32`), merge base `bf644f747` | Merge (most advanced Dis) |
+| `feature/gpu` | `ce9ecf00b` | 2 commits ahead, merge base `54bdc1df5` | Merge partly: older GPU, but uniquely has the present path |
+| `feature/usb` | `fde9f6989` | 2 commits ahead, merge base `54bdc1df5` | **Superseded**: tip is an ancestor of `feature/vps-freeze`; not merged separately |
+| `feature/vps-freeze` | `6cbe228a9` | 12 commits ahead (2 are `feature/usb`), merge base `54bdc1df5` | Merge (kernel memory fixes + LKL USB2) |
+
+`upstream-2022-main`, `main`, `gpl-c11`, `micro-kvm`, `arm32-port` and
+the other refs are left alone.
+
+## Per-subsystem comparison
+
+"Commits" below counts commits in the branch that are not in
+`integration` (or in the named ancestor when noted).  Last commit is the
+newest commit touching the subsystem's files on that branch.  Host tests
+were run in this worktree on the integration lineage; QEMU-only tests
+are cited from the branch record and marked as not re-run.
+
+### GPU (`gpufs`, `gpucc`, GPU docs and framebuffer tests)
+
+| Branch | Version | Evidence | Verdict |
+| --- | --- | --- | --- |
+| `dtb-pdma` | 22 commits, 21 touch GPU; `sys/src/cmd/gpufs/gpufs.c` 3526 lines (+513/-60 vs `integration`); `contrib/gpucc/tex.{frag,vert}`, `shaderpack_tex.h`, `test_gpufs_fbd.py`, `testdata/quad-fbd-hw19.log`, `quad-fbd-hw20.log`; last `9d7bf190e` (2026-11-30) | `test_gpufs_fbd.py` on its fixtures: **PASS: 5 quad(s), 0 problem(s)** (includes blend sample `0x80007f`). Board runs documented in `doc/drivers/gpu-bringup.md`: tiled clear, fill, textured quad, blend, arbitrary source rectangle. | **Most advanced.** Merge. |
+| `feature/gpu` | 2 commits; `gpufs.c` 2508 lines (673 fewer than `integration`); no `test_gpufs_fbd.py` and no quad fixtures; last `a4c14b223` (2026-11-08) | `a4c14b223` adds the `blit` present verb: a caller-supplied 4K-aligned DMA surface presented full-screen, with board readback (`peek 0`, `4147200`, `8294384`). `ce9ecf00b` drops the unused `o9display` service from boot and `build_userland.py`. No fixture test. | **Partly superseded.** Merge after `dtb-pdma`, resolve `gpufs.c` toward `dtb-pdma` and port the present verb and the `o9display` removal onto it. |
+
+Older line uniquely has: the `blit <pa> <w> <h>` present operation (absent
+from `dtb-pdma`, which only has debug draw modes 6-10), and the
+`o9display` service removal.
+
+### USB
+
+There are two different USB subsystems here; they do not overlap and
+both are kept.
+
+| Branch | Version | Evidence | Verdict |
+| --- | --- | --- | --- |
+| `feature/usb` (LKL host USB) | 2 commits; `util/arm64/lkl-usb.dts`, `util/arm64/lkl-families.json`, `doc/drivers/lkl.md`, `boot/halatha_init.o9`; last `fde9f6989` (2026-11-08) | `0aca1f8b5` gives the LKL USB family the RK3566 EHCI/OHCI USB2 host controllers (`usb@fd800000`/`fd880000`, `usb2phy1_*`) and the guest DTB; `fde9f6989` forks the guest heartbeat process. No host test; `lkl-families.json` parses. | **Superseded** by `feature/vps-freeze`, which contains both commits; not merged separately. |
+| `arm32-touch-irq` goyave device-mode USB (already in `integration`) | 8 host tests, DWC2/CDC-ACM console; last gadget commit `7fd8ffcd0` | Host tests all pass: `test_touch` 16 cases, `test_touchhw`, `test_touchin`, `test_touchirq`, `test_reboot`, `test_usbgadget`, `test_usbinit`, `test_usbprobe`. Hardware runbook in `doc/boards/goyave/usb-*.md`. | **Most advanced (and only) goyave gadget line.** Keep; already in `integration`. |
+
+Caveat for the `feature/vps-freeze` merge: its USB files were based
+before `integration`'s later `emmc`/`wifi`/`gpu` LKL families, so its
+`lkl-families.json` and `doc/drivers/lkl.md` remove those later entries.
+Resolution keeps `integration`'s families and documentation and adds only
+the USB2 host devices/topology from the branch.
+
+### Dis engine (`util/arm64/emu`, `test_dis*`, `test_js`, `test_virtio9p`)
+
+| Branch | Version | Evidence | Verdict |
+| --- | --- | --- | --- |
+| `dis32` | 22 commits; last `534315787` (2026-11-20); 17 cmd/lib `.dis` files, 46 hello modules | Host syntax check of `test_dis.py`, `test_disnet.py`, `test_virtio9p.py`: OK. Commit record: stock corpus over `/dis`, canonic 32-bit Frames, real commands, channels/spawn/alt/collector, dial/stream/announce/listen. QEMU runs cited in the commits, not re-run here. | **Superseded**: the tip is an ancestor of `disvm-threads`. Not merged separately. |
+| `disvm-threads` | 34 commits (22 are `dis32`); last `8b22e6dbe` (2026-11-24); 17 cmd/lib, 56 hello modules, plus `test_js.py`, `test_virtio9p.py`, `v8-sys.patch`, `build_v8.py` | Adds the real VM thread, 9P2000.u decision, the runner's own namespace, V8/d8 in the boot image, the JavaScript file half of `Sys`, ORCLOSE remove-on-close, and the virtio-9p test. Host syntax checks of all four test scripts: OK. Commit record: `test_js`, `test26`, `test20`-`test27`, `test_virtio9p` PASS in QEMU. | **Most advanced.** Merge. |
+
+Older `dis32` uniquely has: nothing.  It is a strict ancestor; its
+commits arrive with `disvm-threads`.
+
+### VM / browser and kernel memory
+
+| Branch | Version | Evidence | Verdict |
+| --- | --- | --- | --- |
+| `vmm-hypervisor` | 47 commits; `util/v8/vp98`, `sys/src/cmd/browser`, `9ring`, `sys/src/9/port/{9ring.c,dev9ring.c,pager.c,portclock.c,proc.c}`, amd64 mmu/physalloc, aarch64 stopac; last `a0c954ab1` (2026-11-30) | Browser/vp98 host scripts (`build-browser.py`, `test-browser.py`, `vp98/build.py`, `vp98/bundle.py`) compile (syntax OK). End-to-end test needs a V8 checkout with `out/harvey/d8` and the APEX toolchain; not run in this pass. `util/browser/test-browser.py` is QEMU-based; `vp98/test.rc` needs the guest. | **Most advanced VM/browser.** Merge. |
+| `feature/vps-freeze` | 12 commits; `sys/src/9/port/{qio.c,allocb.c,chan.c,dev.c,devmnt.c}`, amd64 `qmalloc.c`, `util/9vm/build_kernel.py`; last `6cbe228a9` (2026-11-12) | Kernel memory-freeze work: qmalloc caller/process tags, exact tag histogram, free-list validation, qiwrite block bound, walk ownership across error longjmp, allocation growth in `/dev/swap`; plus the LKL USB2 commits. No unit test; the arm64 kernel build is the compile gate. | Not a competing VM engine; **orthogonal kernel fixes**. Merge after the VM branch. |
+
+Neither branch supersedes the other: file overlap with `vmm-hypervisor`
+is empty.  `feature/vps-freeze` keeps its kernel fixes; `vmm-hypervisor`
+keeps vp98/browser.
+
+### arm64 bring-up
+
+| Branch | Version | Evidence | Verdict |
+| --- | --- | --- | --- |
+| `feature/arm64-bringup` | `56772bb3f` | Ancestor of `integration` (through `arm32-system`) | Contained. |
+| `dtb-pdma` | 1 arm64 commit after `integration`: `63940b0c5` "keep an interrupt from changing the EL0 entry address" (`user.S`, `return.S`, `boot.c`); last `63940b0c5` | Board/QEMU runs recorded in its commits; `util/arm64/build_kernel.py` adds `ARM64_TEST_USERENTRY_WINDOW`; `test_userentry_irq.py`. | Merge; take the EL0-entry fix. |
+| `vmm-hypervisor` | 1 commit after `integration` touching `sys/src/9/aarch64`: `bbed14830` (stopac takes the dying process, current o9 sources; `platform.c`/`fns.h`); `3eda73244` (9ring) also changes `util/arm64/build_kernel.py`; last `bbed14830` | arm64 kernel build is the gate. | Merge; take the stopac/platform changes and the 9ring build-kernel flag. |
+| `disvm-threads` | 17 arm64 commits after `integration`: boot archive, V8/d8 in the boot image, `sysmmap` hint, mount9 over the network; last `26ccd762c` | The Dis/QEMU test record above. | Merge with Dis. |
+| `arm32-system` | `b5dacba25` | Already contained; it is the arm32 lineage (`#P`, goyave, touch, USB gadget) that `integration` descends from. | No merge. |
+
+The most advanced arm64 tree is the union, not one branch: `integration`
+already has `feature/arm64-bringup` and `dtb-pdma` through the arm32
+merge at `6988d258b`; `dtb-pdma` adds the EL0-entry fix and `vmm-hypervisor`
+adds stopac.  Arch code follows the arm32 lineage; `port/` and userland
+follow whichever side changed them deliberately.
+
+## Files changed by more than one tip
+
+These are the likely conflict points, confirmed with `git merge-tree`
+against the current `integration`:
+
+| File | Branches | Expected resolution |
+| --- | --- | --- |
+| `util/arm64/build_kernel.py` | `dtb-pdma`, `vmm-hypervisor` | Keep both environment switches (`ARM64_TEST_USERENTRY_WINDOW` and the vmm changes). |
+| `util/arm64/build_o9_services.py` | `vmm-hypervisor` vs `integration` | Take the vmm version; it rebuilds the o9 sources for the current tree. |
+| `util/arm64/build_emu.py` | `dis32`/`disvm-threads` vs `integration` | Take the Dis lineage version; it is the newer canonic-refs/purgatorio build. |
+| `util/arm64/emu/k9.c`, `emu/stubs.c` | `dis32`/`disvm-threads` vs `integration` | Take the Dis lineage version (the newer `disvm-threads` where they differ). |
+| `sys/src/9/aarch64/boot.c` | `dtb-pdma`, `disvm-threads`, `feature/gpu` | Keep the boot-archive/d8 and user-entry changes; do not reintroduce `o9display`. |
+| `AGENTS.md` | `dtb-pdma`, `disvm-threads` | Keep both work-in-progress sections. |
+| `sys/src/cmd/gpufs/gpufs.c` | `dtb-pdma`, `feature/gpu` | Base on `dtb-pdma` (textured quad/blend/source rect), port the `blit` present verb. |
+| `doc/drivers/gpu-bringup.md` | `dtb-pdma`, `feature/gpu` | `dtb-pdma` text plus the present section and `o9display` removal. |
+| `util/arm64/build_userland.py` | `disvm-threads`, `feature/gpu` | Keep the Dis boot archive/d8 additions and drop `o9display`; no lost services. |
+| `util/arm64/lkl-families.json` | `feature/usb`, `feature/vps-freeze`, and divergent `integration` | Keep `integration`'s `emmc`/`wifi`/`gpu` families and add the USB2 host devices. |
+| `doc/drivers/lkl.md`, `util/arm64/lkl-usb.dts`, `boot/halatha_init.o9` | `feature/usb`, `feature/vps-freeze` | Keep the newer `integration` text plus USB2 topology and the heartbeat process. |
+| `sys/src/9/port/devmnt.c` | `disvm-threads`, `feature/vps-freeze` | Keep both: vps-freeze's walk-ownership fix and the Dis mount change. |
+| `util/9vm/build_kernel.py` | `feature/vps-freeze` (modified) vs `integration` (deleted) | Keep the deletion; the file moved out of the kernel tree deliberately. |
+
+## Merge order and gates
+
+Order is revised from the original list because `arm32-system` is already
+contained and `dis32`/`feature/usb` are strict ancestors of their newer
+tips.  Each merge is `git merge --no-ff`; a failing gate is fixed forward
+in a separate commit with a clear subject.
+
+1. **`dtb-pdma`** (`ecab15e6d`).  Preview: clean (`git merge-tree`).
+2. **`vmm-hypervisor`** (`a0c954ab1`).  Expected conflicts:
+   `util/arm64/build_kernel.py`, `util/arm64/build_o9_services.py`.
+3. **`disvm-threads`** (`8b22e6dbe`).  Supersedes `dis32`.  Expected
+   conflicts: `util/arm64/build_emu.py`, `util/arm64/emu/k9.c`,
+   `util/arm64/emu/stubs.c`.
+4. **`feature/gpu`** (`ce9ecf00b`).  Expected conflicts:
+   `sys/src/cmd/gpufs/gpufs.c`, `util/arm64/build_userland.py`.
+5. **`feature/vps-freeze`** (`6cbe228a9`).  Supersedes `feature/usb`.
+   Expected conflicts: delete/modify `util/9vm/build_kernel.py`,
+   `util/arm64/lkl-families.json`.
+
+Gate after every merge:
+
+* arm32 QEMU virt boots to rc: `util/arm/build_libc.py`,
+  `util/arm/build_userland.py`, `util/arm/build_kernel.py --board virt`,
+  then QEMU virt (`run_qemu.sh` shape) must print
+  `HARVEY-ARM32 USERLAND PASS`, `HARVEY-ARM32 RC START`, and execute a
+  typed command.
+* goyave kernel builds: `util/arm/build_kernel.py --board goyave`.
+* arm32 host tests pass: `test_touch`, `test_touchhw`, `test_touchin`,
+  `test_touchirq`, `test_reboot`, `test_usbgadget`, `test_usbinit`,
+  `test_usbprobe`.
+* arm64 kernel builds: `util/arm64/build_kernel.py` (after
+  `build_libc.py` and `build_emu.py`).
+* `util/arm64/test_gpufs_fbd.py` passes on its fixtures.
+* Browser/vp98 builds where host-runnable: `util/browser/build-browser.py`
+  and the `util/v8/vp98` scripts; the QEMU browser test needs a built V8
+  `out/harvey/d8` and the APEX toolchain, and the Dis tests need the
+  dev9p/9P path, so these are noted for the lead rather than claimed.
+
+### Baseline results before any merge (this worktree)
+
+* arm32 libc: `ARM32 libc: 250 objects PASS`; userland: `ARM32
+  userland: 16 boot files (2720404 bytes)`.
+* arm32 virt build: `ARMv7 kernel: .../harvey-arm32`; QEMU: `HARVEY-ARM32
+  RC PIPELINE PASS pid=4`, `HARVEY-ARM32 USERLAND PASS`, `HARVEY-ARM32
+  RC START`, typed `echo RC-OK` produced `RC-OK done`.
+* goyave build (`--board goyave`): `ARMv7 kernel: .../harvey-arm32`.
+* Host tests: `all 16 parser cases PASS`, `all adi/i2c encoding cases
+  PASS`, `all touchin cases PASS`, `all touchirq cases PASS`, `all reboot
+  cases PASS`, `all usbgadget cases PASS`, `all usbinit cases PASS`, `all
+  usb probe cases PASS`.
+* arm64: `AArch64 full kernel linked: .../harvey.elf`, `AArch64 boot
+  image: .../harvey.img`.
+* `test_gpufs_fbd.py` on `integration`'s fixture: **PASS: 4 quad(s), 0
+  problem(s)**; on `dtb-pdma`'s fixture: **PASS: 5 quad(s), 0
+  problem(s)**.
+
+The arm64 build expects `9vm`, `purgatorio`, `objective-9c` and
+`llvm-project` beside the worktree.  This worktree lives under
+`harvey-wt/`, so symlinks `harvey-wt/{9vm,purgatorio,objective-9c,llvm-project}`
+point at the `~/Repo` checkouts.  They are outside the repository and are
+not part of any commit.
+
+## Merge log
+
+(Filled in as each merge is made: branch tip at merge time, merge commit,
+conflicts and resolution, gate result.)
+
+* None yet.
