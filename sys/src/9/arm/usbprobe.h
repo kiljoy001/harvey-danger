@@ -29,6 +29,8 @@ int	usb_i2c_put(UsbBus *, unsigned char b);	/* 0 ack, 1 nack */
 int	usb_i2c_get(UsbBus *, unsigned char *b, int ack);
 int	usb_smbus_read(UsbBus *, int addr, unsigned char reg,
 		unsigned char *val);		/* 0, -1 addr, -2 read addr */
+int	usb_i2c_recover(UsbBus *);		/* 9 clocks if SDA is low */
+int	usb_smbus_scan(UsbBus *, unsigned char *found, int max);
 
 /*
  * ADI readback mask: adi.c:__adi_init() derives it from GSSI_CFG0

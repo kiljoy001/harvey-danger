@@ -20,6 +20,7 @@ enum {
 	UsbPowClear,		/* read/AND ~val/write */
 	UsbPowWrite,		/* raw write */
 	UsbPowDelay,		/* delay val microseconds */
+	UsbPhyTuneVal = 0x44073135,	/* DTS:569; usb_hw.c:150-172 */
 };
 
 typedef struct UsbPowerOp UsbPowerOp;
