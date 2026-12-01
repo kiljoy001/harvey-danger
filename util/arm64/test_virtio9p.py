@@ -2,6 +2,7 @@
 """Exercise the linked ARM64 kernel's virtio-MMIO 9P transport in QEMU."""
 
 from pathlib import Path
+import argparse
 import subprocess
 import sys
 
@@ -13,8 +14,17 @@ IMAGE = ROOT / "build/arm64-kernel/harvey.img"
 
 
 def main() -> None:
-    subprocess.run([sys.executable, str(Path(__file__).with_name("build_kernel.py"))],
-                   check=True)
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--build", action="store_true",
+                    help="rebuild the kernel first (needs the full userland "
+                         "build, which wants the Objective-9C compiler)")
+    args = ap.parse_args()
+    # A tree that was built with ARM64_SKIP_O9=1 has everything this test
+    # needs; only rebuild on request (or when there is no image yet).
+    if args.build or not IMAGE.is_file():
+        subprocess.run([sys.executable,
+                        str(Path(__file__).with_name("build_kernel.py"))],
+                       check=True)
     for modern in (False, True):
         command = ["qemu-system-aarch64", "-machine", "virt", "-cpu", "cortex-a57",
                    "-m", "512M", "-smp", "1", "-nographic", "-monitor", "none"]

@@ -330,8 +330,13 @@ kickpager(int pgszi, int color)
 	 * a particular color and there's none. We'll retry asking
 	 * for any color.
 	 */
-	if(color == NOCOLOR)
+	if(color == NOCOLOR){
+		char buf[256];
+
+		seprintpagestats(buf, buf + sizeof buf);
+		print("kickpager: %s\n", buf);
 		panic("kickpager(): no physical memory");
+	}
 
 Done:
 	poperror();

@@ -4,6 +4,8 @@
 	.globl arm64enterureg
 	.type arm64enterureg, %function
 arm64enterureg:
+	/* The ELR_EL1/SPSR_EL1 pair must not be interrupted at EL1. */
+	msr	daifset, #2
 	mov x9, x0
 	ldr x10, [x9, #248]
 	msr sp_el0, x10

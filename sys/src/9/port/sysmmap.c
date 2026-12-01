@@ -47,8 +47,18 @@ sysmmap(Ar0 *ar0, ...)
 		error("zero length");
 
 	va = PTR2UINT(addr);
-	if(va != 0 && ((va < UTZERO) || ((va & KZERO) == KZERO)))
-		error("virtual address in kernel");
+	if(va != 0 && ((va < UTZERO) || ((va & KZERO) == KZERO))){
+		/*
+		 * An address the process may not have.  It is only a hint
+		 * (MAP_FIXED would have set its own bit), so ignore it and
+		 * let the kernel choose: V8 asks for randomised hints over
+		 * the whole address space and some land below our user
+		 * floor, which used to fail mmap and be reported as OOM.
+		 */
+		if(flags & MAP_FIXED)
+			error("virtual address in kernel");
+		va = 0;
+	}
 
 	/* If not anonymous, validate fd and get channel */
 	if((flags & MAP_ANON) == 0 && (flags & MAP_ANONYMOUS) == 0){

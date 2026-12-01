@@ -124,7 +124,7 @@ void dcacheclean(void *, usize);
 void dcachecleanall(void);
 int corecolor(int);
 void cycles(u64 *);
-void stopac(void);
+void stopac(Proc *);
 void intrac(Proc *);
 void DONE(void);
 void runacore(void);
@@ -165,6 +165,9 @@ void usbprobe(void);
 void proftest(void);
 #endif
 int pnpqueue(char *, u8 *, int);
+#ifdef ARM32USBGADGET
+void usbgadgetstart(void);
+#endif
 void arm32rebootinit(void);
 void arm32rebootdownload(void);
 void arm32rebootnormal(void);

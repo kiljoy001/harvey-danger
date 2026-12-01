@@ -1,0 +1,84 @@
+#!/bin/sh
+# Cross compiler driver for Harvey/AMD64 (APEX userland), on 9front.
+#
+# HARVEY       checkout root (default: two levels above this script)
+# HARVEY_CXX   1 to link libc++ (set by x86_64-clang++)
+# AMD64_CC     underlying clang (default clang-23, then clang)
+#
+# The target has no dynamic loader and no host libraries: every link is
+# static, uses the 9front APEX runtime and the amd64 libc++ build, and the
+# layout the kernel's ELF loader accepts (util/amd64/apex.ld).
+set -e
+# Do not let host include-path environment variables leak into the
+# cross compile; they can shadow APEX headers.
+unset CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH OBJC_INCLUDE_PATH
+selfdir=$(cd "$(dirname "$0")" && pwd)
+HARVEY=${HARVEY:-$(cd "$selfdir/../.." && pwd)}
+HARVEY_CXX=${HARVEY_CXX:-0}
+CC=${AMD64_CC:-$(command -v clang-23 || command -v clang)}
+
+LIBCXX="$HARVEY/build/libcxx"
+APEXLIB="$HARVEY/apex/src/9front/out-amd64"
+APEXINC="$HARVEY/apex"
+
+if [ "$HARVEY_CXX" = 1 ]; then
+	CXXFLAGS="-fexceptions -frtti"
+	# In C++ mode wchar_t is a keyword, so APEX's stddef.h must not
+	# typedef it; in C mode it must.
+	WCHAR="-D_WCHAR_T"
+else
+	CXXFLAGS=""
+	WCHAR=""
+fi
+
+compile_only=0
+asm_only=0
+for arg in "$@"; do
+	case "$arg" in
+		*.s|*.S|*.sx) asm_only=1 ;;
+		-c|-E|-S|-M|-MM|-fsyntax-only|--version|-dumpversion|-dumpmachine|--help|-print-*|c-header|c++-header)
+			compile_only=1 ;;
+	esac
+done
+
+FLAGS="$CXXFLAGS --target=x86_64-unknown-linux-elf -nostdlibinc -mno-red-zone \
+-fno-builtin -fno-stack-protector -fno-threadsafe-statics -static \
+-Wno-unused-command-line-argument \
+-D_SUSV2_SOURCE -D_POSIX_SOURCE -D_LIMITS_EXTENSION -D_GNU_SOURCE -DHARVEY \
+-D_PLAN9_SOURCE -D_BSD_EXTENSION -D_REENTRANT_SOURCE -DHAVE_SOCK_OPTS $WCHAR \
+-I$HARVEY/util/clang-harvey/target-include \
+-I$LIBCXX/include/c++/v1 -I$LIBCXX/include \
+-I$APEXINC/include -I$APEXINC/amd64/include"
+
+if [ "$HARVEY_CXX" = 1 ]; then
+	FLAGS="$FLAGS -include $HARVEY/util/libcxx/compat.h"
+fi
+
+if [ "$compile_only" = 1 ] || [ "$asm_only" = 1 ]; then
+	exec "$CC" $FLAGS "$@" -fno-stack-protector
+fi
+
+# Drop host libraries; the 9front APEX runtime and libc++ supply them.
+ARGS=""
+for arg in "$@"; do
+	case "$arg" in
+		-lpthread|-lm|-ldl|-lrt|-lc|-lz|-lstdc++|-lgcc|-lgcc_s|-latomic|--as-needed|--no-as-needed)
+			continue ;;
+	esac
+	ARGS="$ARGS \"$arg\""
+done
+eval set -- $ARGS
+
+exec "$CC" $FLAGS -fuse-ld=lld -nostdlib -static -no-pie \
+	-T "$selfdir/apex.ld" -Wl,-u,_start \
+	-Wl,-z,max-page-size=4096 -Wl,--eh-frame-hdr \
+	-Wl,--allow-multiple-definition \
+	"$@" -fno-stack-protector \
+	-Wl,--start-group \
+	"$LIBCXX/lib/libc++.9front.a" "$APEXINC/amd64/lib/libcxxabi.a" \
+	"$LIBCXX/lib/libunwind.a" \
+	"$APEXLIB/libap.a" "$APEXLIB/libcompat.a" \
+	"$APEXLIB/obj/plan9syscall6.o" "$APEXLIB/obj/noteentry.o" \
+	"$APEXLIB/obj/threadspawn.o" \
+	-Wl,--end-group \
+	"$APEXLIB/libbuiltins.a"

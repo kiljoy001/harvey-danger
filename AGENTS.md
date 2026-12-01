@@ -331,23 +331,67 @@ true when written: check the code and `git log` before relying on them.
   any rect on the scanout.  Verified on the board: fill 100 100 200 200
   red -> `clear tiles 13 x 13 PASS`, `peek 768400` = `0xff0000ff` inside
   and `0xff0d0d0d` outside.  Colour is RGBA bytes (`0xff0000ff` = red).
-- The quad (geometry with a per-vertex colour) is plumbed but not correct
-  yet.  `gpucc -q fill.frag.spv fill.vert.spv` emits the fill shaders and
-  the quad descriptors (attribute buffer stride 32 / size 192, two
-  attributes at offsets 0 and 16, varying buffer 96, `index_count = 6`);
+- The quad (geometry with a per-vertex colour) works.  `gpucc -q
+  fill.frag.spv fill.vert.spv` emits the fill shaders and the quad
+  descriptors (attribute buffer stride 32 / size 192, two attributes at
+  offsets 0 and 16, varying buffer 96, `index_count = 6`);
   `contrib/gpucc/mkpack.py --fill` turns them into
   `sys/src/cmd/gpufs/shaderpack_fill.h`; `gpufs` mode 9 (`echo quad ... >
-  /srv/gpu/ctl`) submits the chain.  Both jobs do run (`draw tiler PASS`),
-  but two things are wrong on the board:
-  * the colour arrives with the channels shifted -- asking for
-    `0xff0000ff` (red) renders yellow `0xffff00ff`, so the varying packing
-    between the stages is off (the fragment disassembles to a single
-    fp16 read, `F16_TO_F32 t1, r1.h1`, not a vec4);
-  * a full-screen quad (1920x1080) makes the fragment job time out
-    (`js 0x8`) and `gpurecover` resets the GPU, so the tile range for a
-    big quad needs the same treatment the tiled clear already has.
-  The tiled `fill` path (`gpuclr`) is unaffected and still passes after
-  such a timeout.  Next: the fp16 varying layout, then the geometry.
+  /srv/gpu/ctl`) submits the chain into the scanout.  Board run 19:
+  `HARVEY-ARM64 GPU QUAD PASS`, six vertices and twelve fp16 varying words,
+  `fbdump2png` 0/4096 wrong per quad.  The tiler bins a 64x64 quad at the
+  2048 px level, the fragment job's bound is the quad's tiles, the tiler
+  position is `PosVa`, the vertex colour arrives as an IDVS fp16 varying
+  (`[B | G<<16, R | A<<16]`), and the per-draw clear is black while the
+  shader writes the colour.  `util/arm64/test_gpufs_fbd.py` decodes the
+  descriptor words; `testdata/quad-fbd-hw19.log` is the passing log.
+- Blended quads (milestone A): `quad ... blend [<dst>]` sets the BLEND
+  descriptor to fixed-function `src-alpha / one-minus-src-alpha`
+  (`0x201 0xf0503503 0x5a 0xed000`, the same words `pan_pack` produces)
+  and the per-draw clear to the destination.  `quadtest` draws red at alpha
+  0x80 over blue and requires `0x80007f`; the check is in
+  `test_gpufs_fbd.py` (descriptor plus the sampled arithmetic).  Board run
+  20 (image `c5648d8d`) passed: `quadtest blend 0x80ff0000 over
+  0xff0000ff -> 0xbf80007f ... expect 0x80007f ok`, `HARVEY-ARM64 GPU
+  QUAD PASS`, `fbdump2png` 0/4096.  The X byte 0xbf is the blended alpha
+  (destination 0xff, source 0x80), so the alpha function is right too.
+  `util/arm64/testdata/quad-fbd-hw20.log`; the ctl syntax is also exercised
+  in QEMU (`test_gpufs_ctl.py`).
+- Textured quads (milestone B): `quadtex [<x> <y> <w> <h>]` (mode 10) draws
+  the quad geometry with `(u,v,0,1)` in attribute 1 and samples the blit's
+  64x64 four-quadrant RGBA8 texture through the same surface/texture/sampler
+  descriptors.  `gpucc -t` and `mkpack.py --tex` generate
+  `shaderpack_tex.h`; the fragment fetch becomes the compiler's VAR_TEX
+  message preload (RSD word 2 `0x10001`, word 15 `0x8002`), so the draw
+  must carry the texture and sampler pointers (`0xa004100`/`0xa004200`).
+  `quadtest` maps the texture 0..1 across a 128x128 rect and requires TL
+  red / TR blue / BL green / BR white, the blit's proven orientation.
+  `test_gpufs_fbd.py` checks the RSD counts and preload, the draw pointers,
+  the texture/surface/sampler words and the UV varying.  `quadtex x y w h
+  [u0 v0 u1 v1]` takes the source rectangle in texels (default `0 0 64 64`)
+  and the UVs carry it across the quad, so the same draw blits any source
+  rectangle into any screen rectangle (gpu-bringup item 3).  `quadtest`
+  adds a 10x10 patch across the red/blue boundary (27,11..37,21) and
+  requires red/blue/red/blue; ignoring the UVs gives red/blue/green/white.
+  Board run 21 (image `aa4579aa`) passed the blend and both textured
+  draws but lost the following solid quads: green's post-tiler positions
+  stopped after four vertices and blue's varying buffer was all zero, with
+  every descriptor and both job statuses correct.  The position/varying
+  chunks are `drvdma`'s cached memory; the CPU zeroes them but gpufs never
+  cleaned them, so a dirty line could be written back over the IDVS output.
+  Image `fcc8c802` cleans `var` and `pos` next to the pool and heap and
+  prints `fbd dma clean pool=… heap=… var=… pos=…`; the checker validates
+  that line when present, and `testdata/quad-fbd-hw21-bad.log` is the
+  negative fixture (truncated positions + zeroed varying must be named).
+  Board run 22 (image `fcc8c802`) passed: seven quads, `fbd dma clean` on
+  every draw, `test_gpufs_fbd.py` `PASS: 7 quad(s), 0 problem(s)`
+  (`testdata/quad-fbd-hw22.log`).  Mode 11 (`echo surface [<w> <h>]`)
+  renders the same quad into a cached DMA surface (base `SurfVa`, stride
+  `w*4`) and reads the quadrants back; the checker validates the surface
+  target, bases/stride/size, clean/invalidate pair and colours.  The board
+  procedure for run 23 and expected lines are in
+  `doc/drivers/gpu-bringup.md`; the fence/display handoff still needs the
+  board.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The
@@ -395,6 +439,102 @@ true when written: check the code and `git log` before relying on them.
        RGB565 stride 2048) must be `AttrNormalNC`, and `arm32irq` must
        save/restore `{sp, lr}^` across user-mode preemption.
 
+### 32-bit Dis on the 64-bit ARM64 runner: branch `dis32`
+
+- `util/arm64/emu/CANONICAL` is the design and the current matrix; the
+  interpreter side is `util/arm64/emu/canonical-refs.patch`, applied to
+  a purgatorio tree (here `/tmp/opencode/purgatorio-dis`, with
+  `/tmp/opencode/purgatorio` a symlink to it).
+- Build: `PURGATORIO=<patched purgatorio> ARM64_EMU_CANONICAL=1 python3
+  util/arm64/build_emu.py`, then the usual userland and kernel build.
+  The kernel object cache cannot see `userland.h`; delete
+  `build/arm64-kernel/sys_src_9_aarch64_boot.c.o` when only the archive
+  or the `.dis` files changed.
+- A reference in module data and in a frame is 32 bits and holds an
+  offset from `refbase`, which the runner sets to its image base
+  (`disvmbase` in the linker script).  The window is the 4 GiB above
+  that; `build_emu.py` links the runner at 4 GiB by default, so every
+  Dis object is above the old 32-bit ceiling (`ARM64_EMU_BASE` moves
+  it).  Offset 0 is nil, so no object may sit at the image base.  The
+  C stack is not in that window, which is why `newstack` takes the
+  template frame as an argument.
+- The tests are `util/arm64/emu/hello/test*.{b,dis}`, run one per boot
+  with `DISPROG=/boot/testN.dis python3 /tmp/opencode/hello_run.py`.
+  test17, test18 and test20 load real purgatorio command modules; see
+  `util/arm64/emu/cmd/README`.  test18 runs the staged `/boot/boot-*.dis`
+  copies (their `/dis/...` PATH constants rewritten to `/boot/...`);
+  test20 runs the stock modules from a real `/dis`: `util/arm64/host9p.py`
+  serves them over plain 9P2000/TCP and `util/arm64/test_dis.py` mounts
+  them with `mount9`.  devmnt's mntstat needed a fix to put back the
+  stat record's size field, without which readmod cannot fstat a module
+  over 9P.
+
+  **The wire is the current Inferno protocol - `VERSION9P "9P2000"`,
+  which the Inferno man pages and headers call Styx - and nothing
+  else.**  The obsolete 1995 Styx (Inferno 3rd edition and earlier, the
+  one `styxconv` converts) is out of scope: it is not included and
+  never will be.  No 9P2000.u, no 9P2000.L, and no translator that
+  would put a dialect on the wire either.  That is why `/dis` is not
+  mounted from QEMU's virtio-9p device: its server speaks only .u and
+  .L and answers a plain Tversion with "unknown".  The kernel's `#9`
+  (devvirtio9p.c) is a pure transport for the current protocol and
+  stays one; a non-TCP `/dis` needs a byte-stream transport
+  (virtio-serial) with a host server that speaks the same protocol,
+  not a converter in the kernel.
+- The runner has Inferno's own namespace, not Harvey fds dressed as
+  one: `chan.c`, `dev.c`, `devmnt` (9P client), `devsrv`+`exportfs` (9P
+  server), `devpipe`, `devdup`, `sysfile`, `pgrp`, `dial` are emu's,
+  plus one new device, `#U` (`util/arm64/emu/devharvey.c`), which is the
+  process's file system through Harvey's libc.  `util/arm64/emu/devtab.c`
+  lists the devices; `k9.c` is now only `emu_strdup`.  So Sys->mount,
+  Sys->export and Sys->file2chan are real: `disvm -m addr:mnt` mounts a
+  9P server before the module loads (`test_dis.py --vm-mount` runs test20
+  with /dis mounted by the runner itself), and test27 exports a tree,
+  dials it back, mounts it and reads through it.
+  Two traps there: devmnt's `mntstat` must put back the stat record's
+  size field (it is in canonical-refs.patch), and `#U` must use read(2)
+  rather than pread(2) for sequential access, or a /net ctl file never
+  returns.
+- V8's d8 is the second application language: `util/arm64/build_v8.py`
+  builds it (gn + ninja against `<v8>/harvey/BUILD.gn`, which it writes;
+  `--d8` stages one built elsewhere) into `build/arm64-v8/d8`, and
+  `build_userland.py` embeds that as `/boot/d8` — it is in the build
+  signature, so a new d8 rebuilds the image.  `test_dis.py` stages it on
+  /dis too.  It needs the mmap hint fix below; with it, at 512 MiB,
+  `/boot/d8 -e 'print(1+2)'` prints 3 and a JS `read()` of a file works.
+  The engine carries a `sys` object (files, directories, /net and 9P -
+  the file half of Inferno's Sys module) added by
+  `util/arm64/v8-sys.patch`, which build_v8.py applies;
+  `util/arm64/test_js.py` runs `util/arm64/emu/js/sys-test.js` through it.
+  The modes are Plan 9's and go to the kernel unchanged (so ORCLOSE,
+  OTRUNC and DMDIR work); ORCLOSE is implemented by the file's device -
+  devramfs for native processes, #U for the runner's chans - not by the
+  generic close path.
+- `sysmmap` now ignores an unusable address hint (below UTZERO or in
+  kernel space) unless MAP_FIXED asked for it.  V8 randomises its page
+  hints across the whole address space and used to be refused with
+  "virtual address in kernel", which it reported as out of memory.
+- Sys->dial, announce, listen and stream work (test21/test22, run by
+  `util/arm64/test_disnet.py` with a host peer); emu's `dial.c` does the
+  dialling through the VM's /net, which #U serves.
+- The VM thread works: `release()`/`acquire()` hand the interpreter to
+  another thread, `kproc` is `rfork(RFPROC|RFMEM|RFNOWAIT)` (an RFMEM
+  child gets a private stack copy, so `up` lives in a stack variable).
+  A blocked thread waits on its own semaphore (`semacquire`/`semrelease`
+  between RFMEM processes), not a rendezvous, because `cleanexit` has to
+  wake every thread: only the process rc forked can bring the prompt
+  back.  test23 (one relay) and test24 (four connections at once) prove
+  it.
+- `Sys->stream` writes the whole buffer even when the destination takes
+  a short write (test25: 512K through a 512K pipe buffer, pattern
+  checked).  test26: a pipe a Dis reference still holds survives an idle
+  GC.  That last one caught `P2R()`/`R2P()` evaluating their argument
+  three times - `P2R(mkfd(fd))` leaked two FD objects per pipe end, and
+  the collector's finaliser then closed descriptors reused by live
+  files.  They are `static inline` in `include/interp.h` now.
+- Known gaps: virtio-9p for /dis (QEMU only speaks 9P2000.L/.u, so the
+  mount needs `host9p.py` over TCP for now).
+
 ### Bengal phone bring-up
 
 - Uncommitted work on `vmm-hypervisor` (lkl9p, lklusb, the Bengal DTS and
@@ -409,6 +549,13 @@ true when written: check the code and `git log` before relying on them.
 
 - Get DMA memory from `#P/dma/clone` (or `drvdma` in `drvkit`), never by
   mapping the arena: on `pdma` and after, there is no `dma` segment.
+- Every `drvdma` chunk is cached: clean after the CPU writes it and before
+  the device reads it, invalidate after the device writes it and before the
+  CPU reads it.  gpufs's position/varying chunks missed the clean and run 21
+  lost the IDVS output; the audit in `doc/drivers/gpu-bringup.md` lists the
+  chunks.  `mapgpu` keeps one level-3 table chunk per VA (freeing it only
+  when the size class changes), so repeated draws do not leak segments;
+  the QEMU ctl test's `dmatest` runs the draw's six mappings 24 times.
 - Claim a device before mapping it or waiting on it, and keep the claim
   file open (`drvclaim`/`drvmap` in `drvkit` do this).
 - Program devices only with physical addresses from your own chunks: the
@@ -437,6 +584,14 @@ true when written: check the code and `git log` before relying on them.
   --elf build/arm64-lkl/lklboot`.
 - QEMU tests that type at the shell must wait until after
   `HARVEY-ARM64 RC START` (init starts an LKL guest first; about 50 s).
+- `python3 util/arm64/test_userentry_irq.py` builds a kernel with the
+  ELR_EL1-to-SPSR_EL1 window in `arm64enteruser` widened
+  (`ARM64_TEST_USERENTRY_WINDOW`) and boots it: the EL0 entry must survive
+  a timer interrupt.  Without the `daifset` mask the IRQ vector restores
+  ELR_EL1 to the interrupted kernel pc and the eret enters EL0 there; the
+  test then panics at `FILE-EXEC START` with a user fault whose pc is
+  inside `arm64enteruser` (seen once on a QEMU boot of image `9fa8059`,
+  reproduced deterministically by this test).
 - `build/arm64/test-fdt <dtb> inspect` prints the board class, early
   ranges and every device the kernel would discover.  A U-Boot control
   DTB may lack `/memory`; add one with `fdtput` before inspecting.  The

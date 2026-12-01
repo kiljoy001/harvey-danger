@@ -164,6 +164,28 @@ def centres(w: int, h: int, pixels) -> None:
             print(f"quad {name:5} at {x:4},{y:3}: outside the dump")
 
 
+def areas(w: int, h: int, pixels) -> int:
+    """Every pixel of each 64x64 quad must be its colour, not just the
+    centre: the lower-right triangle was right while the upper-left kept
+    the fragment shader's varying colour."""
+    bad = 0
+    for i, (name, c) in enumerate(QUADS):
+        x0 = QUAD_X0 + i * QUAD_STEP - QUAD_SIZE // 2
+        y0 = QUAD_Y - QUAD_SIZE // 2
+        if x0 < 0 or y0 < 0 or x0 + QUAD_SIZE > w or y0 + QUAD_SIZE > h:
+            print(f"quad {name:5} area: outside the dump")
+            continue
+        wrong = 0
+        for y in range(y0, y0 + QUAD_SIZE):
+            row = y * w
+            for x in range(x0, x0 + QUAD_SIZE):
+                if rgb24(pixels[row + x]) != c:
+                    wrong += 1
+        print(f"quad {name:5} area: {wrong}/{QUAD_SIZE * QUAD_SIZE} wrong")
+        bad += wrong
+    return bad
+
+
 def rgb24(v: int) -> int:
     """The compared part of a pixel: X is not meaningful."""
     return v & 0xFFFFFF
@@ -197,7 +219,7 @@ def render(log: Path, base: Path) -> int:
         write_png(base.with_name(base.name + "-diff.png"), w, h, dpx)
         print(f"fbdump2png: {ndiff} pixels differ from the expected screen")
     centres(w, h, pixels)
-    return 0
+    return 1 if areas(w, h, pixels) else 0
 
 
 def self_test() -> int:

@@ -970,7 +970,7 @@ mem2bl(u8 *p, int len)
 			n = Maxatomic;
 
 		*l = b = allocb(n);
-		setmalloctag(b, (up->text[0] << 24) | (up->text[1] << 16) | (up->text[2] << 8) | up->text[3]);
+		setmalloctag(b->base, (up->text[0] << 24) | (up->text[1] << 16) | (up->text[2] << 8) | up->text[3]);
 		memmove(b->wp, p, n);
 		b->wp += n;
 		p += n;
@@ -1331,7 +1331,7 @@ qwrite(Queue *q, void *vp, int len)
 			n = Maxatomic;
 
 		b = allocb(n);
-		setmalloctag(b, (up->text[0] << 24) | (up->text[1] << 16) | (up->text[2] << 8) | up->text[3]);
+		setmalloctag(b->base, (up->text[0] << 24) | (up->text[1] << 16) | (up->text[2] << 8) | up->text[3]);
 		if(waserror()){
 			freeb(b);
 			nexterror();
@@ -1379,9 +1379,11 @@ qiwrite(Queue *q, void *vp, int len)
 		ilock(&q->Lock);
 
 		/* we use an artificially high limit for kernel prints since anything
-		 * over the limit gets dropped
+		 * over the limit gets dropped.  bound the block memory too: a queue
+		 * written one byte at a time costs a whole block per byte, so a
+		 * data-byte limit can hide megabytes of blocks.
 		 */
-		if(q->dlen >= 16 * 1024){
+		if(q->dlen >= 16 * 1024 || q->len >= 16 * 1024){
 			iunlock(&q->Lock);
 			freeb(b);
 			break;

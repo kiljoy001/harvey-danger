@@ -168,7 +168,7 @@ void splxpc(u64);
 void kstackok(void);	      /* panic if kstack guards garbaged, works with and without externup */
 Stackframe *stackframe(void); /* l64v.S */
 void stacksnippet(void);
-void stopac(void);
+void stopac(Proc *);
 void syncclock(void);
 void syscall(unsigned int scallnr, Ureg *ureg);
 void *sysexecregs(usize, u32, void *);

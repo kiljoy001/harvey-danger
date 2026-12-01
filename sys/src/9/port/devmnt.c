@@ -394,7 +394,8 @@ static Walkqid *
 mntwalk(Chan *c, Chan *nc, char **name, int nname)
 {
 	Proc *up = externup();
-	int i, alloc;
+	int i;
+	volatile int alloc;	/* set after waserror(); the handler must see it */
 	Mnt *mnt;
 	Mntrpc *r;
 	Walkqid *wq;
@@ -502,12 +503,18 @@ mntstat(Chan *c, u8 *dp, i32 n)
 	r->request.fid = c->fid;
 	mountrpc(mnt, r);
 
-	if(r->reply.nstat > n){
+	/*
+	 * convM2S hands back the Dir without its leading size field
+	 * (reply.stat points past it, reply.nstat is the field's value),
+	 * while a dev->stat method returns the record with the field and
+	 * validstat() checks it.  Put it back.
+	 */
+	PBIT16(dp, r->reply.nstat);
+	if(r->reply.nstat + BIT16SZ > n){
 		nstat = BIT16SZ;
-		PBIT16(dp, r->reply.nstat - 2);
 	} else {
-		nstat = r->reply.nstat;
-		memmove(dp, r->reply.stat, nstat);
+		memmove(dp + BIT16SZ, r->reply.stat, r->reply.nstat);
+		nstat = r->reply.nstat + BIT16SZ;
 		validstat(dp, nstat);
 		mntdirfix(dp, c);
 	}

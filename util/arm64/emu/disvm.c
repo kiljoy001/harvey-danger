@@ -41,7 +41,6 @@ int	tkstylus;
 int	xtblbit;
 
 Proc	**Xup;
-static Proc *upstore;
 
 static int
 opencons(void)
@@ -66,6 +65,7 @@ void
 main(int argc, char **argv)
 {
 	Proc *p;
+	Proc *upstore;	/* on the stack: an RFMEM thread gets its own copy */
 	Osenv *e;
 
 	if(argc < 2 || argv[1][0] == 0){

@@ -595,9 +595,11 @@ static void *harvey_aligned_alloc(size_t n, size_t align) {
     if (align < sizeof(void *)) align = sizeof(void *);
     /* malloc already returns 16-byte aligned, freeable pointers. */
     if (align <= 16) return malloc(n);
-    void *base = malloc(n + align + 16);
+    /* 32-byte malloc Bucket header + 16-byte aligned-block marker: start
+     * far enough in that the marker never lands on the Bucket header. */
+    void *base = malloc(n + align + 48);
     if (!base) return nullptr;
-    uintptr_t p = (uintptr_t)base + 16;
+    uintptr_t p = (uintptr_t)base + 48;
     p = (p + align - 1) & ~(uintptr_t)(align - 1);
     ((uint64_t *)p)[-2] = kAlignedMagic;
     ((void **)p)[-1] = base;

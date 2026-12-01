@@ -473,6 +473,20 @@ surfalloc(Rga *g)
 	}
 	memset(g->surf, 0, g->surflen);
 	memset(g->cmd, 0, CmdBytes);
+	/*
+	 * Both chunks are cached (drvdma).  A blit reads the surface and a
+	 * fill renders into it, so the CPU's zeroing must reach DRAM before
+	 * the engine runs; otherwise a dirty line can be written back over
+	 * the engine's output later, the same hazard gpufs hit in run 21
+	 * with its position and varying chunks.  The command buffer is also
+	 * cleaned by run() before every job; doing it here covers the first
+	 * one and keeps the ownership change explicit.
+	 */
+	if(drvdmacache(DrvClean, g->surfpa, g->surflen) < 0 ||
+	   drvdmacache(DrvClean, g->cmdpa, CmdBytes) < 0){
+		setwhy(g, "surface/command cache clean: %r");
+		return -1;
+	}
 	return 0;
 }
 

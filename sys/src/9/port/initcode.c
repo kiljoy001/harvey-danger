@@ -138,6 +138,13 @@ startboot(char *argv0, char **argv)
 		}
 	}
 
+	/*
+	 * The host tree replaced the root, which covered the bindings made
+	 * above.  Put the service registry back so a program started from
+	 * the override can post to /srv and clients can mount it.
+	 */
+	bind(s, srv, MREPL | MCREATE);
+
 	exec(boot, argv);
 
 	rerrstr(buf, sizeof buf);

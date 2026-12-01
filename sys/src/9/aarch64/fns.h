@@ -85,7 +85,7 @@ int corecolor(int);
 void cycles(u64 *);
 int infected_with_std(void);
 void disinfect_std(void);
-void stopac(void);
+void stopac(Proc *);
 void intrac(Proc *);
 void DONE(void);
 void runacore(void);
