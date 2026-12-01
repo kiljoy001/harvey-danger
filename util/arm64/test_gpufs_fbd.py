@@ -85,6 +85,8 @@ ATTRDESC = re.compile(
 VARY = re.compile(r"fbd vary ((?:0x[0-9a-f]+ ?){4,24})")
 MEM = re.compile(r"fbd mem pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
                  r"var=(0x[0-9a-f]+)")
+DMA = re.compile(r"fbd dma clean pool=(0x[0-9a-f]+) heap=(0x[0-9a-f]+) "
+                 r"var=(0x[0-9a-f]+) pos=(0x[0-9a-f]+)")
 VARBASE = re.compile(r"fbd varbase drawbuf=(0x[0-9a-f]+) dbase=(0x[0-9a-f]+)")
 FRAGRSD = re.compile(
     r"fbd fragrsd 0=(0x[0-9a-f]+)(?: 2=(0x[0-9a-f]+))? "
@@ -245,6 +247,10 @@ def parse(log):
         m = MEM.search(line)
         if m:
             quads[-1]["mem"] = [int(g, 16) for g in m.groups()]
+            continue
+        m = DMA.search(line)
+        if m:
+            quads[-1]["dma"] = [int(g, 16) for g in m.groups()]
             continue
         m = VARY.search(line)
         if m:
@@ -507,6 +513,21 @@ def check(q, i):
     # pool, while panvk allocates PANVK_VARY_BUF_POSITION/GENERAL on their
     # own (panvk_vX_cmd_draw.c:440-492).
     mem = q.get("mem")
+    dma = q.get("dma")
+    if dma is not None:
+        # The draw cleans the CPU-written chunks before the device reads
+        # them.  Cached chunks (drvdma allocates cached) otherwise let a
+        # dirty line be written back over the GPU's IDVS output after the
+        # job, which is what run 21's zeroed position/varying buffers were.
+        if mem is None:
+            bad("dma-clean line without an fbd mem line")
+        elif dma[:3] != mem:
+            bad(f"dma-clean chunks {[hex(v) for v in dma[:3]]} do not "
+                f"match the pool/heap/var {[hex(v) for v in mem]}")
+        if dma[3] == 0 or dma[3] == dma[2]:
+            bad(f"dma-clean position chunk {dma[3]:#x} is not its own chunk")
+        notes.append(f"quad {i}: dma clean pool/heap/var/pos "
+                     f"{[hex(v) for v in dma]}")
     if mem is None:
         bad("missing fbd mem line")
     else:
@@ -871,6 +892,8 @@ def tex_quad(x, y, w, srcx=0, srcy=0, srcw=64, srch=64):
         "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
         "attr 0x2fc00000 0x0 0x2fc00000 0x10",
         "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000 pos=0x8700000",
+        "gpufs: fbd dma clean pool=0x8100000 heap=0x8140000 "
+        "var=0x8600000 pos=0x8700000",
         "gpufs: fbd tilerctx 0=0x0 1=0x0 2=0xff 3=0x437077f "
         "6=0xa009480 7=0x0",
         "gpufs: fbd varbase drawbuf=0x8100000 dbase=0x8100000",
@@ -959,6 +982,8 @@ def good_log():
             "gpufs: fbd attrdesc abuf 0xa008001 0x20 0xc0 "
             "attr 0x2fc00000 0x0 0x2fc00000 0x10",
             "gpufs: fbd mem pool=0x8100000 heap=0x8140000 var=0x8600000 pos=0x8700000",
+        "gpufs: fbd dma clean pool=0x8100000 heap=0x8140000 "
+        "var=0x8600000 pos=0x8700000",
             "gpufs: fbd tilerctx 0=0x0 1=0x0 2=0xff 3=0x437077f "
             "6=0xa009480 7=0x0",
             "gpufs: fbd varbase drawbuf=0x8100000 dbase=0x8100000",
@@ -1039,11 +1064,33 @@ def main() -> int:
     if len(sys.argv) == 1:
         base = Path(__file__).with_name("testdata")
         ok = run((base / "quad-fbd.log").read_text(errors="replace"))
-        # The real board logs: run 19 (the first all-six-vertex pass) and run
-        # 20 (the blended quad over blue).
+        # The real board logs: run 19 (the first all-six-vertex pass), run 20
+        # (the blended quad over blue) and the fixed variants.  The run-21
+        # log is the negative fixture the self-test uses.
         for hw in sorted(base.glob("quad-fbd-hw*.log")):
+            if "bad" in hw.name:
+                continue
             ok = run(hw.read_text(errors="replace")) and ok
         return 0 if ok else 1
+
+    # Run 21's hardware log: the textured draws pass, but the green quad's
+    # post-tiler positions stop after four vertices and the blue quad's
+    # varying buffer is all zero, while every descriptor dump is correct.
+    # The checker must name both; this is the host-side reproduction of the
+    # cached-DMA write-back.
+    hw = (Path(__file__).with_name("testdata") /
+          "quad-fbd-hw21-bad.log").read_text(errors="replace")
+    hwquads, _, _ = parse(hw)
+    hwfails = []
+    for i, q in enumerate(hwquads):
+        hwfails += check(q, i)[0]
+    if not any("post-tiler position" in m for m in hwfails):
+        print("SELFTEST FAIL: run 21's truncated position buffer was not "
+              "detected")
+        return 1
+    if not any("varying buffer" in m for m in hwfails):
+        print("SELFTEST FAIL: run 21's zeroed varying buffer was not detected")
+        return 1
 
     good = good_log()
     bad = full_frame(good)

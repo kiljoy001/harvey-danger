@@ -1871,6 +1871,23 @@ gpudraw(Gpu *g, int mode)
 	}
 	drvdmacache(DrvClean, poolpa, 0x1a000);
 	drvdmacache(DrvClean, g->heappa, Heapsize);
+	/*
+	 * The position and varying chunks are cached (drvdma allocates
+	 * "cached"); the CPU zeroes them above, and the GPU's IDVS then
+	 * writes them.  Without the clean, a dirty line from the zeroing can
+	 * be written back after the IDVS has written, so the position buffer
+	 * loses its tail or the varying buffer goes back to zero -- run 21
+	 * showed four of six vertices and an all-zero varying buffer with
+	 * both jobs reporting PASS.  The pool and the heap are cleaned for
+	 * the same reason; these two were the only CPU-written chunks left
+	 * out.
+	 */
+	if(mode == 9 || mode == 10){
+		drvdmacache(DrvClean, g->varpa, 4096);
+		drvdmacache(DrvClean, g->pospa, 4096);
+		print("gpufs: fbd dma clean pool=%#llux heap=%#llux var=%#llux pos=%#llux\n",
+		      g->drawpa, g->heappa, g->varpa, g->pospa);
+	}
 
 	r = submitat(g, 1, 0xa009300, 0x87b00, &raw, &stat);
 	print("gpufs: draw tiler %s raw %#ux js %#ux(%s) as %#ux addr %#llux\n",
@@ -2074,6 +2091,9 @@ gpuclr(Gpu *g, u32 color, u32 cw, u32 ch, int tiled, u32 cfgarg, int local,
 			}
 		}
 		memset(g->locbuf, 0xee, 65536);
+		/* Cached chunk: the clear writes it, so the CPU's 0xee pattern
+		 * must not still be a dirty line when the job runs. */
+		drvdmacache(DrvClean, g->locpa, 65536);
 		if(mapgpu(g, LocalVa, g->locpa, 65536) < 0){
 			print("gpufs: clear: cannot map local buffer\n");
 			return;

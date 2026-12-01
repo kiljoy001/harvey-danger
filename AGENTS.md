@@ -373,11 +373,22 @@ true when written: check the code and `git log` before relying on them.
   rectangle into any screen rectangle (gpu-bringup item 3).  `quadtest`
   adds a 10x10 patch across the red/blue boundary (27,11..37,21) and
   requires red/blue/red/blue; ignoring the UVs gives red/blue/green/white.
-  Image `225c9c99` is the textured-quad run the coordinator has;
-  `aa4579aa` adds the source-rectangle draw.  The board procedure and the
-  exact expected lines are in `doc/drivers/gpu-bringup.md`.  The next item
-  (a real submit interface) needs the display service and a fence, so it
-  has no host-only step.
+  Board run 21 (image `aa4579aa`) passed the blend and both textured
+  draws but lost the following solid quads: green's post-tiler positions
+  stopped after four vertices and blue's varying buffer was all zero, with
+  every descriptor and both job statuses correct.  The position/varying
+  chunks are `drvdma`'s cached memory; the CPU zeroes them but gpufs never
+  cleaned them, so a dirty line could be written back over the IDVS output.
+  Image `fcc8c802` cleans `var` and `pos` next to the pool and heap and
+  prints `fbd dma clean pool=… heap=… var=… pos=…`; the checker validates
+  that line when present, and `testdata/quad-fbd-hw21-bad.log` is the
+  negative fixture (truncated positions + zeroed varying must be named).
+  Board run 22 (image `fcc8c802`) passed: seven quads, `fbd dma clean` on
+  every draw, `test_gpufs_fbd.py` `PASS: 7 quad(s), 0 problem(s)`
+  (`testdata/quad-fbd-hw22.log`).  The board procedure and expected lines
+  are in `doc/drivers/gpu-bringup.md`.  The next item (a real submit
+  interface) needs the display service and a fence, so it has no host-only
+  step.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The
@@ -535,6 +546,13 @@ true when written: check the code and `git log` before relying on them.
 
 - Get DMA memory from `#P/dma/clone` (or `drvdma` in `drvkit`), never by
   mapping the arena: on `pdma` and after, there is no `dma` segment.
+- Every `drvdma` chunk is cached: clean after the CPU writes it and before
+  the device reads it, invalidate after the device writes it and before the
+  CPU reads it.  gpufs's position/varying chunks missed the clean and run 21
+  lost the IDVS output; the audit in `doc/drivers/gpu-bringup.md` lists the
+  chunks.  Known gap: `mapgpu` allocates a fresh level-3 table for every
+  call and never frees it, so one quadtest uses about 51 of drvkit's 64
+  chunk slots and a second pass would exhaust them.
 - Claim a device before mapping it or waiting on it, and keep the claim
   file open (`drvclaim`/`drvmap` in `drvkit` do this).
 - Program devices only with physical addresses from your own chunks: the

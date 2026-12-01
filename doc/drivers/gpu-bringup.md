@@ -616,12 +616,81 @@ red, blue, red, blue.  Ignoring the UVs would give red, blue, green, white;
 a wrong origin would give red everywhere, so the sample checks the origin
 and the scale as well as the sampler.
 
+### The cached-chunk write-back (run 21)
+
+Run 21 (image `aa4579aa…`) passed the blend and both textured quads, then
+lost the solid quads that follow: green's post-tiler position buffer held
+four of six vertices (the last eight words zero) and blue's varying buffer
+was all zero, while every descriptor dump, the tiler context, the heap and
+both job statuses were correct.  That is not the draw state: it is the
+CPU's own `memset` of those two chunks being written back to DRAM after the
+GPU's IDVS had written them.
+
+`drvdma` allocates its chunks **cached** (`alloc … cached`; `drv.h` says to
+clean and invalidate around ownership changes).  `gpudraw` zeroes the
+position and varying chunks, but only the descriptor pool and the tiler
+heap were cleaned before submit; those two were the only CPU-written chunks
+left dirty.  The extra source traffic from the two texture draws makes a
+late write-back likely enough to see.  Image `fcc8c802…` cleans `var` and
+`pos` next to the pool and heap and prints what it cleaned:
+
+```text
+gpufs: fbd dma clean pool=0x… heap=0x… var=0x… pos=0x…
+```
+
+`test_gpufs_fbd.py` validates that line against the `fbd mem` chunks when
+it is present, and `testdata/quad-fbd-hw21-bad.log` is the negative
+fixture: the checker must name the truncated position buffer and the zeroed
+varying buffer.  The same clean was added for the debug local buffer in
+`gpuclr`.
+
+Run 22 (image `fcc8c802…`) passed: all seven quads (blend, the two
+textured draws and the four solids), `fbd dma clean` on every draw,
+`HARVEY-ARM64 GPU QUAD PASS`, and `test_gpufs_fbd.py` reports `PASS: 7
+quad(s), 0 problem(s)`.  The log is `util/arm64/testdata/quad-fbd-hw22.log`.
+
+### DMA ownership audit
+
+`drvdma` chunks are cached, so every CPU write must be cleaned before the
+device reads it and every device write invalidated before the CPU reads it.
+After the run-21 fix, gpufs has no chunk left out:
+
+| chunk | CPU writes | clean before device | device writes | inval before CPU |
+|---|---|---|---|---|
+| page tables (`gpufs.c:618-621`) | `mmumap`, `mmuprogram_a64`, `mapgpu` | `mmuclean` `:603`, `:813`, `:1954`, `:1956` | - | - |
+| `job` (`:622`) | `runjob`, the tests | `:725`, `:918`, `:2143`, `:2534`, `:2592`, `:2646`, `:2715`, `:2785`, `:2828`, `:2890` | exception status | `:2718` |
+| `data` (`:623`) | sample tables, write-value | `:782`, `:856`, `:870`, `:2081`, `:2144`, `:2890` | write-value | `:785`, `:860`, `:873`, `:2939` |
+| draw pool | descriptors, shaders | `:1849` | job status | `:1283` (quad modes) |
+| tiler heap | `memset` `:1626` | `:1850` | tiler heap | `:1284` |
+| varying / position | `memset` `:1554` | `:1863-1864` | IDVS | `:1878-1879`, `:1905` |
+| blit source | texture fill `:1805` | `:1814` | - | - |
+| local scratch | `memset` `:2036` | `:2039` | clear job | `:2182` |
+
+rgafs: the command buffer is cleaned in `run()` (`rgafs.c:171`) after each
+caller fills it; the surface is cleaned before the test jobs
+(`rgafs.c:347`, `:398`), invalidated after every job (`:210`) and before the
+surface read (`:510`).  The one missing clean was the allocation-time
+`memset` of the surface (`rgafs.c:474`): a `fill` renders into it and a
+`blit` reads it, so the zeroing could be written back over the engine's
+output, the run-21 hazard.  It is now cleaned there too.
+
+One non-hazard finding, left for its own step: `mapgpu` allocates a fresh
+level-3 table chunk for every call and never frees it (`gpufs.c:1940`,
+`drvdmafree` is never called).  A quadtest reaches about 51 of drvkit's 64
+chunk slots (`Maxchunk`, `drvkit/drv.c:354`), so a second pass in the same
+process will exhaust the table (`drvdma: too many chunks`) and the draw
+will fail to map its buffers.  Reusing or freeing the previous table for a
+VA is the fix.
+
 ### Board run: the textured quad
 
-Two images carry this: `225c9c99…` (the confirmed textured-quad image) and
-`aa4579aa…` (adds the source-rectangle draw).  Either can be staged; the
-logs differ only in the number of textured draws and the `tex` suffix on
-the target line, and `test_gpufs_fbd.py` accepts both.
+Image `fcc8c802…` is the one that was staged and passed run 22: the
+textured and source-rectangle draws plus the cached-chunk clean.
+(`225c9c99…` is the textured-quad-only build and `aa4579aa…` is the
+source-rectangle build run 21 showed the regression on; both have the
+missing clean.)  The logs differ in the number of textured draws and the
+`tex` suffix on the target line, and `test_gpufs_fbd.py` accepts all three
+formats.
 
 At the shell:
 
@@ -631,25 +700,30 @@ mount /srv/gpu /mnt/fb
 echo quadtest > /mnt/fb/ctl
 ```
 
-Expected, in order (image `225c9c99…`):
+Expected, in order (image `fcc8c802…`):
 
 ```text
-gpufs: draw quad tex target 0x20000000 pa 0x49400000 stride 7680 rect 900,500 128x128 src 0xb000000
+gpufs: draw quad tex target 0x20000000 pa 0x49400000 stride 7680 rect 900,500 128x128 src 0xb000000 tex 0,0 64x64
 gpufs: draw quad tex blend opaque
 gpufs: fbd texdesc tex 0x2ec00022 0x3f003f 0x2688 0x0 0xa004000 0x0 0x0 0x0 surf 0xb000000 0x0 0x100 0x4000 samp 0x5ea99901 0x1fff0000 ...
 gpufs: fbd texdraw tex=0xa004100 samp=0xa004200
 gpufs: fbd fragrsd 0=0xa003200 2=0x10001 3=0x10000 4=0x40102200 blend 0x200 0xf0122122 0x19 0xed000 15=0x8002
+gpufs: fbd dma clean pool=0xea2f0000 heap=0xea330000 var=0xeb330000 pos=0xeb331000
 gpufs: quadtest tex 900,500 128x128 -> TL 0xff0000 TR 0xff BL 0xff00 BR 0xffffff ok
-HARVEY-ARM64 GPU QUAD PASS
 ```
 
-Image `aa4579aa…` adds ` tex 0,0 64x64` to the target line and then a
-second draw:
+and then the 300,600 source-rectangle draw:
 
 ```text
 gpufs: draw quad tex target ... rect 300,600 128x128 src 0xb000000 tex 27,11 10x10
 gpufs: quadtest tex 300,600 128x128 -> TL 0xff0000 TR 0xff BL 0xff0000 BR 0xff ok
 ```
+
+Every quad draw (including the four solid ones) prints its `fbd dma clean`
+line; its addresses must equal the `fbd mem` pool/heap/var and the position
+chunk.  The solid quads must then follow the textures without the run-21
+truncation: all four `quadtest <colour> ... ok` and the post-tiler position
+and varying lines complete for all six vertices.
 
 The PNG stays the four opaque quads (the texture and blend draws run
 before the final black clear), so `fbdump2png.py` still reports 0/4096
@@ -659,7 +733,8 @@ wrong.  Decode the serial log with
 python3 util/arm64/test_gpufs_fbd.py <log>
 ```
 
-which must print `PASS` with 5 quads (`225c9c99…`) or 7 (`aa4579aa…`).
+which must print `PASS` with 7 quads (`fcc8c802…` or `aa4579aa…`) or 5
+(`225c9c99…`).
 Failure shapes: black or clear-coloured samples mean the VAR_TEX preload
 did not fetch (check `fbd texdraw` and the texture words); swapped
 quadrants mean a v flip or a sampler index off by one (the checker names
@@ -705,6 +780,16 @@ write the scanout.
    the CPU path touches the same pixels, and a queue rather than one
    synchronous submit.  `JS_CONFIG` already asks for end-of-job cache clean
    and invalidate, so completion means the pixels are in DRAM.
+   The next host-only slice is the shared surface: `gpufs` allocates a w×h
+   cached DMA surface, renders the textured quad into it with the
+   framebuffer's render target pointing at that surface instead of the
+   scanout, invalidates it and reads the four quadrant colours back from
+   the CPU; a ctl verb drives it and the log carries the target words and
+   the surface's clean/invalidate pair for the checker.  It changes only
+   the render-target base, stride and extent (the proven `RGB Render
+   Target`/`Framebuffer Parameters` fields, `pan_desc.c:pan_emit_fbd`), so
+   no register work is needed; the fence and the display handoff are the
+   board-timing half that follows.
 2. **GPU-backed display surfaces.**  Have the display service allocate its
    composited surface from the same DMA pool the GPU can map, blit with the
    GPU, and keep the CPU memdraw path as the fallback when submission fails.
