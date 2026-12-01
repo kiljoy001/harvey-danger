@@ -212,6 +212,10 @@ userprobe(void *arg)
 #ifdef ARM32USBPROBE
 	usbprobe();
 #endif
+#if defined(ARM32USBGADGET) && defined(BOARD_GOYAVE)
+	/* Power/clock/reset, core init, fake SET_CONFIGURATION; no connect. */
+	usbgadgetstart();
+#endif
 #if defined(BOARD_GOYAVE) && !defined(ARM32NODOWNLOAD)
 	/* Default on every goyave image: magic first, then the hang watchdog.
 	 * ARM32NODOWNLOAD is the opt-out; the explicit command stays. */
