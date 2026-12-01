@@ -79,7 +79,7 @@ SOURCES = [
     "main.c", "start.c", "mmu.c", "arch.c", "div.c", "lock.c", "console.c",
     "mach.c", "platform.c", "qmalloc.c", "phys.c", "config.c", "procarch.c",
     "timer.c", "syscall.c", "elf32.c", "touch.c", "touchfs.c", "hwguard.c",
-    "fdt.c", "devpnp.c",
+    "fdt.c", "devpnp.c", "rebootdl.c", "rebootdl_pure.c",
 ]
 
 # The touch diagnostic and the USB probe are not part of the default kernel:
@@ -333,6 +333,10 @@ def main() -> None:
         CFLAGS.append("-DARM32TESTTOUCHPOLL=1")
     if os.environ.get("ARM32TOUCH") == "1":
         CFLAGS.append("-DARM32TOUCH=1")
+    if os.environ.get("ARM32WATCHDOG") == "1":
+        CFLAGS.append("-DARM32WATCHDOG=1")
+    if os.environ.get("ARM32TESTREBOOTDL") == "1":
+        CFLAGS.append("-DARM32TESTREBOOTDL=1")
     guard = os.environ.get("ARM32TESTGUARD")
     if guard in ("1", "2"):
         CFLAGS.append(f"-DARM32TESTGUARD={guard}")

@@ -165,6 +165,16 @@ void usbprobe(void);
 void proftest(void);
 #endif
 int pnpqueue(char *, u8 *, int);
+void arm32rebootinit(void);
+void arm32rebootdownload(void);
+void arm32rebootnormal(void);
+void arm32rebootcmd(int, char **);
+void arm32watchdoginit(void);
+void arm32watchdogtick(void);
+extern int arm32rebootready;
+#ifdef ARM32TESTREBOOTDL
+void arm32rebootdltest(void);
+#endif
 int pnpqueuecompat(char *, u8 *, int);
 void pnpsetrearm(void (*)(void));
 void pnpsettouchirq(int (*)(int *));

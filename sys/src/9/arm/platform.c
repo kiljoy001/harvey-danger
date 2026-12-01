@@ -373,6 +373,11 @@ iunlock(Lock *l)
 void
 hardhalt(void)
 {
+	/* A panic or an unexpected exception should land in download mode,
+	 * not in a silent WFI.  Before the IRAM/ADI path is ready the flag
+	 * is clear and we wait as before. */
+	if(arm32rebootready)
+		arm32rebootdownload();
 	for(;;)
 		__asm__ volatile("wfi");
 }

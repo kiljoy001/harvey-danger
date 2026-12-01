@@ -360,6 +360,7 @@ void ready(Proc *);
 i32 readzio(Kzio[], int, void *, i32);
 void reboot(void *, void *, i32);
 void rebootcmd(int, char **);
+extern void (*rebootcmd_hook)(int, char **);
 void relocateseg(Segment *, usize);
 void renameuser(char *, char *);
 void resched(char *);

@@ -52,9 +52,15 @@ setbootcmd(int argc, char *argv[])
 }
 
 */
+void (*rebootcmd_hook)(int, char **);
+
 void
 rebootcmd(int argc, char *argv[])
 {
+	if(rebootcmd_hook != nil){
+		rebootcmd_hook(argc, argv);
+		return;
+	}
 	if(argc == 0)
 		reboot(nil, 0, 0);
 

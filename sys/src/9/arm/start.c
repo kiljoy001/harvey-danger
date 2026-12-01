@@ -212,6 +212,12 @@ userprobe(void *arg)
 #ifdef ARM32USBPROBE
 	usbprobe();
 #endif
+#if defined(ARM32WATCHDOG) && defined(BOARD_GOYAVE)
+	arm32watchdoginit();
+#endif
+#if defined(ARM32TESTREBOOTDL) && defined(BOARD_GOYAVE)
+	arm32rebootdltest();
+#endif
 #ifdef ARM32TESTTOUCHPOLL
 	touchpoll(0, 6);
 #endif

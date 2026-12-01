@@ -169,6 +169,9 @@ arm32irqhandler(void)
 		clock = 1;
 		arm32timerack();
 		arm32clocktick();
+#ifdef ARM32WATCHDOG
+		arm32watchdogtick();
+#endif
 		if(arm32portclock())
 			arm32timerirq();
 		else {
@@ -492,6 +495,9 @@ arm32main(u32 dtb)
 	diag("arm32: kernel %p..%p\n", (u32)KTZERO, (u32)&arm32l1);
 
 	arm32mmuinit();
+#ifdef BOARD_GOYAVE
+	arm32rebootinit();
+#endif
 	diag("arm32: mmu on\n");
 
 	/* The loader's DTB becomes the #P unit table (mmu on: RAM is mapped). */

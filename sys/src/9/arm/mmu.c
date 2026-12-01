@@ -85,6 +85,13 @@ arm32mmuinit(void)
 		arm32l1[pa >> 20] = section(pa, AttrDevice);
 	for(pa = 0x70000000; pa < 0x71800000; pa += MiB)
 		arm32l1[pa >> 20] = section(pa, AttrDevice);
+	/*
+	 * On-chip IRAM at physical 0.  The sec_debug INFORM magic at 0xf90
+	 * (sec_debug.h:47-58) is the reboot-to-download handoff.  kernmap()
+	 * does not copy L1[0], so a process still owns 0x0..0xfffff with its
+	 * own coarse table and init at 0x20000 keeps working.
+	 */
+	arm32l1[0] = section(0, AttrDevice);
 	/* The inherited framebuffer: normal non-cacheable, so the LCDC
 	 * sees every write and the console's copies do not stall. */
 	for(pa = FBASE & ~(MiB-1); pa < FBASE + FBH * FBSTRIDE; pa += MiB)
