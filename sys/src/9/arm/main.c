@@ -169,9 +169,8 @@ arm32irqhandler(void)
 		clock = 1;
 		arm32timerack();
 		arm32clocktick();
-#ifdef ARM32WATCHDOG
+		/* No-op until the goyave watchdog is armed. */
 		arm32watchdogtick();
-#endif
 		if(arm32portclock())
 			arm32timerirq();
 		else {

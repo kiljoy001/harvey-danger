@@ -29,6 +29,57 @@ main(void)
 	check("hang count 15000", rebootdl_wdgcount_hang(15000), 491520);
 	check("hang count 1000", rebootdl_wdgcount_hang(1000), 32768);
 
+	/*
+	 * The register sequence table.  Order and values are the vendor's:
+	 * sec-reboot.c:93,105-106 (INFORM), watchdog.c:47-49 (RST status),
+	 * watchdog.c:62-69 (ANA clocks, lock, NEW_VER, load, CNT|RST, lock).
+	 */
+	{
+		RebootOp o[16];
+		int n;
+
+		n = rebootdl_reboot_seq(o, 16, RebootDownload);
+		check("dl seq n", n, 12);
+		check("dl 0 op", o[0].op, RebootOpRaw);
+		check("dl 0 reg", o[0].reg, RebootRegInform2);
+		check("dl 0 val", o[0].val, 0x12345678);
+		check("dl 1 reg", o[1].reg, RebootRegInform3);
+		check("dl 1 val", o[1].val, 0x12345671);
+		check("dl 2 reg", o[2].reg, RebootRegAnaRstStatus);
+		check("dl 2 val", o[2].val, 0x40);
+		check("dl 3 op", o[3].op, RebootOpSet);
+		check("dl 3 reg", o[3].reg, RebootRegAnaAgen);
+		check("dl 3 val", o[3].val, 1 << 2);
+		check("dl 4 reg", o[4].reg, RebootRegAnaRtcClkEn);
+		check("dl 5 val", o[5].val, 0xE551);
+		check("dl 6 val", o[6].val, RebootWdgNewVer);
+		check("dl 7 val", o[7].val, 0);
+		check("dl 8 val", o[8].val, 1);
+		check("dl 9 op", o[9].op, RebootOpPoll);
+		check("dl 9 val", o[9].val, RebootWdgLdBsy);
+		check("dl 10 val", o[10].val,
+			RebootWdgCntEn | RebootWdgRstEn);
+		check("dl 11 val", o[11].val, (unsigned)(unsigned short)~0xE551);
+
+		n = rebootdl_reboot_seq(o, 16, RebootNone);
+		check("normal seq n", n, 12);
+		check("normal inform3", o[1].val, 0x12345670);
+
+		n = rebootdl_wdg_seq(o, 16, 491520);
+		check("wdg seq n", n, 9);
+		check("wdg high", o[4].val, 7);
+		check("wdg low", o[5].val, 0x8000);
+
+		n = rebootdl_hang_seq(o, 16, 491520);
+		check("hang seq n", n, 10);
+		check("hang inform3", o[0].val, 0x12345671);
+		check("hang agen", o[1].reg, RebootRegAnaAgen);
+
+		check("seq too small",
+			(unsigned)rebootdl_reboot_seq(o, 11, RebootDownload),
+			(unsigned)-1);
+	}
+
 	if(fails)
 		printf("%d reboot case(s) FAILED\n", fails);
 	else

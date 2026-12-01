@@ -212,7 +212,8 @@ userprobe(void *arg)
 #ifdef ARM32USBPROBE
 	usbprobe();
 #endif
-#if defined(ARM32WATCHDOG) && defined(BOARD_GOYAVE)
+#ifdef BOARD_GOYAVE
+	/* Default on every goyave image: magic first, then the hang watchdog. */
 	arm32watchdoginit();
 #endif
 #if defined(ARM32TESTREBOOTDL) && defined(BOARD_GOYAVE)

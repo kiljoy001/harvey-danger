@@ -140,6 +140,21 @@ Polarity:
 
 ## 4. Design on top of the vendor path
 
+### Hardware result (2026-11-30)
+
+Image `ca3c12c4a5d5f9515675f0ba03d79b41a2f1cba0e318689211629c70a2645546`
+was flashed at 19:58; the tablet re-entered download mode (`lsusb`
+`04e8:685d`) after 26 s, with no button sequence.  The mechanism is the
+vendor's: `sec-reboot.c:93` (INFORM2 `0x12345678`), `:105-106` (INFORM3
+`0x12345671`), `:127` (cache flush), then `arch_reset()` =
+`system.h:24-28` -> `sprd_set_reboot_mode()` (`watchdog.c:47-49`) and
+`sprd_turnon_watchdog(50)` (`watchdog.c:55-70`).
+
+The path is **default in every goyave image** now: `#c/reboot` with
+`download`, panic/fault through `hardhalt()`, and the hang watchdog armed
+at boot.  `ARM32TESTREBOOTDL=1` remains only as a build-only 15 s
+countdown for a proof flash.
+
 - `arm32rebootdownload()`: disable interrupts, switch `TTBR0` to the
   kernel L1, write INFORM2/INFORM3, `dsb`, write `ANA_RST_STATUS` 0x40,
   arm the chip watchdog exactly as the vendor (count 1), then spin.  The
@@ -151,18 +166,17 @@ Polarity:
   the path is ready, so a panic or an unexpected exception resets to Odin.
   Before the IRAM/ADI setup the flag is clear and `hardhalt()` just waits
   (an early-boot fault cannot use the path yet).
-- **Hang watchdog** (`ARM32WATCHDOG=1`): set the download magic **before**
+- **Hang watchdog** (default on goyave): set the download magic **before**
   arming, arm with a 15 s corrected timeout, and kick once a second from
   the timer interrupt.  Normal running keeps kicking; a hang stops the
-  kicks and the watchdog resets to Odin.  With the flag off the watchdog
-  stays disarmed (the documented alternative), and only panic/explicit
-  `reboot download` use it.
+  kicks and the watchdog resets to Odin.  A normal `reboot` clears the
+  magic first.  The sequence is the host-tested table below.
 - **Command**: port `rebootcmd` gets a hook; the arm32 hook handles
   `download` (and plain `reboot` clears the magic).  This makes
   `echo reboot download > '#c/reboot'` work, and the USB console can call
   the same hook later.
-- **Proof image**: `ARM32TESTREBOOTDL=1` auto-calls the command after a
-  15 s printed countdown, so one flash proves the path with no button.
+- **Proof image**: `ARM32TESTREBOOTDL=1` (build-only) auto-calls the
+  command after a 15 s printed countdown.
 
 ## 5. Host tests
 
@@ -172,4 +186,9 @@ Pure C, no kernel: `util/arm/test_reboot.c` checks
 - `rebootdl_magic(NONE)` = `0x12345670`,
 - `rebootdl_wdgcount(50)` = `1` (vendor formula),
 - `rebootdl_wdgcount_hang(15000)` = `491520` (corrected formula),
-- the INFORM2 constant `0x12345678`.
+- the INFORM2 constant `0x12345678`,
+- the whole register sequence table (`rebootdl_reboot_seq`,
+  `rebootdl_wdg_seq`, `rebootdl_hang_seq`): order, register, value and
+  polarity for INFORM2/3, `ANA_RST_STATUS`, ANA WDG enable/RTC clock,
+  WDG lock/unlock, NEW_VER, load high/low, LD_BUSY poll, CNT_EN|RST_EN;
+  download and normal modes, and the hang sequence.

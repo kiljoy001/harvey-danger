@@ -29,4 +29,55 @@ unsigned rebootdl_wdgcount(unsigned ms);
  * millisecond argument; see the doc's gap 2. */
 unsigned rebootdl_wdgcount_hang(unsigned ms);
 
+/*
+ * The vendor register sequence as data, so order, values and polarity are
+ * host-tested rather than only written in the kernel.  Sources:
+ * sec-reboot.c:93,105-106,127 and watchdog.c:25-70, with the bit names
+ * from watchdog.h:96-135 and __regs_ana_glb.h:126,148.
+ */
+enum {
+	RebootOpSet = 0,	/* read-modify-write OR */
+	RebootOpRaw = 1,	/* 32-bit store of the 16-bit value */
+	RebootOpPoll = 2,	/* read until (value & val) == 0 */
+};
+
+enum {
+	RebootRegInform2,
+	RebootRegInform3,
+	RebootRegAnaRstStatus,
+	RebootRegAnaAgen,
+	RebootRegAnaRtcClkEn,
+	RebootRegWdgCtrl,
+	RebootRegWdgLoadHigh,
+	RebootRegWdgLoadLow,
+	RebootRegWdgIntRaw,
+	RebootRegWdgLock,
+};
+
+enum {
+	RebootAnaWdgEn	 = 1 << 2,	/* __regs_ana_glb.h:126 */
+	RebootAnaRtcWdgEn = 1 << 2,	/* __regs_ana_glb.h:148 */
+	RebootWdgCntEn	 = 1 << 1,	/* watchdog.h:112 */
+	RebootWdgNewVer	 = 1 << 2,
+	RebootWdgRstEn	 = 1 << 3,
+	RebootWdgLdBsy	 = 1 << 4,	/* watchdog.h:115 */
+	RebootHwrstNormal = 0x40,	/* watchdog.h:219 */
+};
+
+typedef struct RebootOp RebootOp;
+struct RebootOp {
+	int op;
+	int reg;
+	unsigned val;
+};
+
+/* Full reboot sequence: INFORM2/3, ANA_RST_STATUS, then the watchdog. */
+int rebootdl_reboot_seq(RebootOp *ops, int max, unsigned mode);
+
+/* The watchdog arm/flush sequence alone (no kick). */
+int rebootdl_wdg_seq(RebootOp *ops, int max, unsigned cnt);
+
+/* The hang path: INFORM3 = download magic, then the watchdog. */
+int rebootdl_hang_seq(RebootOp *ops, int max, unsigned cnt);
+
 #endif

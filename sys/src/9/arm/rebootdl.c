@@ -119,33 +119,65 @@ adiset(u32 pa, u32 bits)
 }
 
 /*
- * watchdog.c:55-70, the chip watchdog (not the DT sprd,watchdog node):
- * enable the interface and work clocks, unlock, NEW_VER, load, then
- * CNT_EN|RST_EN, then lock.  The counter is not kicked afterwards.
+ * Execute the host-tested sequence table.  The logical register names in
+ * rebootdl.h map to the vendor physical addresses here; the order, values
+ * and polarity are the table's (sec-reboot.c:93,105-106; watchdog.c:47-49,
+ * 62-69; bits watchdog.h:112-115 and __regs_ana_glb.h:126,148).
  */
-static int
-rebootdl_wdgarm(unsigned cnt)
+static u32
+rebootdl_regaddr(int reg)
 {
-	u32 v;
+	switch(reg){
+	case RebootRegInform2:		return Inform2;
+	case RebootRegInform3:		return Inform3;
+	case RebootRegAnaRstStatus:	return AnaRstStatus;
+	case RebootRegAnaAgen:		return AnaAgen;
+	case RebootRegAnaRtcClkEn:	return AnaRtcClkEn;
+	case RebootRegWdgCtrl:		return Wdg + WdgCtrl;
+	case RebootRegWdgLoadHigh:	return Wdg + WdgLoadHigh;
+	case RebootRegWdgLoadLow:	return Wdg + WdgLoadLow;
+	case RebootRegWdgIntRaw:	return Wdg + WdgIntRaw;
+	case RebootRegWdgLock:		return Wdg + WdgLock;
+	}
+	return 0;
+}
+
+static int
+rebootdl_runop(RebootOp *op)
+{
+	u32 a, v;
 	int i;
 
-	if(adiset(AnaAgen, AnaWdgEn) < 0)
+	a = rebootdl_regaddr(op->reg);
+	if(a == 0)
 		return -1;
-	if(adiset(AnaRtcClkEn, AnaRtcWdgEn) < 0)
+	switch(op->op){
+	case RebootOpSet:
+		return adiset(a, op->val);
+	case RebootOpRaw:
+		adiwr(a, op->val);
+		return 0;
+	case RebootOpPoll:
+		for(i = 0; i < 10000; i++){
+			if(adird(a, &v) == 0 && (v & op->val) == 0)
+				return 0;
+			microdelay(1);
+		}
 		return -1;
-	adiwr(Wdg + WdgLock, RebootWdgKey);
-	if(adiset(Wdg + WdgCtrl, WdgNewVer) < 0)
-		return -1;
-	adiwr(Wdg + WdgLoadHigh, (cnt >> 16) & 0xffff);
-	adiwr(Wdg + WdgLoadLow, cnt & 0xffff);
-	for(i = 0; i < 10000; i++){
-		if(adird(Wdg + WdgIntRaw, &v) == 0 && (v & WdgLdBsy) == 0)
-			break;
-		microdelay(1);
 	}
-	if(adiset(Wdg + WdgCtrl, WdgCntEn | WdgRstEn) < 0)
+	return -1;
+}
+
+static int
+rebootdl_runseq(RebootOp *ops, int n)
+{
+	int i;
+
+	if(n < 0)
 		return -1;
-	adiwr(Wdg + WdgLock, (u16)~RebootWdgKey);
+	for(i = 0; i < n; i++)
+		if(rebootdl_runop(&ops[i]) < 0)
+			return -1;
 	return 0;
 }
 
@@ -172,17 +204,17 @@ arm32rebootinit(void)
 void
 arm32rebootdownload(void)
 {
+	RebootOp ops[16];
+	int n;
+
 	if(!arm32rebootready)
 		for(;;)
 			__asm__ volatile("wfi");
 
 	splhi();
 	rebootdl_kernelmap();
-	mmwr(Inform2, RebootInform2);
-	mmwr(Inform3, rebootdl_magic(RebootDownload));
-	__asm__ volatile("dsb; isb" ::: "memory");
-	adiwr(AnaRstStatus, HwrstNormal);
-	if(rebootdl_wdgarm(rebootdl_wdgcount(50)) < 0)
+	n = rebootdl_reboot_seq(ops, nelem(ops), RebootDownload);
+	if(rebootdl_runseq(ops, n) < 0)
 		for(;;)
 			__asm__ volatile("wfi");
 	for(;;)
@@ -196,16 +228,17 @@ arm32rebootdownload(void)
 void
 arm32rebootnormal(void)
 {
+	RebootOp ops[16];
+	int n;
+
 	if(!arm32rebootready)
 		for(;;)
 			__asm__ volatile("wfi");
 
 	splhi();
 	rebootdl_kernelmap();
-	mmwr(Inform3, rebootdl_magic(RebootNone));
-	__asm__ volatile("dsb; isb" ::: "memory");
-	adiwr(AnaRstStatus, HwrstNormal);
-	if(rebootdl_wdgarm(rebootdl_wdgcount(50)) < 0)
+	n = rebootdl_reboot_seq(ops, nelem(ops), RebootNone);
+	if(rebootdl_runseq(ops, n) < 0)
 		for(;;)
 			__asm__ volatile("wfi");
 	for(;;)
@@ -222,25 +255,26 @@ arm32rebootcmd(int argc, char **argv)
 }
 
 /*
- * The hang watchdog: set the download magic BEFORE arming, then kick in
- * the timer interrupt.  A hang stops the kicks and the chip watchdog
- * resets to download.  ARM32WATCHDOG=1 selects this; without it the
- * watchdog stays disarmed and only panic/explicit download use it.
+ * The hang watchdog (default on goyave): set the download magic BEFORE
+ * arming, then kick in the timer interrupt.  A hang stops the kicks and
+ * the chip watchdog resets to download.  A normal reboot clears the
+ * magic first (arm32rebootnormal).
  */
 void
 arm32watchdoginit(void)
 {
+	RebootOp ops[16];
 	Mpl pl;
+	int n;
 
 	if(!arm32rebootready)
 		return;
 	pl = splhi();
 	rebootdl_kernelmap();
-	mmwr(Inform3, rebootdl_magic(RebootDownload));
-	__asm__ volatile("dsb; isb" ::: "memory");
 	rebootdl_hangcnt = rebootdl_wdgcount_hang(HangMs);
 	rebootdl_ticks = 0;
-	if(rebootdl_wdgarm(rebootdl_hangcnt) == 0)
+	n = rebootdl_hang_seq(ops, nelem(ops), rebootdl_hangcnt);
+	if(rebootdl_runseq(ops, n) == 0)
 		rebootdl_armed = 1;
 	splx(pl);
 }
@@ -254,8 +288,10 @@ arm32watchdogtick(void)
 	if(++rebootdl_ticks < HZ)
 		return;
 	rebootdl_ticks = 0;
-	adiwr(Wdg + WdgLoadHigh, (rebootdl_hangcnt >> 16) & 0xffff);
-	adiwr(Wdg + WdgLoadLow, rebootdl_hangcnt & 0xffff);
+	adiwr(rebootdl_regaddr(RebootRegWdgLoadHigh),
+		(rebootdl_hangcnt >> 16) & 0xffff);
+	adiwr(rebootdl_regaddr(RebootRegWdgLoadLow),
+		rebootdl_hangcnt & 0xffff);
 }
 
 #ifdef ARM32TESTREBOOTDL

@@ -33,3 +33,91 @@ rebootdl_wdgcount_hang(unsigned ms)
 {
 	return (unsigned)(((unsigned long long)ms * RebootWdgClk) / 1000);
 }
+
+static int
+addop(RebootOp *ops, int max, int n, int op, int reg, unsigned val)
+{
+	if(n < 0 || n >= max)
+		return -1;
+	ops[n].op = op;
+	ops[n].reg = reg;
+	ops[n].val = val;
+	return n + 1;
+}
+
+int
+rebootdl_wdg_seq(RebootOp *ops, int max, unsigned cnt)
+{
+	int n = 0;
+
+	if(ops == 0)
+		return -1;
+	/* watchdog.c:62-69; bits watchdog.h:112-115. */
+	n = addop(ops, max, n, RebootOpSet, RebootRegAnaAgen, RebootAnaWdgEn);
+	n = addop(ops, max, n, RebootOpSet, RebootRegAnaRtcClkEn,
+		RebootAnaRtcWdgEn);
+	n = addop(ops, max, n, RebootOpRaw, RebootRegWdgLock, RebootWdgKey);
+	n = addop(ops, max, n, RebootOpSet, RebootRegWdgCtrl, RebootWdgNewVer);
+	n = addop(ops, max, n, RebootOpRaw, RebootRegWdgLoadHigh,
+		(cnt >> 16) & 0xffff);
+	n = addop(ops, max, n, RebootOpRaw, RebootRegWdgLoadLow, cnt & 0xffff);
+	n = addop(ops, max, n, RebootOpPoll, RebootRegWdgIntRaw, RebootWdgLdBsy);
+	n = addop(ops, max, n, RebootOpSet, RebootRegWdgCtrl,
+		RebootWdgCntEn | RebootWdgRstEn);
+	n = addop(ops, max, n, RebootOpRaw, RebootRegWdgLock,
+		(unsigned)(unsigned short)~RebootWdgKey);
+	return n;
+}
+
+int
+rebootdl_hang_seq(RebootOp *ops, int max, unsigned cnt)
+{
+	int n = 0;
+
+	if(ops == 0)
+		return -1;
+	n = addop(ops, max, n, RebootOpRaw, RebootRegInform3,
+		rebootdl_magic(RebootDownload));
+	if(n < 0)
+		return -1;
+	/* The watchdog ops go after the magic; append by shifting the base. */
+	{
+		RebootOp w[16];
+		int i, m;
+
+		m = rebootdl_wdg_seq(w, 16, cnt);
+		if(m < 0)
+			return -1;
+		for(i = 0; i < m; i++)
+			n = addop(ops, max, n, w[i].op, w[i].reg, w[i].val);
+	}
+	return n;
+}
+
+int
+rebootdl_reboot_seq(RebootOp *ops, int max, unsigned mode)
+{
+	int n = 0;
+
+	if(ops == 0)
+		return -1;
+	/* sec-reboot.c:93,105-106; watchdog.c:47-49. */
+	n = addop(ops, max, n, RebootOpRaw, RebootRegInform2, RebootInform2);
+	n = addop(ops, max, n, RebootOpRaw, RebootRegInform3,
+		rebootdl_magic(mode));
+	n = addop(ops, max, n, RebootOpRaw, RebootRegAnaRstStatus,
+		RebootHwrstNormal);
+	if(n < 0)
+		return -1;
+	{
+		RebootOp w[16];
+		int i, m;
+
+		m = rebootdl_wdg_seq(w, 16, rebootdl_wdgcount(50));
+		if(m < 0)
+			return -1;
+		for(i = 0; i < m; i++)
+			n = addop(ops, max, n, w[i].op, w[i].reg, w[i].val);
+	}
+	return n;
+}
