@@ -189,6 +189,10 @@ arm32irqhandler(void)
 	if(id == touchirqid())
 		touchirq();
 #endif
+#if defined(ARM32USBNUM) && defined(BOARD_GOYAVE)
+	if(id == usbgrxid())
+		usbgrxirq();
+#endif
 	gicc(GiccEoir) = id;
 
 	/*

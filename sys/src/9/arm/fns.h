@@ -168,6 +168,13 @@ int pnpqueue(char *, u8 *, int);
 #ifdef ARM32USBGADGET
 void usbgadgetstart(void);
 #endif
+#ifdef ARM32USBNUM
+int usbgrxid(void);
+void usbgrxirq(void);
+int usbgrxsetups(void);
+int usbgrxouts(void);
+int usbgrxerrs(void);
+#endif
 void arm32rebootinit(void);
 void arm32rebootdownload(void);
 void arm32rebootnormal(void);

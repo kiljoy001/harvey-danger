@@ -81,7 +81,7 @@ SOURCES = [
     "timer.c", "syscall.c", "elf32.c", "touch.c", "touchfs.c", "hwguard.c",
     "fdt.c", "devpnp.c", "rebootdl.c", "rebootdl_pure.c",
     "touchirq_pure.c", "usbpower_pure.c", "usbbringup_pure.c", "usbinit_pure.c",
-    "usbgadget_pure.c", "usbenum_pure.c", "usbep0_pure.c", "usbgadget_hw.c",
+    "usbgadget_pure.c", "usbenum_pure.c", "usbep0_pure.c", "usbgrx_pure.c", "usbgadget_hw.c",
 ]
 
 # The touch diagnostic and the USB probe are not part of the default kernel:
