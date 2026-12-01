@@ -555,3 +555,35 @@ host tests PASS; arm64 libc/emu/kernel `exit=0` (image 20667293 bytes);
 `exit=0`; `test_dis` `exit=0`; **browser build `exit=0`**.  The new
 `util/arm64/test_vop_present.py` also passes (and its `--self-test`
 rejects the old order), `/tmp/opencode/vop-present.log`.
+
+## 2026-12-01: item 16 catch-up (arm32-touch-irq and esp9-re)
+
+Both branches had already merged `main` (`08b2e8655`); `integration` was
+at `2ff88f88b` (`main` plus the dtb-pdma merge) and neither merge
+conflicted.
+
+* **arm32-touch-irq** at `4bae2458f`: `a2f61bfa5` ("merge
+  arm32-touch-irq (item 16 catch-up) into integration"), 30 files.  Adds
+  the EP0 setup/data/status handler (`usbep0*`), the RxFLvl IRQ 87
+  transport (`usbgrx*`), the enumeration connect/setup ops, the hang
+  watchdog rework and the MUIC power-up in `usbprobe`, plus
+  `test_usbep0`/`test_usbgrx` and updates to `test_reboot`,
+  `test_usbprobe` and `test_usbenum`.  No conflicts, so nothing was
+  chosen between sides.  Extra host tests (not in gate2.sh):
+  `test_usbep0: all usbep0 cases PASS` (with `usbep0_pure.c`,
+  `usbenum_pure.c`, `usbgadget_pure.c`) and `test_usbgrx: all usbgrx
+  cases PASS` (plus `usbgrx_pure.c`).
+* **esp9-re** at `7a37bbcb0`: `75fbbcee0` ("merge esp9-re (item 16
+  catch-up) into integration"), 222 files, all under `esp8266-9p/`.
+  Adds the clean-room `lib80211` action/proto/regdomain/CHM objects and
+  the B43/B44/B45 reports.  No conflicts.  Its host tests pass:
+  `NET80211-SMALL: ALL PASS`, `NET80211-MID: ALL PASS`,
+  `NET80211-CHM: ALL PASS`.
+
+Full gate (`/tmp/opencode/gate-L3.log`, at `75fbbcee0`): arm32
+libc/userland/virt `exit=0`; QEMU virt `HARVEY-ARM32 USERLAND PASS`,
+`HARVEY-ARM32 RC START`, `RC-OK done`; goyave build `exit=0`; all eleven
+gate host tests PASS; arm64 libc/emu/kernel `exit=0` (image 20667293
+bytes); `test_gpufs_fbd.py` `exit=0`; `test_rc` `exit=0`;
+`test_gpufs_ctl` `exit=0`; `test_dis` `exit=0`; browser build `exit=0`.
+`main` was not touched; nothing was pushed; no hardware step was run.
