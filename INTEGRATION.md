@@ -111,40 +111,73 @@ merge at `6988d258b`; `dtb-pdma` adds the EL0-entry fix and `vmm-hypervisor`
 adds stopac.  Arch code follows the arm32 lineage; `port/` and userland
 follow whichever side changed them deliberately.
 
-## OPEN DECISION: Dis engine
+## DECISION: Dis engine (infernode 64-bit)
 
-The Dis step merged `disvm-threads` and then `416583033` took its
-`util/arm64/emu` tree whole, which **dropped the infernode 64-bit
-import** that item 4 had built on Scott's 2026-11-29 decision (use
-infernode's 64-bit VM, pointer-sized `WORD`).  That is a reversal of a
-recorded decision, not a settled integration result.  Both engines are in
-this history; this section records what each side has so the decision can
-be made explicitly.
+Scott's 2026-11-29 decision is **infernode's pointer-sized 64-bit VM**.
+The disvm-threads merge had taken the purgatorio 32-bit canonic runner
+(`416583033`), which reversed that decision; `670d5e76d` restores the
+infernode import from dtb-pdma's history and `c4851fd19` adds the test
+that runs it.
 
-| Side | What it is | What works / evidence | What it needs | Where it lives |
-| --- | --- | --- | --- | --- |
-| **Purgatorio 32-bit canonic** (`dis32` / `disvm-threads`, merged at `630274160`, tree taken at `416583033`) | `util/arm64/emu` (95 files): purgatorio `libinterp` + `emu/port`, `canonical-refs.patch`, `gen/PURGATORIO` = `2d63c302`, canonic `Frame`/`Ref32` (offset from `refbase`), the runner's own namespace, `devharvey`/`#U` | Runs unmodified 32-bit Dis modules: 17 command/library modules, 56 `hello` modules; `test_dis.py`, `test_disnet.py`, `test_js.py`, `test_virtio9p.py`; VM thread, `Sys->mount/export/file2chan`, ORCLOSE, V8/d8 in the boot image.  Branch commits record test20-test27, `test_js`, `test_virtio9p` PASS in QEMU; host syntax checks OK; `build_emu.py` links against a patched purgatorio. | A purgatorio tree at `2d63c302` with `canonical-refs.patch` applied and its generated `libinterp/runt.h`/`sysmod.h` (the committed `gen/` copies) in place; build with `ARM64_EMU_CANONICAL=1` (gate 3b does this). | Current `util/arm64/emu` and `util/arm64/build_emu.py`. |
-| **Infernode 64-bit, pointer-sized word** (dtb-pdma lineage; item 4, Scott's 2026-11-29 decision) | `util/arm64/emu/inferno` (infernode's `libinterp` + `emu/port`), `gen/INFERNODE`, `gen/LIMBO`, `gen/panelif.h`, `gen/panelmod.h`, `panel.m`, `import_infernode.py`, `hello.dis` built with 64-bit limbo; `WORD`/pointers are pointer-sized | The tree built and booted at gate 2b (before the disvm merge) and is the base for the draw9/panel documents (`doc/drivers/draw9-harvey.md`, `doc/drivers/caldev-design.md`); the 64-bit VM is the recorded direction for item 4. | Nothing extra beyond the tree and its `build_emu.py`; it does **not** run the 32-bit purgatorio module corpus. | In git history, intact at `dtb-pdma` tip `ecab15e6d` and at merge `4a5890845` (last state before `630274160`). |
+| Side | What it is | Evidence | Where it lives now |
+| --- | --- | --- | --- |
+| **Infernode 64-bit** (chosen) | `util/arm64/emu/inferno` (infernode's `libinterp` + `emu/port`), `gen/INFERNODE`, `gen/LIMBO`, `gen/panelif.h`, `gen/panelmod.h`, `panel.m`, `import_infernode.py`, `hello.dis` built with 64-bit limbo; `WORD`/pointers are pointer-sized | `hello.dis` prints `hello from Dis on Harvey` under QEMU; the spawning module runs two Dis threads (`/tmp/opencode/hello-qemu.log`, `spawn-qemu.log`, `test_dis.log`) | `util/arm64/emu` and `build_emu.py`, restored from `dtb-pdma` `ecab15e6d` (commits `4bce26960`, `7f5f4ab37`, `eb98d82a3`, `a4fd042c2`, `111e17c21`, `85ffc9afe`) |
+| **Purgatorio 32-bit canonic** (not built) | purgatorio `libinterp` + `emu/port`, `canonical-refs.patch`, `gen/PURGATORIO` = `2d63c302`, canonic `Frame`/`Ref32`, the runner's own namespace, the 17 command/library and 56 `hello` modules | Branch commits record test20-test27, `test_js` and `test_virtio9p` PASS in QEMU | History only: the tree is at `0390c8849` (and `416583033`); the 32-bit corpus was deleted by `670d5e76d` |
 
-What `416583033` removed: 88 files — all of `util/arm64/emu/inferno/`,
-`util/arm64/emu/import_infernode.py`, `util/arm64/emu/panel.m`,
-`gen/INFERNODE`, `gen/LIMBO`, `gen/panelif.h`, `gen/panelmod.h` — and it
-replaced the infernode-derived `gen/{runt.h,sysmod.h,loadermod.h,mathmod.h}`
-and `hello/hello.dis` with the purgatorio versions.
+### What disvm-threads kept, and what cannot apply
 
-To restore the infernode engine, put its tree and build glue back from
-history; nothing else has to change in the Dis-adjacent kernel files:
+Kept: the VM-thread work.  `stubs.c` now has the per-thread `Vmt`
+semaphore table, `osblock`/`osready`, the rfork/kproc child, the `pexit`
+that unlinks the Proc, and the `cleanexit` that wakes every thread;
+`disvm.c`'s `upstore` is a stack variable so an RFMEM thread gets its own
+`up`.  This is the same interface infernode's `release()`/`acquire()`
+already calls (`kproc("dis", vmachine, ...)`), so it applies unchanged.
+
+Cannot apply, and why:
+
+* `canonical-refs.patch` and `ARM64_EMU_CANONICAL=1` patch purgatorio's
+  32-bit `libinterp` (Ref32 offsets from `refbase`, canonic `Frame`,
+  4-byte heap slots).  Infernode's `libinterp` is pointer-sized and has
+  its own heap; the patch has no target.
+* `devharvey.c`, `devtab.c`, `sysfile9.c`, and the purgatorio
+  `devmnt`/`devramfs` namespace were that runner's file layer.  The
+  infernode VM uses its own `emu/port` namespace and `k9.c` Sys glue.
+* The `test*.dis`, `cmd/*.dis` and `dis/lib/*.dis` corpus is 32-bit
+  canonic Limbo; the infernode VM needs 64-bit modules.  `test_dis.py`
+  was rewritten for the infernode runner and is the gate.
+* The V8/d8 work is not tied to either engine: `build_userland.py` still
+  embeds `d8` when `build/arm64-v8/d8` exists, and `boot.c` adds it
+  conditionally.
+
+### Threading evidence
+
+With the ported kproc, `/boot/spawn.dis` (two Dis threads sleeping 200 ms
+and 100 ms while main sleeps 400 ms) prints all four worker lines and
+`spawn: done`:
 
 ```
-git checkout 4a5890845 -- util/arm64/emu util/arm64/build_emu.py
-# or the same tree at the branch tip:
-git checkout ecab15e6d -- util/arm64/emu util/arm64/build_emu.py
+spawn: start
+spawn: worker 2 start
+spawn: worker 1 start
+spawn: worker 1 end
+spawn: worker 2 end
+spawn: done
 ```
 
-Then rebuild with the old (non-canonical) `build_emu.py`.  If the
-purgatorio engine is kept instead, the 2026-11-29 64-bit decision and the
-draw9/panel documents need an explicit update.  **No further change was
-made to `util/arm64/emu` after `416583033`.**
+Control: with the infernode tree's original no-op `kproc` restored and
+the same module run, the sleeps block the only VM and the process exits
+before either worker wakes:
+
+```
+spawn: start
+spawn: worker 2 start
+spawn: worker 1 start
+spawn: done
+```
+
+So the threaded runner works with the infernode VM.  If the purgatorio
+engine is ever revisited, its tree is the state at `0390c8849` (before
+`670d5e76d`) and the 32-bit corpus is in `416583033`'s history.
 
 ## Files changed by more than one tip
 
@@ -337,3 +370,37 @@ respectively) and remain as refs.  Tips recorded at merge time:
 before `integration` becomes `main`, because other sessions may have
 committed since.  `main` and `upstream-2022-main` are untouched; nothing
 has been pushed.
+
+## 2026-11-30 follow-up: infernode Dis and catch-up merges
+
+### Step A/B: restore the infernode VM and run it
+
+* `670d5e76d` "emu: restore the infernode 64-bit Dis VM and its VM
+  threads": `util/arm64/emu` and `build_emu.py` from `dtb-pdma`
+  `ecab15e6d` (the import commits and the panel modules), the ported
+  per-thread kproc/`osblock`/`osready`/`cleanexit`, the stack `upstore`,
+  and the removal of the 32-bit `test*.dis` boot entries.  The
+  `canonical-refs.patch`/`CANONICAL` and the 32-bit corpus are gone from
+  the tree (kept in `0390c8849`/`416583033` history).
+* `c4851fd19` "util: test the infernode Dis runner with hello and a
+  spawning module": `spawn.b`/`spawn.dis`, `arm64spawndis` in the boot
+  image, and the infernode `test_dis.py`.
+
+`hello.dis` under QEMU prints `hello from Dis on Harvey`
+(`/tmp/opencode/hello-qemu.log`).  `/boot/spawn.dis` prints all four
+worker lines and `spawn: done` (`/tmp/opencode/spawn-qemu.log`); the
+no-op-kproc control prints only the two starts and `done`
+(`/tmp/opencode/spawn-qemu-nothreads.log`).  See "DECISION: Dis engine".
+
+Gate AB (`/tmp/opencode/gate-AB.log`, at `c4851fd19`): arm32
+libc/userland/virt build `exit=0`; QEMU virt `PASS: HARVEY-ARM32
+USERLAND PASS`, `PASS: HARVEY-ARM32 RC START`, `PASS: RC-OK done`;
+goyave build `exit=0`; the eight host tests all `PASS`; arm64
+libc/emu/kernel `exit=0` (image 20662349 bytes); `test_gpufs_fbd.py`
+`exit=0`; `test_rc` `exit=0`; `test_gpufs_ctl` `exit=0`; `test_dis`
+`exit=0`; **browser build `exit=1`**: `apexfree.cc` needs
+`build/arm64-libcxx/lib/{libc++,libunwind}.a` and
+`build/arm64-apex/lib{ap,builtins}.a`, which this tree has not built.
+The same command fails identically at pre-merge `0390c8849` in a
+temporary worktree (`/tmp/opencode/browser-pre.log`), so the failure is
+the missing toolchain artifacts, not this integration.
