@@ -219,7 +219,11 @@ userprobe(void *arg)
 #if defined(BOARD_GOYAVE) && defined(ARM32WATCHDOG)
 	/* Opt-in only: ARM32WATCHDOG=1.  The default image must not arm the
 	 * hang watchdog until the kick/magic are proven on hardware. */
-	arm32watchdoginit();
+	if(arm32watchdoginit() == 0){
+#ifdef ARM32TESTHANG
+		arm32hangtest();
+#endif
+	}
 #endif
 #if defined(ARM32TESTREBOOTDL) && defined(BOARD_GOYAVE)
 	arm32rebootdltest();

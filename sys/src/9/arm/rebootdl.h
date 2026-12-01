@@ -54,6 +54,7 @@ enum {
 	RebootOpRaw = 1,	/* 32-bit store of the 16-bit value */
 	RebootOpPoll = 2,	/* read until (value & val) == 0 */
 	RebootOpMmioClear = 3,	/* direct MMIO read/AND ~val/write */
+	RebootOpClear = 4,	/* ADI read/AND ~val/write */
 };
 
 enum {
@@ -98,7 +99,18 @@ int rebootdl_reboot_seq(RebootOp *ops, int max, unsigned mode);
 /* The watchdog arm/flush sequence alone (no kick). */
 int rebootdl_wdg_seq(RebootOp *ops, int max, unsigned cnt);
 
-/* The hang path: INFORM3 = download magic, then the watchdog. */
+/* The hang path: full magic + AP/CA7 disable, then the watchdog. */
 int rebootdl_hang_seq(RebootOp *ops, int max, unsigned cnt);
+
+/* The pre-arm part only (magic + AP/CA7 disable); 5 ops. */
+int rebootdl_hang_prepare_seq(RebootOp *ops, int max);
+
+/*
+ * Verify the read-back before arming: INFORM2/3 and ANA_RST_STATUS must
+ * match, and the AP/CA7 enable bits must be clear.  Returns 0 or a
+ * negative step (1 INFORM2, 2 INFORM3, 3 RST, 4 AP, 5 CA7).
+ */
+int rebootdl_verify(unsigned v2, unsigned v3, unsigned rst, unsigned ap,
+	unsigned ca7);
 
 #endif

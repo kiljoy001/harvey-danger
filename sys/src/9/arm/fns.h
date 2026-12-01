@@ -172,10 +172,13 @@ void arm32rebootinit(void);
 void arm32rebootdownload(void);
 void arm32rebootnormal(void);
 void arm32rebootcmd(int, char **);
-void arm32watchdoginit(void);
+int arm32watchdoginit(void);
 void arm32watchdogtick(void);
 extern int arm32rebootready;
 extern int arm32rebootauto;
+#ifdef ARM32TESTHANG
+void arm32hangtest(void);
+#endif
 #ifdef ARM32TESTREBOOTDL
 void arm32rebootdltest(void);
 #endif

@@ -70,7 +70,7 @@ rebootdl_wdg_seq(RebootOp *ops, int max, unsigned cnt)
 }
 
 int
-rebootdl_hang_seq(RebootOp *ops, int max, unsigned cnt)
+rebootdl_hang_prepare_seq(RebootOp *ops, int max)
 {
 	int n = 0;
 
@@ -92,6 +92,34 @@ rebootdl_hang_seq(RebootOp *ops, int max, unsigned cnt)
 		RebootApWdgStop);
 	n = addop(ops, max, n, RebootOpMmioClear, RebootRegCa7WdgCtrl,
 		RebootCa7WdgStop);
+	return n;
+}
+
+int
+rebootdl_verify(unsigned v2, unsigned v3, unsigned rst, unsigned ap,
+	unsigned ca7)
+{
+	if(v2 != RebootInform2)
+		return 1;
+	if(v3 != rebootdl_magic(RebootDownload))
+		return 2;
+	if(rst != RebootHwrstNormal)
+		return 3;
+	if((ap & RebootApWdgStop) != 0)
+		return 4;
+	if((ca7 & RebootCa7WdgStop) != 0)
+		return 5;
+	return 0;
+}
+
+int
+rebootdl_hang_seq(RebootOp *ops, int max, unsigned cnt)
+{
+	int n = 0;
+
+	if(ops == 0)
+		return -1;
+	n = rebootdl_hang_prepare_seq(ops, max);
 	if(n < 0)
 		return -1;
 	/* The chip watchdog ops go after the magic; append by shifting. */

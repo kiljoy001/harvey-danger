@@ -66,3 +66,18 @@ AP/CA7 controls (`AP_WDG_CTRL` `0x40290008` = CNT|RST, `CA7_WDG_CTRL`
 the chip WDG.  `test_reboot` checks the 14-op order, values and masks.
 The watchdog remains opt-in (`ARM32WATCHDOG=1`) until the chip kick is
 proven on hardware.
+
+## Read-back gate and deliberate-hang test
+
+`arm32watchdoginit()` now runs the magic/AP-CA7 prepare sequence, reads
+back `SPRD_INFORM2`, `SPRD_INFORM3`, `ANA_RST_STATUS`, `AP_WDG_CTRL` and
+`CA7_WDG_CTRL`, and calls `rebootdl_verify()`.  Any mismatch (1 INFORM2,
+2 INFORM3, 3 RST status, 4 AP still enabled, 5 CA7 still enabled) prints
+the values, clears the chip `CNT|RST` and refuses to arm.  Only a verified
+sequence reaches `rebootdl_wdg_seq()` and sets `rebootdl_armed`.
+
+`ARM32WATCHDOG=1 ARM32TESTHANG=1` builds the deliberate-hang test: after
+a successful verified arm it calls `arm32hangtest()`, disables interrupts
+and waits with no timer kicks, so the chip watchdog must reset into
+download mode.  Until that image is observed at `04e8:685d`, the hang
+watchdog stays off in every default image.
