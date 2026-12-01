@@ -657,7 +657,7 @@ After the run-21 fix, gpufs has no chunk left out:
 
 | chunk | CPU writes | clean before device | device writes | inval before CPU |
 |---|---|---|---|---|
-| page tables (`gpufs.c:618-621`) | `mmumap`, `mmuprogram_a64`, `mapgpu` | `mmuclean` `:603`, `:813`, `:1954`, `:1956` | - | - |
+| page tables (`gpufs.c:618-621`) | `mmumap`, `mmuprogram_a64`, `mapgpu` | `mmuclean` `:603`, `:813`; `mapgpu` builds and cleans a fresh table each map, then retires the previous two generations | - | - |
 | `job` (`:622`) | `runjob`, the tests | `:725`, `:918`, `:2143`, `:2534`, `:2592`, `:2646`, `:2715`, `:2785`, `:2828`, `:2890` | exception status | `:2718` |
 | `data` (`:623`) | sample tables, write-value | `:782`, `:856`, `:870`, `:2081`, `:2144`, `:2890` | write-value | `:785`, `:860`, `:873`, `:2939` |
 | draw pool | descriptors, shaders | `:1849` | job status | `:1283` (quad modes) |
@@ -678,11 +678,15 @@ output, the run-21 hazard.  It is now cleaned there too.
 never free it, so each mapping leaked a chunk and a process segment: run 22
 left the first draw's tables orphaned, and the ninth draw of a run hit
 `too many segments in process` (before drvkit's 64 slots,
-`drvkit/drv.c:354`).  It now keeps one table chunk per 2 MiB-aligned VA
-(`gpufs.c:1921-1992`) and rewrites its entries on reuse, freeing the chunk
-with `drvdmafree` only when the size class for that VA changes.  The QEMU
-ctl test's `dmatest` runs the draw's six mappings 24 times (more than two
-quadtests) and must print `gpufs: dmatest PASS after 24 draws`.
+`drvkit/drv.c:354`).  It now builds a fresh table for each 2 MiB-aligned
+VA, installs it in the level-2 entry, and keeps the previous table as a
+second generation; the generation before that is freed with
+`drvdmafree` (`gpufs.c`, the `Ptab` cache).  A live table is never
+rewritten, and at most two chunks are live per VA.  The QEMU ctl test's
+`dmatest` runs the draw's six mappings 24 times (more than two quadtests)
+and must print `gpufs: dmatest PASS after 24 draws`.  Run 23 passed with
+the earlier in-place reuse and with the fresh-table build, so this change
+is defensive, not a fix for the run-23 wedge.
 
 ### Board run: the textured quad
 

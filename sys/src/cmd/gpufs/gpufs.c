@@ -1982,9 +1982,10 @@ gpudraw(Gpu *g, int mode)
 typedef struct Ptab Ptab;
 struct Ptab {
 	u64	va;		/* 2 MiB aligned range base */
-	int	n;		/* level-3 tables in the chunk */
-	u64	pa;		/* chunk physical address */
-	void	*cpu;		/* chunk mapping */
+	int	n;		/* level-3 tables in each chunk */
+	u64	pa;		/* chunk installed by the last map */
+	u64	oldpa;		/* chunk installed by the map before; freed next */
+	void	*cpu;		/* mapping of pa */
 };
 enum { Maxptab = 8 };
 static Ptab ptab[Maxptab];
@@ -1993,9 +1994,9 @@ static int nptab;
 static int
 mapgpu(Gpu *g, u64 va, u64 pa, u64 size)
 {
-	u64 tabs_pa, off;
+	u64 newpa, off;
 	u64 *l3;
-	void *tabs_cpu;
+	void *newcpu;
 	int i, j, n, l2;
 	Ptab *pt;
 
@@ -2011,41 +2012,56 @@ mapgpu(Gpu *g, u64 va, u64 pa, u64 size)
 			pt = &ptab[i];
 			break;
 		}
-	if(pt != nil && pt->n != n){
-		/* The size class changed: drop the old chunk and its PTEs. */
-		for(j = 0; j < pt->n; j++)
-			g->pt2[l2 + j] = 0;
-		drvdmafree(pt->pa, (u64)pt->n*4096);
-		*pt = ptab[--nptab];
-		pt = nil;
-	}
 	if(pt == nil){
 		if(nptab == Maxptab)
 			return -1;
-		tabs_cpu = drvdma(&g->d, 4096*n, 4096, &tabs_pa);
-		if(tabs_cpu == nil)
-			return -1;
 		pt = &ptab[nptab++];
+		memset(pt, 0, sizeof *pt);
 		pt->va = va;
-		pt->n = n;
-		pt->pa = tabs_pa;
-		pt->cpu = tabs_cpu;
 	}
-	tabs_pa = pt->pa;
-	tabs_cpu = pt->cpu;
+	if(pt->n != n){
+		/* The size class changed: drop both generations and their
+		 * PTEs before installing a table of the new size. */
+		for(j = 0; j < pt->n; j++)
+			g->pt2[l2 + j] = 0;
+		if(pt->oldpa != 0)
+			drvdmafree(pt->oldpa, (u64)pt->n*4096);
+		if(pt->pa != 0)
+			drvdmafree(pt->pa, (u64)pt->n*4096);
+		pt->pa = pt->oldpa = 0;
+		pt->cpu = nil;
+		pt->n = n;
+	}
+	/* Build the replacement table before touching the live PTE. */
+	newcpu = drvdma(&g->d, 4096*n, 4096, &newpa);
+	if(newcpu == nil)
+		return -1;
 	for(i = 0; i < n; i++){
-		l3 = (u64 *)((u8 *)tabs_cpu + i*4096);
+		l3 = (u64 *)((u8 *)newcpu + i*4096);
 		memset(l3, 0, 4096);
-		g->pt2[l2 + i] = tablepte(tabs_pa + i*4096);
+		g->pt2[l2 + i] = tablepte(newpa + i*4096);
 		for(j = 0; j < 512; j++){
 			off = (u64)i*2*1024*1024 + (u64)j*4096;
 			if(off >= size)
 				break;
 			l3[j] = pagepte(pa + off);
 		}
-		drvdmacache(DrvClean, tabs_pa + i*4096, 4096);
+		drvdmacache(DrvClean, newpa + i*4096, 4096);
 	}
 	drvdmacache(DrvClean, g->l2pa, 4096);
+	/*
+	 * The PTEs now point at the new table.  Retire the generation
+	 * before the previous one: it was replaced a map ago, after that
+	 * map's MMU update and the job that used it, so nothing can still
+	 * walk it.  The immediately previous table stays as the second
+	 * generation, so a walk either side of the update always finds a
+	 * valid table; at most two chunks are live per VA.
+	 */
+	if(pt->oldpa != 0)
+		drvdmafree(pt->oldpa, (u64)n*4096);
+	pt->oldpa = pt->pa;
+	pt->pa = newpa;
+	pt->cpu = newcpu;
 	return 0;
 }
 
