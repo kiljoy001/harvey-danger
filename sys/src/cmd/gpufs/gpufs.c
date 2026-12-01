@@ -19,6 +19,7 @@
 #include "drv.h"
 #include "shaderpack.h"
 #include "shaderpack_fill.h"
+#include "shaderpack_tex.h"
 
 enum {
 	PmuBase		= 0xfdd90000,
@@ -1108,13 +1109,15 @@ submitat(Gpu *g, int slot, u64 head, u32 cfg, u32 *rawp, u32 *statp)
  * polygon list is what the driver hands over.
  */
 
-/* Six vertices: two triangles of (position, colour), 32 bytes each.  Screen
- * coordinates go to clip space here; the shader's baked viewport transform
- * maps them back. */
+/* Six vertices: two triangles of (position, attribute), 32 bytes each.
+ * Screen coordinates go to clip space here; the shader's baked viewport
+ * transform maps them back.  The second attribute is the vertex colour for
+ * mode 9 and (u, v, 0, 1) for the textured quad in mode 10. */
 static void
-quadverts(void *p)
+quadverts(void *p, int tex)
 {
 	float *v, nx0, nx1, ny0, ny1, r0, g0, b0, a0, r1, g1, b1, a1;
+	float sx[6], sy[6];
 	int i;
 
 	v = p;
@@ -1139,6 +1142,10 @@ quadverts(void *p)
 			nx0, ny0, 0, 1, nx1, ny0, 0, 1, nx0, ny1, 0, 1,
 			nx1, ny0, 0, 1, nx1, ny1, 0, 1, nx0, ny1, 0, 1,
 		};
+		sx[0] = sx[2] = sx[5] = quadx;
+		sx[1] = sx[3] = sx[4] = quadx + quadw;
+		sy[0] = sy[1] = sy[3] = quady;
+		sy[2] = sy[4] = sy[5] = quady + quadh;
 		for(i = 0; i < 6; i++){
 			float *q = v + i*8;
 
@@ -1146,8 +1153,17 @@ quadverts(void *p)
 			q[1] = xyz[i*4+1];
 			q[2] = xyz[i*4+2];
 			q[3] = xyz[i*4+3];
-			/* the gradient runs down the quad */
-			if(i == 0 || i == 1 || i == 3){
+			if(tex){
+				/* The texture's 0..1 box over the quad, with v
+				 * increasing down the screen: the blit's
+				 * proven orientation (its uv is FragCoord
+				 * over the frame). */
+				q[4] = (sx[i] - quadx) / quadw;
+				q[5] = (sy[i] - quady) / quadh;
+				q[6] = 0;
+				q[7] = 1;
+			}else if(i == 0 || i == 1 || i == 3){
+				/* the gradient runs down the quad */
 				q[4] = r0; q[5] = g0; q[6] = b0; q[7] = a0;
 			}else{
 				q[4] = r1; q[5] = g1; q[6] = b1; q[7] = a1;
@@ -1225,10 +1241,11 @@ fbddump(Gpu *g, u32 *d, u32 *vs)
 			      *(u32 *)(pb + 0x92a0), *(u32 *)(pb + 0x92b0),
 			      *(u32 *)(pb + 0x2040), *(u32 *)(pb + 0x2048),
 			      *(u32 *)(pb + 0x2050), *(u32 *)(pb + 0x2080));
-			print("gpufs: fbd fragrsd 0=%#ux 3=%#ux 4=%#ux blend %#ux %#ux %#ux %#ux\n",
-			      d[0x240/4 + 0], d[0x240/4 + 3], d[0x240/4 + 4],
+			print("gpufs: fbd fragrsd 0=%#ux 2=%#ux 3=%#ux 4=%#ux blend %#ux %#ux %#ux %#ux 15=%#ux\n",
+			      d[0x240/4 + 0], d[0x240/4 + 2], d[0x240/4 + 3],
+			      d[0x240/4 + 4],
 			      d[0x280/4 + 0], d[0x280/4 + 1], d[0x280/4 + 2],
-			      d[0x280/4 + 3]);
+			      d[0x280/4 + 3], d[0x240/4 + 15]);
 		}
 		print("gpufs: fbd tilerctx 0=%#ux 1=%#ux 2=%#ux 3=%#ux 6=%#ux 7=%#ux\n",
 		      d[0x4C0/4 + 0], d[0x4C0/4 + 1], d[0x4C8/4],
@@ -1449,6 +1466,11 @@ gpudraw(Gpu *g, int mode)
 		        sizeof shader_fillfrag_bin);
 		memmove(pool + 0x9240, shader_fillfrag_rsd,
 		        sizeof shader_fillfrag_rsd);
+	} else if(mode == 10){
+		memmove(pool + 0x3200, shader_texfrag_bin,
+		        sizeof shader_texfrag_bin);
+		memmove(pool + 0x9240, shader_texfrag_rsd,
+		        sizeof shader_texfrag_rsd);
 	} else if(mode == 8){
 		memmove(pool + 0x3200, shader_blitfrag_bin,
 		        sizeof shader_blitfrag_bin);
@@ -1467,6 +1489,11 @@ gpudraw(Gpu *g, int mode)
 		        sizeof shader_fillvert_bin);
 		memmove(pool + 0x2000, shader_fillvert_rsd,
 		        sizeof shader_fillvert_rsd);
+	} else if(mode == 10){
+		memmove(pool + 0x3000, shader_texvert_bin,
+		        sizeof shader_texvert_bin);
+		memmove(pool + 0x2000, shader_texvert_rsd,
+		        sizeof shader_texvert_rsd);
 	} else if(mode == 7 || mode == 8){
 		memmove(pool + 0x3000, shader_vert1920_bin,
 		        sizeof shader_vert1920_bin);
@@ -1493,7 +1520,7 @@ gpudraw(Gpu *g, int mode)
 			rsd[0x0E] = 0xA003000 + (rsd[0x0E] & 0xFFF);
 	}
 
-	if(mode == 9){
+	if(mode == 9 || mode == 10){
 		/*
 		 * The position and varying buffer is its own chunk, as the
 		 * panfrost/panvk driver allocates PANVK_VARY_BUF_POSITION
@@ -1523,18 +1550,38 @@ gpudraw(Gpu *g, int mode)
 			return;
 		}
 		/* Two attributes in one buffer, six vertices of varyings. */
-		memmove(pool + 0x9140, shader_qabuf, sizeof shader_qabuf);
-		memmove(pool + 0x9160, shader_qattr, sizeof shader_qattr);
-		memmove(pool + 0x92a0, shader_qvbuf, sizeof shader_qvbuf);
-		memmove(pool + 0x92b0, shader_pvbuf, sizeof shader_pvbuf);
-		memmove(pool + 0x2048, shader_qhole, sizeof shader_qhole);
-		memmove(pool + 0x2050, shader_qvary, sizeof shader_qvary);
-		memmove(pool + 0x2080, shader_qvary, sizeof shader_qvary);
-		memmove(pool + 0x9300, shader_qjob_ivj, sizeof shader_qjob_ivj);
+		if(mode == 10){
+			memmove(pool + 0x9140, shader_texabuf,
+			        sizeof shader_texabuf);
+			memmove(pool + 0x9160, shader_texattr,
+			        sizeof shader_texattr);
+			memmove(pool + 0x92a0, shader_texvbuf,
+			        sizeof shader_texvbuf);
+			memmove(pool + 0x92b0, shader_texpvbuf,
+			        sizeof shader_texpvbuf);
+			memmove(pool + 0x2048, shader_texhole,
+			        sizeof shader_texhole);
+			memmove(pool + 0x2050, shader_texvary,
+			        sizeof shader_texvary);
+			memmove(pool + 0x2080, shader_texvary,
+			        sizeof shader_texvary);
+			memmove(pool + 0x9300, shader_texjob_ivj,
+			        sizeof shader_texjob_ivj);
+		}else{
+			memmove(pool + 0x9140, shader_qabuf, sizeof shader_qabuf);
+			memmove(pool + 0x9160, shader_qattr, sizeof shader_qattr);
+			memmove(pool + 0x92a0, shader_qvbuf, sizeof shader_qvbuf);
+			memmove(pool + 0x92b0, shader_pvbuf, sizeof shader_pvbuf);
+			memmove(pool + 0x2048, shader_qhole, sizeof shader_qhole);
+			memmove(pool + 0x2050, shader_qvary, sizeof shader_qvary);
+			memmove(pool + 0x2080, shader_qvary, sizeof shader_qvary);
+			memmove(pool + 0x9300, shader_qjob_ivj,
+			        sizeof shader_qjob_ivj);
+		}
 		*(u32 *)(pool + 0x92a0) = (u32)VarVa | 1;	/* general buffer */
 		*(u32 *)(pool + 0x92b0) = (u32)PosVa | 1;	/* position buffer */
 		*(u32 *)(pool + 0x9380 + 0x10) = (u32)PosVa;	/* tiler DCD position */
-		quadverts(pool + 0x8000);
+		quadverts(pool + 0x8000, mode == 10);
 	}
 	print("gpufs: draw mode %d\n", mode);
 
@@ -1585,7 +1632,7 @@ gpudraw(Gpu *g, int mode)
 	 * read the clear colour.  The nested 7/8/9 block below was already
 	 * setting a 1920x1080 bound, on a 64x64 target.
 	 */
-	if(mode == 6 || mode == 7 || mode == 8 || mode == 9){
+	if(mode == 6 || mode == 7 || mode == 8 || mode == 9 || mode == 10){
 		Fbinfo fi;
 		if(fbinfo(&fi) < 0){
 			print("gpufs: draw: no scanout buffer\n");
@@ -1599,7 +1646,7 @@ gpudraw(Gpu *g, int mode)
 		d[0xA0/4] = (u32)FbVa;
 		d[0xA4/4] = 0;
 		d[0xA8/4] = (u32)fi.stride;
-		if(mode == 7 || mode == 8 || mode == 9){
+		if(mode == 7 || mode == 8 || mode == 9 || mode == 10){
 			u32 wh = 1919 | (1079 << 16);
 			d[8] = wh;			/* FBD width/height */
 			d[10] = wh;			/* bound max */
@@ -1614,17 +1661,24 @@ gpudraw(Gpu *g, int mode)
 			             tilermask(g, 1920, 1080);
 			d[0x5A0/4 + 1] = 119 | (67 << 16);	/* tile max */
 			d[0x13C/4] = wh;		/* viewport scissor max */
-			if(mode == 9){
+			if(mode == 9 || mode == 10){
 				u32 tx = (u32)(quadx >> TileShift);
 
-				print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
-				      FbVa, fi.pa, fi.stride, quadx, quady,
-				      quadw, quadh);
-				print("gpufs: draw quad blend %s src %#ux",
-				      quadblend ? "alpha" : "opaque", quadc0);
-				if(quadblend)
-					print(" dst %#ux", quaddst);
-				print("\n");
+				if(mode == 10){
+					print("gpufs: draw quad tex target %#llux pa %#llux stride %ud rect %d,%d %udx%ud src %#llux\n",
+					      FbVa, fi.pa, fi.stride, quadx, quady,
+					      quadw, quadh, SrcVa);
+					print("gpufs: draw quad tex blend opaque\n");
+				}else{
+					print("gpufs: draw quad target %#llux pa %#llux stride %ud rect %d,%d %udx%ud\n",
+					      FbVa, fi.pa, fi.stride, quadx, quady,
+					      quadw, quadh);
+					print("gpufs: draw quad blend %s src %#ux",
+					      quadblend ? "alpha" : "opaque", quadc0);
+					if(quadblend)
+						print(" dst %#ux", quaddst);
+					print("\n");
+				}
 				/*
 				 * The tiler bins a 64x64 quad at the 2048px
 				 * hierarchy level (the 32px level is too
@@ -1711,16 +1765,26 @@ gpudraw(Gpu *g, int mode)
 		}
 		print("gpufs: draw target scanout %#llux stride %ud %s\n",
 		      FbVa, fi.stride,
-		      (mode == 7 || mode == 8 || mode == 9) ? "full" : "64x64");
+		      (mode == 7 || mode == 8 || mode == 9 || mode == 10) ? "full" : "64x64");
 	}
-	if(mode == 8){
+	if(mode == 8 || mode == 10){
 		u32 *src;
 		/* Descriptors live in the page that used to hold the test
 		 * render target: surf at 0xa004000, texture at 0xa004100,
-		 * sampler at 0xa004200. */
-		memmove(pool + 0x4000, shader_surf, sizeof shader_surf);
-		memmove(pool + 0x4100, shader_tex, sizeof shader_tex);
-		memmove(pool + 0x4200, shader_samp, sizeof shader_samp);
+		 * sampler at 0xa004200.  The textured quad uses the pack
+		 * gpucc -t generated; the blit uses the capture's. */
+		if(mode == 10){
+			memmove(pool + 0x4000, shader_texsurf,
+			        sizeof shader_texsurf);
+			memmove(pool + 0x4100, shader_texdesc,
+			        sizeof shader_texdesc);
+			memmove(pool + 0x4200, shader_texsamp,
+			        sizeof shader_texsamp);
+		}else{
+			memmove(pool + 0x4000, shader_surf, sizeof shader_surf);
+			memmove(pool + 0x4100, shader_tex, sizeof shader_tex);
+			memmove(pool + 0x4200, shader_samp, sizeof shader_samp);
+		}
 
 		if(g->srcbuf == nil){
 			g->srcbuf = drvdma(&g->d, 0x4000, 4096, &g->srcpa);
@@ -1748,8 +1812,27 @@ gpudraw(Gpu *g, int mode)
 		d[0x380/4 + 9] = 0;
 		d[0x380/4 + 10] = 0xa004200;		/* fragment Samplers */
 		d[0x380/4 + 11] = 0;
-		print("gpufs: draw blit src %#llux tex 0xa004100 samp 0xa004200\n",
-		      SrcVa);
+		if(mode == 10){
+			u32 *t = (u32 *)(pool + 0x4100);
+			u32 *sf = (u32 *)(pool + 0x4000);
+			u32 *sm = (u32 *)(pool + 0x4200);
+			int i;
+
+			print("gpufs: fbd texdesc tex");
+			for(i = 0; i < 8; i++)
+				print(" %#ux", t[i]);
+			print(" surf");
+			for(i = 0; i < 4; i++)
+				print(" %#ux", sf[i]);
+			print(" samp");
+			for(i = 0; i < 8; i++)
+				print(" %#ux", sm[i]);
+			print("\n");
+			print("gpufs: fbd texdraw tex=%#ux samp=%#ux\n",
+			      d[0x380/4 + 8], d[0x380/4 + 10]);
+		}else
+			print("gpufs: draw blit src %#llux tex 0xa004100 samp 0xa004200\n",
+			      SrcVa);
 	}
 	drvdmacache(DrvClean, poolpa, 0x1a000);
 	drvdmacache(DrvClean, g->heappa, Heapsize);
@@ -1759,7 +1842,7 @@ gpudraw(Gpu *g, int mode)
 	      r == 0 ? "PASS" : (r == -1 ? "FAIL" : "TIMEOUT"), raw, stat, jsname(stat),
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
-	if(mode == 9 && r == 0){
+	if((mode == 9 || mode == 10) && r == 0){
 		u32 *pb;
 		int i;
 
@@ -1784,7 +1867,7 @@ gpudraw(Gpu *g, int mode)
 	      drd(&g->d, ASOFF(0, 0x1c)),
 	      ((u64)drd(&g->d, ASOFF(0, 0x24)) << 32) | drd(&g->d, ASOFF(0, 0x20)));
 
-	if(mode == 9){
+	if(mode == 9 || mode == 10){
 		/* The IDVS varying pass writes buffer 0 at 0xa019000. */
 		if(r == 0){
 			u32 *vv;
@@ -2265,6 +2348,51 @@ quadtest(Gpu *g)
 		      near(v1, want, 2) ? "ok" : "WRONG");
 		if(!(near(v0, want, 2) && near(v, want, 2) &&
 		     near(v1, want, 2)))
+			ok = 0;
+	}
+	/*
+	 * Milestone B: the textured quad.  The quad geometry from mode 9
+	 * with the blit's 64x64 four-quadrant source, mapped 0..1 across a
+	 * 128x128 rect.  Its four quadrant centres must read what the blit
+	 * has always shown: TL red, TR blue, BL green, BR white.  A flipped
+	 * v or a wrong sampler index swaps them, so this is the sampler's
+	 * own orientation check.
+	 */
+	x = 900;
+	y = 500;
+	quadx = x;
+	quady = y;
+	quadw = quadh = 128;
+	gpudraw(g, 10);
+	{
+		int qx[4], qy[4], k;
+		u32 got[4];
+		u32 expect[4] = { 0x00ff0000, 0x000000ff, 0x0000ff00,
+		                  0x00ffffff };
+
+		qx[0] = x + quadw/4;	qy[0] = y + quadh/4;	/* TL */
+		qx[1] = x + 3*quadw/4;	qy[1] = y + quadh/4;	/* TR */
+		qx[2] = x + quadw/4;	qy[2] = y + 3*quadh/4;	/* BL */
+		qx[3] = x + 3*quadw/4;	qy[3] = y + 3*quadh/4;	/* BR */
+		for(k = 0; k < 4; k++){
+			if(fbword((u64)qy[k]*fi.stride + (u64)qx[k]*4,
+			          &got[k]) < 0){
+				print("gpufs: quadtest tex: read %d,%d: %r\n",
+				      qx[k], qy[k]);
+				got[k] = 0;
+				ok = 0;
+			}
+		}
+		print("gpufs: quadtest tex %d,%d %udx%ud -> TL %#ux TR %#ux BL %#ux BR %#ux %s\n",
+		      x, y, quadw, quadh, got[0], got[1], got[2], got[3],
+		      (got[0] & 0xffffff) == expect[0] &&
+		      (got[1] & 0xffffff) == expect[1] &&
+		      (got[2] & 0xffffff) == expect[2] &&
+		      (got[3] & 0xffffff) == expect[3] ? "ok" : "WRONG");
+		if((got[0] & 0xffffff) != expect[0] ||
+		   (got[1] & 0xffffff) != expect[1] ||
+		   (got[2] & 0xffffff) != expect[2] ||
+		   (got[3] & 0xffffff) != expect[3])
 			ok = 0;
 	}
 	/*
@@ -2994,6 +3122,31 @@ fswrite(Req *r, void *aux)
 		print("gpufs: ctl quadtest\n");
 		if(fbonly || g->powered || pmuon(g) == 0){
 			quadtest(g);
+			r->ofcall.count = r->ifcall.count;
+			respond(r, nil);
+		}else
+			respond(r, g->why);
+		qunlock(&g->lk);
+		return;
+	}
+	/* "quadtex" alone, or "quadtex <x> <y> <w> <h>": the textured quad
+	 * from mode 10, with the 64x64 source the blit samples. */
+	if(strcmp(cmd, "quadtex") == 0 || strncmp(cmd, "quadtex ", 8) == 0){
+		char *q;
+
+		quadx = 900;
+		quady = 500;
+		quadw = quadh = 128;
+		if(cmd[7] == ' '){
+			quadx = strtoul(cmd + 8, &q, 0);
+			quady = strtoul(q, &q, 0);
+			quadw = strtoul(q, &q, 0);
+			quadh = strtoul(q, &q, 0);
+		}
+		print("gpufs: ctl quadtex %d,%d %ud x %ud\n",
+		      quadx, quady, quadw, quadh);
+		if(g->powered || pmuon(g) == 0){
+			gpudraw(g, 10);
 			r->ofcall.count = r->ifcall.count;
 			respond(r, nil);
 		}else

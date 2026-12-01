@@ -357,6 +357,19 @@ true when written: check the code and `git log` before relying on them.
   (destination 0xff, source 0x80), so the alpha function is right too.
   `util/arm64/testdata/quad-fbd-hw20.log`; the ctl syntax is also exercised
   in QEMU (`test_gpufs_ctl.py`).
+- Textured quads (milestone B): `quadtex [<x> <y> <w> <h>]` (mode 10) draws
+  the quad geometry with `(u,v,0,1)` in attribute 1 and samples the blit's
+  64x64 four-quadrant RGBA8 texture through the same surface/texture/sampler
+  descriptors.  `gpucc -t` and `mkpack.py --tex` generate
+  `shaderpack_tex.h`; the fragment fetch becomes the compiler's VAR_TEX
+  message preload (RSD word 2 `0x10001`, word 15 `0x8002`), so the draw
+  must carry the texture and sampler pointers (`0xa004100`/`0xa004200`).
+  `quadtest` maps the texture 0..1 across a 128x128 rect and requires TL
+  red / TR blue / BL green / BR white, the blit's proven orientation.
+  `test_gpufs_fbd.py` checks the RSD counts and preload, the draw pointers,
+  the texture/surface/sampler words and the UV varying.  Host-side only so
+  far: the ctl syntax is exercised in QEMU (`test_gpufs_ctl.py`), the draw
+  has not run on the board.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The

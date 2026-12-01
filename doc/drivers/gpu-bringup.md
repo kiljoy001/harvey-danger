@@ -576,6 +576,32 @@ ok` and `HARVEY-ARM64 GPU QUAD PASS`, 0/4096 wrong per quad.  The X byte is
 alpha equation is right as well as RGB.  The log is
 `util/arm64/testdata/quad-fbd-hw20.log`.
 
+## A textured quad: the fill geometry and the blit sampler
+
+`quadtex` (mode 10) keeps everything the quad already proved -- the two
+triangles, the six indexed vertices, the IDVS fp16 varying, the tiler and
+fragment jobs -- and replaces the per-vertex colour with a texture
+coordinate.  Attribute 1 holds `(u, v, 0, 1)`; the vertex shader passes it
+as the same RGBA16F varying the fill used, so the varying table, buffer
+stride and descriptors do not change.  The fragment shader samples the
+64x64 RGBA8 linear texture the blit already uses, with the same surface,
+texture and sampler descriptors (the draw's Textures/Samplers fields at
+word 8/10 point at `0xa004100`/`0xa004200`).
+
+The interesting part is that the fragment binary contains **no `TEX`
+instruction**.  When the coordinate is a varying, Bifrost folds the fetch
+into a message preload: the renderer state's message preload 1 is VAR_TEX
+for varying 0 / texture 0 with zero LOD (word 15 `0x8002`), the sampler and
+texture counts in word 2 become `0x00010001`, and the shader starts by
+collecting the preloaded registers.  The draw's texture and sampler
+pointers therefore have to be set even though the shader text does not
+mention them.
+
+`quadtest` draws a 128x128 textured quad and samples the four quadrant
+centres; the texture is mapped 0..1 across the rect, so it must read back
+the blit's TL red, TR blue, BL green and BR white.  A flipped v or a
+sampler index off by one swaps them, which is what the check names.
+
 ## What is next
 
 1. **A real submit interface.**  `clear` is a debug verb.  The display
