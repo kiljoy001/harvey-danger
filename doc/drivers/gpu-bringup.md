@@ -602,6 +602,70 @@ centres; the texture is mapped 0..1 across the rect, so it must read back
 the blit's TL red, TR blue, BL green and BR white.  A flipped v or a
 sampler index off by one swaps them, which is what the check names.
 
+The source rectangle is part of the draw, not the shader: `gpufs` keeps
+`quadu0,v0,u1,v1` and maps them across the quad's corners, and the ctl form
+
+```text
+echo quadtex <x> <y> <w> <h> [<u0> <v0> <u1> <v1>] > /srv/gpu/ctl
+```
+
+takes the source in texels of the 64x64 texture (default `0 0 64 64`).
+`quadtest` adds a 10x10 source patch across the red/blue boundary
+(texels 27,11..37,21) drawn into the same 128x128 rect: its quarters must be
+red, blue, red, blue.  Ignoring the UVs would give red, blue, green, white;
+a wrong origin would give red everywhere, so the sample checks the origin
+and the scale as well as the sampler.
+
+### Board run: the textured quad
+
+Two images carry this: `225c9c99…` (the confirmed textured-quad image) and
+`aa4579aa…` (adds the source-rectangle draw).  Either can be staged; the
+logs differ only in the number of textured draws and the `tex` suffix on
+the target line, and `test_gpufs_fbd.py` accepts both.
+
+At the shell:
+
+```text
+mkdir /mnt/fb
+mount /srv/gpu /mnt/fb
+echo quadtest > /mnt/fb/ctl
+```
+
+Expected, in order (image `225c9c99…`):
+
+```text
+gpufs: draw quad tex target 0x20000000 pa 0x49400000 stride 7680 rect 900,500 128x128 src 0xb000000
+gpufs: draw quad tex blend opaque
+gpufs: fbd texdesc tex 0x2ec00022 0x3f003f 0x2688 0x0 0xa004000 0x0 0x0 0x0 surf 0xb000000 0x0 0x100 0x4000 samp 0x5ea99901 0x1fff0000 ...
+gpufs: fbd texdraw tex=0xa004100 samp=0xa004200
+gpufs: fbd fragrsd 0=0xa003200 2=0x10001 3=0x10000 4=0x40102200 blend 0x200 0xf0122122 0x19 0xed000 15=0x8002
+gpufs: quadtest tex 900,500 128x128 -> TL 0xff0000 TR 0xff BL 0xff00 BR 0xffffff ok
+HARVEY-ARM64 GPU QUAD PASS
+```
+
+Image `aa4579aa…` adds ` tex 0,0 64x64` to the target line and then a
+second draw:
+
+```text
+gpufs: draw quad tex target ... rect 300,600 128x128 src 0xb000000 tex 27,11 10x10
+gpufs: quadtest tex 300,600 128x128 -> TL 0xff0000 TR 0xff BL 0xff0000 BR 0xff ok
+```
+
+The PNG stays the four opaque quads (the texture and blend draws run
+before the final black clear), so `fbdump2png.py` still reports 0/4096
+wrong.  Decode the serial log with
+
+```text
+python3 util/arm64/test_gpufs_fbd.py <log>
+```
+
+which must print `PASS` with 5 quads (`225c9c99…`) or 7 (`aa4579aa…`).
+Failure shapes: black or clear-coloured samples mean the VAR_TEX preload
+did not fetch (check `fbd texdraw` and the texture words); swapped
+quadrants mean a v flip or a sampler index off by one (the checker names
+the quadrant); a `draw frag TIMEOUT` means the fragment job never
+completed, and the same log's tiler/frag lines say which job.
+
 ## What is next
 
 1. **A real submit interface.**  `clear` is a debug verb.  The display
@@ -612,11 +676,13 @@ sampler index off by one swaps them, which is what the check names.
 2. **GPU-backed display surfaces.**  Have `o9display` allocate its
    composited surface from the same DMA pool the GPU can map, blit with the
    GPU, and keep the CPU memdraw path as the fallback when submission fails.
-3. **An arbitrary-rect blit.**  The blit maps the whole screen onto the
-   source surface, which is what a full-frame present needs.  Drawing a
-   surface into a sub-rectangle needs either a uniform buffer (rect origin
-   and size) or a second attribute carrying uv, so one shader can target
-   any rectangle instead of recompiling per size.
+3. ~~**An arbitrary-rect blit.**~~  Done by the textured quad: the quad's
+   geometry is the destination rectangle and the per-vertex UVs are the
+   source rectangle (`quadtex x y w h [u0 v0 u1 v1]`), so one shader blits
+   any source rectangle into any screen rectangle without recompiling.
+   What is still missing for the display service is only a call-site
+   convenience: passing the rects through a uniform buffer instead of
+   writing the attribute buffer.
 4. **DVFS and thermal.**  GPU OPPs are in the DTS and the RK809 can set
    `vdd_gpu`; neither is wired to a devfreq/thermal policy.
 

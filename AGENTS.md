@@ -367,9 +367,17 @@ true when written: check the code and `git log` before relying on them.
   `quadtest` maps the texture 0..1 across a 128x128 rect and requires TL
   red / TR blue / BL green / BR white, the blit's proven orientation.
   `test_gpufs_fbd.py` checks the RSD counts and preload, the draw pointers,
-  the texture/surface/sampler words and the UV varying.  Host-side only so
-  far: the ctl syntax is exercised in QEMU (`test_gpufs_ctl.py`), the draw
-  has not run on the board.
+  the texture/surface/sampler words and the UV varying.  `quadtex x y w h
+  [u0 v0 u1 v1]` takes the source rectangle in texels (default `0 0 64 64`)
+  and the UVs carry it across the quad, so the same draw blits any source
+  rectangle into any screen rectangle (gpu-bringup item 3).  `quadtest`
+  adds a 10x10 patch across the red/blue boundary (27,11..37,21) and
+  requires red/blue/red/blue; ignoring the UVs gives red/blue/green/white.
+  Image `225c9c99` is the textured-quad run the coordinator has;
+  `aa4579aa` adds the source-rectangle draw.  The board procedure and the
+  exact expected lines are in `doc/drivers/gpu-bringup.md`.  The next item
+  (a real submit interface) needs the display service and a fence, so it
+  has no host-only step.
 - The guest/panfrost route is parked (`util/arm64/lkl-gpu.config.pending`):
   LKL is nommu and panfrost needs MMU, and LKL's MMU mode maps pages at a
   fixed virtual address, which Harvey's user space cannot provide.  The
