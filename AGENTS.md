@@ -412,9 +412,9 @@ true when written: check the code and `git log` before relying on them.
   the device reads it, invalidate after the device writes it and before the
   CPU reads it.  gpufs's position/varying chunks missed the clean and run 21
   lost the IDVS output; the audit in `doc/drivers/gpu-bringup.md` lists the
-  chunks.  Known gap: `mapgpu` allocates a fresh level-3 table for every
-  call and never frees it, so one quadtest uses about 51 of drvkit's 64
-  chunk slots and a second pass would exhaust them.
+  chunks.  `mapgpu` keeps one level-3 table chunk per VA (freeing it only
+  when the size class changes), so repeated draws do not leak segments;
+  the QEMU ctl test's `dmatest` runs the draw's six mappings 24 times.
 - Claim a device before mapping it or waiting on it, and keep the claim
   file open (`drvclaim`/`drvmap` in `drvkit` do this).
 - Program devices only with physical addresses from your own chunks: the

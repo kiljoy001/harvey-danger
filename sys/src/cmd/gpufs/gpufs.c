@@ -1925,33 +1925,78 @@ gpudraw(Gpu *g, int mode)
  * entries: each hardware descriptor then covers 8 KiB of VA pointing at a
  * page twice as far along in PA, and the table only covers half the range.
  */
+/*
+ * Level-3 tables for one mapped VA range.  mapgpu allocates a chunk for
+ * the range's tables; the draw path maps the same handful of ranges on
+ * every draw, so keeping the chunk per VA reuses it.  Allocating afresh
+ * on every call leaked a chunk (and a process segment) per mapping and
+ * exhausted the segment table on the ninth draw of a run.
+ */
+typedef struct Ptab Ptab;
+struct Ptab {
+	u64	va;		/* 2 MiB aligned range base */
+	int	n;		/* level-3 tables in the chunk */
+	u64	pa;		/* chunk physical address */
+	void	*cpu;		/* chunk mapping */
+};
+enum { Maxptab = 8 };
+static Ptab ptab[Maxptab];
+static int nptab;
+
 static int
 mapgpu(Gpu *g, u64 va, u64 pa, u64 size)
 {
-	u64 tabs, tabs_pa, off;
+	u64 tabs_pa, off;
 	u64 *l3;
 	void *tabs_cpu;
 	int i, j, n, l2;
+	Ptab *pt;
 
+	if(va & (2*1024*1024 - 1))
+		return -1;
 	n = (size + 2*1024*1024 - 1) / (2*1024*1024);
 	l2 = (va >> 21) & 0x1ff;
 	if(n <= 0 || n > 8 || l2 + n > 512 || size > FbMaxPages*4096)
 		return -1;
-	tabs_cpu = drvdma(&g->d, 4096*n, 4096, &tabs_pa);
-	if(tabs_cpu == nil)
-		return -1;
-	tabs = tabs_pa;
+	pt = nil;
+	for(i = 0; i < nptab; i++)
+		if(ptab[i].va == va){
+			pt = &ptab[i];
+			break;
+		}
+	if(pt != nil && pt->n != n){
+		/* The size class changed: drop the old chunk and its PTEs. */
+		for(j = 0; j < pt->n; j++)
+			g->pt2[l2 + j] = 0;
+		drvdmafree(pt->pa, (u64)pt->n*4096);
+		*pt = ptab[--nptab];
+		pt = nil;
+	}
+	if(pt == nil){
+		if(nptab == Maxptab)
+			return -1;
+		tabs_cpu = drvdma(&g->d, 4096*n, 4096, &tabs_pa);
+		if(tabs_cpu == nil)
+			return -1;
+		pt = &ptab[nptab++];
+		pt->va = va;
+		pt->n = n;
+		pt->pa = tabs_pa;
+		pt->cpu = tabs_cpu;
+	}
+	tabs_pa = pt->pa;
+	tabs_cpu = pt->cpu;
 	for(i = 0; i < n; i++){
 		l3 = (u64 *)((u8 *)tabs_cpu + i*4096);
 		memset(l3, 0, 4096);
-		g->pt2[l2 + i] = tablepte(tabs + i*4096);
+		g->pt2[l2 + i] = tablepte(tabs_pa + i*4096);
 		for(j = 0; j < 512; j++){
 			off = (u64)i*2*1024*1024 + (u64)j*4096;
 			if(off >= size)
 				break;
 			l3[j] = pagepte(pa + off);
 		}
-		drvdmacache(DrvClean, tabs + i*4096, 4096);
+		drvdmacache(DrvClean, tabs_pa + i*4096, 4096);
 	}
 	drvdmacache(DrvClean, g->l2pa, 4096);
 	return 0;
@@ -2995,6 +3040,48 @@ fswrite(Req *r, void *aux)
 	qlock(&g->lk);
 	if(strcmp(cmd, "fbdump") == 0){
 		fbdump();
+		r->ofcall.count = r->ifcall.count;
+		respond(r, nil);
+		qunlock(&g->lk);
+		return;
+	}
+	if(strcmp(cmd, "dmatest") == 0){
+		/*
+		 * The draw path maps the same six VA ranges on every draw:
+		 * descriptor pool, tiler heap, scanout, blit source and the
+		 * two varying buffers.  Each map used to take a drvkit chunk
+		 * slot for its level-3 tables, so a second quadtest in one
+		 * process ran out at Maxchunk (64).  Run the sequence 24
+		 * times -- more than two quadtests' worth of draws -- and it
+		 * must keep mapping.  Needs no GPU: mapgpu only allocates
+		 * chunks and writes the page tables.
+		 */
+		void *p;
+		u64 pa;
+		int k, ok;
+
+		ok = 1;
+		if(mmuinit(g) < 0){
+			print("gpufs: dmatest FAIL: %s\n", g->why);
+			ok = 0;
+		}
+		p = ok ? dmazero(g, &pa) : nil;
+		if(ok && p == nil){
+			print("gpufs: dmatest FAIL: no test page: %r\n");
+			ok = 0;
+		}
+		for(k = 0; ok && k < 24; k++){
+			if(mapgpu(g, 0xa000000, pa, 0x1a000) < 0 ||
+			   mapgpu(g, HeapVa, pa, Heapsize) < 0 ||
+			   mapgpu(g, FbVa, pa, 0x7e9000) < 0 ||
+			   mapgpu(g, SrcVa, pa, 0x4000) < 0 ||
+			   mapgpu(g, VarVa, pa, 4096) < 0 ||
+			   mapgpu(g, PosVa, pa, 4096) < 0){
+				print("gpufs: dmatest FAIL at draw %d: %r\n", k);
+				ok = 0;
+			}
+		}
+		print("gpufs: dmatest %s after %d draws\n", ok ? "PASS" : "FAIL", k);
 		r->ofcall.count = r->ifcall.count;
 		respond(r, nil);
 		qunlock(&g->lk);

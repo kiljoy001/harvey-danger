@@ -674,13 +674,15 @@ surface read (`:510`).  The one missing clean was the allocation-time
 `blit` reads it, so the zeroing could be written back over the engine's
 output, the run-21 hazard.  It is now cleaned there too.
 
-One non-hazard finding, left for its own step: `mapgpu` allocates a fresh
-level-3 table chunk for every call and never frees it (`gpufs.c:1940`,
-`drvdmafree` is never called).  A quadtest reaches about 51 of drvkit's 64
-chunk slots (`Maxchunk`, `drvkit/drv.c:354`), so a second pass in the same
-process will exhaust the table (`drvdma: too many chunks`) and the draw
-will fail to map its buffers.  Reusing or freeing the previous table for a
-VA is the fix.
+`mapgpu` used to allocate a fresh level-3 table chunk for every call and
+never free it, so each mapping leaked a chunk and a process segment: run 22
+left the first draw's tables orphaned, and the ninth draw of a run hit
+`too many segments in process` (before drvkit's 64 slots,
+`drvkit/drv.c:354`).  It now keeps one table chunk per 2 MiB-aligned VA
+(`gpufs.c:1921-1992`) and rewrites its entries on reuse, freeing the chunk
+with `drvdmafree` only when the size class for that VA changes.  The QEMU
+ctl test's `dmatest` runs the draw's six mappings 24 times (more than two
+quadtests) and must print `gpufs: dmatest PASS after 24 draws`.
 
 ### Board run: the textured quad
 
