@@ -15,6 +15,7 @@
 			"-lflate",
 			"-lframe",
 			"-lfreetype",
+			"-lttf",
 			"-lgeometry",
 			"-lhttpd",
 			"-lbin",
