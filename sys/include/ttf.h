@@ -26,6 +26,7 @@ typedef struct TTColrGlyph TTColrGlyph;
 typedef struct TTColr TTColr;
 typedef struct TTGPOSMark TTGPOSMark;
 typedef struct TTGDEFClass TTGDEFClass;
+typedef struct TTGDEFRange TTGDEFRange;
 typedef struct TTShapeInfo TTShapeInfo;
 typedef struct Biobuf Biobuf;
 
@@ -176,17 +177,18 @@ struct TTGPOSMark
 	u8int class;
 	u8int markclass;
 };
+struct TTGDEFRange {
+	u16int start;
+	u16int end;
+	u16int class;
+};
 struct TTGDEFClass {
 	int format;
 	u16int start;
 	u16int count;
 	u16int *classes;
 	u16int nrange;
-	struct {
-		u16int start;
-		u16int end;
-		u16int class;
-	} *range;
+	TTGDEFRange *range;
 };
 struct TTColr {
 	vlong colr;

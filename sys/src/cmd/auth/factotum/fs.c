@@ -64,7 +64,7 @@ usage(void)
 }
 
 void
-main(int argc, char **argv)
+threadmain(int argc, char **argv)
 {
 	int i, trysecstore;
 	char err[ERRMAX], *s;

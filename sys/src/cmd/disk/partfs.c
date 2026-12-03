@@ -522,7 +522,7 @@ usage(void)
 }
 
 void
-main(int argc, char **argv)
+threadmain(int argc, char **argv)
 {
 	int isdir;
 	char *file, *cname, *parts;

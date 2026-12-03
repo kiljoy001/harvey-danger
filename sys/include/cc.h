@@ -12,14 +12,10 @@
 #include <bio.h>
 #include <ctype.h>
 
-// For Harvey
-typedef	unsigned short	ushort;
-typedef	unsigned char	uchar;
-typedef unsigned long	ulong;
-typedef unsigned int	uint;
+// For Harvey.  ushort, uchar, uint, ulong, vlong and uvlong come from
+// u.h; do not redefine them here (a second typedef with a different
+// underlying type is a compile error).
 typedef   signed char	schar;
-typedef	long long	vlong;
-typedef	unsigned long long uvlong;
 
 #define YYSIZE_T usize
 

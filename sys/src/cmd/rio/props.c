@@ -221,11 +221,9 @@ spansadjust(Window *w, uint pos, int delta)
 void
 wcolordraw(Window *w, uint q0, uint q1)
 {
-    uint i, start, end, framepos, framelen;
+    uint i, start, framepos, framelen;
     Point pt;
     Span *s;
-	Image *fg, *bg;
-
     if(w->i == nil || w->spans == nil)
         return;
     if(q0 == q1)

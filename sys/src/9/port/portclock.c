@@ -38,8 +38,8 @@ arm64clocktimeroverlap(void *base, u32 size)
 
 	for(i = 0; i < MACHMAX; i++)
 		if(arm64clocktimer[i] != nil &&
-		   (void *)arm64clocktimer[i] >= base &&
-		   (void *)arm64clocktimer[i] < (char *)base + size)
+		   (char *)arm64clocktimer[i] >= (char *)base &&
+		   (char *)arm64clocktimer[i] < (char *)base + size)
 			return 1;
 	return 0;
 }
@@ -208,11 +208,20 @@ hzclock(Ureg *ur)
 	 * still carries a stale flag.  The migrated Proc's new CPU handles its
 	 * own newtlb on the next clock.
 	 */
-	if(up != nil && up->newtlb && ur != nil && (ur->psr & 15) == 0){
+	if(up != nil && up->newtlb && ur != nil && userureg(ur)){
 		mmuflush();
 		up->newtlb = 0;
-	}else if(machp()->mmuflush)
+	}else if(machp()->mmuflush){
 		mmuflushtlb();
+		/*
+		 * amd64 mmuflushtlb() installs the kernel root, and this CPU
+		 * is about to return to the current process: put its address
+		 * space back, or every later access faults against the
+		 * kernel-only table.  aarch64 keeps TTBR0 and needs nothing.
+		 */
+		if(up != nil)
+			mmuswitch(up);
+	}
 	machp()->mmuflush = 0;
 
 	accounttime();
