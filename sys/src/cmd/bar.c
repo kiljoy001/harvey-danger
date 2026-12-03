@@ -15,7 +15,6 @@ enum {
 	DefDecay = 8,
 };
 
-static int wctl = -1;
 static int decay_sec = DefDecay;
 
 static char noticemsg[256];
@@ -115,7 +114,7 @@ redraw(void)
 	Rectangle r;
 	char clockstr[64];
 	int curx, cy, fh, sqsz, sqy;
-	int w0, w1, w2, left_w, right_w;
+	int w1, w2, right_w;
 
 	synctime();
 	readclock(clockstr, sizeof(clockstr));
@@ -156,11 +155,6 @@ redraw(void)
 	right_w = w1 + w2;
 
 	/* Calculate width of left pod */
-	if(notice_active)
-		w0 = stringwidth(fmain, "+-[  NOTICE: ") + stringwidth(fmain, noticemsg) + stringwidth(fmain, " ]--");
-	else
-		w0 = stringwidth(fmain, "+-[ ") + stringwidth(fmain, idle_tag) + stringwidth(fmain, " ]--");
-	left_w = w0;
 
 	/* --- Pod 0: Notice / Idle (Left-aligned) --- */
 	curx = r.min.x + Off;

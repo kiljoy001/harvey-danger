@@ -53,7 +53,7 @@ dobezier(Scan *s, TTPoint p, TTPoint q, TTPoint r)
 		dobezier(s, (TTPoint){(p.x+2*q.x+r.x+2)/4, (p.y+2*q.y+r.y+2)/4, 0}, (TTPoint){(r.x+q.x+1)/2, (r.y+q.y+1)/2, 0}, r);
 		return;
 	}
-	if((s->nlines & LINEBLOCK - 1) == 0)
+	if((s->nlines & (LINEBLOCK - 1)) == 0)
 		s->lines = realloc(s->lines, sizeof(TTLine) * (s->nlines + LINEBLOCK));
 	l = &s->lines[s->nlines++];
 	if(p.y < r.y){
@@ -73,9 +73,9 @@ dobezier(Scan *s, TTPoint p, TTPoint q, TTPoint r)
 }
 
 static int
-hlinecmp(void *va, void *vb)
+hlinecmp(const void *va, const void *vb)
 {
-	TTLine *a, *b;
+	const TTLine *a, *b;
 	
 	a = va;
 	b = vb;
@@ -85,9 +85,9 @@ hlinecmp(void *va, void *vb)
 }
 
 static int
-vlinecmp(void *va, void *vb)
+vlinecmp(const void *va, const void *vb)
 {
-	TTLine *a, *b;
+	const TTLine *a, *b;
 	
 	a = va;
 	b = vb;
@@ -97,12 +97,12 @@ vlinecmp(void *va, void *vb)
 }
 
 static int
-intcmp(void *va, void *vb)
+intcmp(const void *va, const void *vb)
 {
 	int a, b;
 	
-	a = *(int*)va;
-	b = *(int*)vb;
+	a = *(const int*)va;
+	b = *(const int*)vb;
 	return (a>b) - (a<b);
 }
 
@@ -138,7 +138,7 @@ hprep(Scan *s)
 				continue;
 			}
 			x = l->x0 + ttfvrounddiv((vlong)(y - l->y0)*(l->x1 - l->x0), l->y1 - l->y0);
-			if((s->nhpts & PTBLOCK - 1) == 0)
+			if((s->nhpts & (PTBLOCK - 1)) == 0)
 				s->hpts = realloc(s->hpts, (s->nhpts + PTBLOCK) * sizeof(int));
 			s->hpts[s->nhpts++] = x << 1 | l->dir;
 			p = &l->link;
@@ -151,14 +151,14 @@ hprep(Scan *s)
 static int
 iswhite(Scan *s, int x, int y)
 {
-	return (s->bit[(s->height - 1 - y) * s->stride + (x>>3)] >> 7-(x&7) & 1)==0;
+	return (s->bit[(s->height - 1 - y) * s->stride + (x>>3)] >> (7-(x&7)) & 1)==0;
 }
 
 static void
 pixel(Scan *s, int x, int y)
 {
 	assert(x >= 0 && x < s->width && y >= 0 && y < s->height);
-	s->bit[(s->height - 1 - y) * s->stride + (x>>3)] |= (1<<7-(x&7));
+	s->bit[(s->height - 1 - y) * s->stride + (x>>3)] |= (1<<(7-(x&7)));
 }
 
 static int
@@ -236,7 +236,7 @@ hscan(Scan *s)
 				}
 				if(i <= 0 || i > s->height - 1 || j <= 0 || j > s->width - 1)
 					continue;
-				if(!intersectsv(s, j-1, i-1) && !intersectsh(s, j-1, i-1) && !intersectsv(s, j, i-1) || !intersectsv(s, j-1, i) && !intersectsh(s, j-1, i+1) && !intersectsv(s, j, i))
+				if((!intersectsv(s, j-1, i-1) && !intersectsh(s, j-1, i-1) && !intersectsv(s, j, i-1)) || (!intersectsv(s, j-1, i) && !intersectsh(s, j-1, i+1) && !intersectsv(s, j, i)))
 					continue;
 				pixel(s, j-1, i);
 			}
@@ -284,7 +284,7 @@ vprep(Scan *s)
 				continue;
 			}
 			y = l->y0 + ttfvrounddiv((vlong)(x - l->x0) * (l->y1 - l->y0), l->x1 - l->x0);
-			if((s->nvpts & PTBLOCK - 1) == 0)
+			if((s->nvpts & (PTBLOCK - 1)) == 0)
 				s->vpts = realloc(s->vpts, (s->nvpts + PTBLOCK) * sizeof(int));
 			s->vpts[s->nvpts++] = y << 1 | l->dir;
 			p = &l->link;
@@ -319,7 +319,7 @@ vscan(Scan *s)
 				}
 				if(i <= 0 || i > s->width - 1 || j <= 0 || j > s->height - 1)
 					continue;
-				if(!intersectsv(s, i-1, j-1) & !intersectsh(s, i-1, j-1) & !intersectsh(s, i-1, j) | !intersectsv(s, i+1, j-1) & !intersectsh(s, i, j-1) & !intersectsh(s, i, j))
+				if((!intersectsv(s, i-1, j-1) & !intersectsh(s, i-1, j-1) & !intersectsh(s, i-1, j)) | (!intersectsv(s, i+1, j-1) & !intersectsh(s, i, j-1) & !intersectsh(s, i, j)))
 					continue;
 				pixel(s, i, j-1);
 			}
@@ -357,7 +357,7 @@ ttfscan(TTGlyph *g)
 //	s.height = g->font->ascentpx + g->font->descentpx;
 	s.width = -g->xminpx + g->xmaxpx;
 	s.height = -g->yminpx + g->ymaxpx;
-	s.stride = s.width + 7 >> 3;
+	s.stride = (s.width + 7) >> 3;
 	s.bit = mallocz(s.height * s.stride, 1);
 	assert(s.bit != nil);
 	for(i = 0; i < g->npt; i++){

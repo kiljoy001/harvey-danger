@@ -407,8 +407,8 @@ int		title;
 Channel*	winclosechan;
 char		*startdir;
 int		sweeping;
-char		srvpipe[];
-char		srvwctl[];
+extern char	srvpipe[];
+extern char	srvwctl[];
 int		errorshouldabort;
 int		menuing;		/* menu action is pending; waiting for window to be indicated */
 int		snarfversion;	/* updated each time it is written */
@@ -429,7 +429,7 @@ int mod;
 typedef struct {
   char *k, *cmd;
 } Keydef;
-Keydef key_map[];
+extern Keydef key_map[];
 
 typedef int bool;
 

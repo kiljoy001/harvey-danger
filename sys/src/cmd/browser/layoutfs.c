@@ -71,12 +71,6 @@ bufadd(Buf *b, void *p, int n)
 }
 
 static void
-bufputs(Buf *b, char *s)
-{
-	bufadd(b, s, strlen(s));
-}
-
-static void
 bufputc(Buf *b, int c)
 {
 	char ch = c;
@@ -144,7 +138,7 @@ static void
 layout(char *tree, int n, Buf *text, Buf *boxes)
 {
 	Buf raw;
-	char *p, *e, *nl, *s, *b;
+	char *p, *e, *nl, *s;
 	int len, cols, id, y, cut, i;
 
 	memset(&raw, 0, sizeof raw);

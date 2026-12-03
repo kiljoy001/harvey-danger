@@ -148,7 +148,7 @@ flushglyphs(Render *r, int justify)
 			spcw = (r->b->width - llen + nspc * r->spcw) * 64 / nspc;
 	}else
 		spcw = r->spcw * 64;
-	switch(r->flags & TTFMODE | justify * TTFJUSTIFY){
+	switch((r->flags & TTFMODE) | (justify * TTFJUSTIFY)){
 	case TTFRALIGN:
 		x = r->b->width - llen;
 		break;
@@ -169,7 +169,7 @@ flushglyphs(Render *r, int justify)
 			c &= 63;
 			r->nspc--;
 		}else{
-			ttfblit(r->b, x + r->glyph[i]->xminpx, y - r->glyph[i]->ymaxpx, r->glyph[i], 0, 0, r->glyph[i]->width, r->glyph[i]->height);
+			ttfblit(r->b, x + r->glyph[i]->xminpx, y - r->glyph[i]->ymaxpx, (TTBitmap *)r->glyph[i], 0, 0, r->glyph[i]->width, r->glyph[i]->height);
 			x += r->gwidth[i];
 		}
 		r->linew -= r->gwidth[i];
@@ -185,7 +185,7 @@ flushglyphs(Render *r, int justify)
 }
 
 TTBitmap *
-_ttfrender(TTFont *f, int (*getrune)(Rune *, char *), char *p, char *end, int w, int h, int flags, char **rp)
+_ttfrender(TTFont *f, int (*getrune)(Rune *, const char *), char *p, char *end, int w, int h, int flags, char **rp)
 {
 	Render r;
 	Rune ch;
@@ -259,7 +259,7 @@ ttfrender(TTFont *f, char *str, char *end, int w, int h, int flags, char **rstr)
 }
 
 static int
-incrune(Rune *r, char *s)
+incrune(Rune *r, const char *s)
 {
 	*r = *(Rune*)s;
 	return sizeof(Rune);

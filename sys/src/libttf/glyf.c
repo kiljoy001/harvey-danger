@@ -32,7 +32,7 @@ glyphscale(TTGlyph *g)
 		p->y = ttfrounddiv(p->y * f->ppem * 64, f->u->emsize);
 	}
 	memmove(g->ptorg, g->pt, sizeof(TTPoint) * g->npt);
-	g->pt[g->npt - 1].x = g->pt[g->npt - 1].x + 32 & -64;
+	g->pt[g->npt - 1].x = (g->pt[g->npt - 1].x + 32) & -64;
 }
 
 static TTGlyph *
@@ -213,8 +213,8 @@ mergeglyph(TTGlyph *g, TTGlyph *h, int flags, int x, int y, int a, int b, int c,
 				dx = ttfrounddiv(x * f->ppem * 64, f->u->emsize);
 				dy = ttfrounddiv(y * f->ppem * 64, f->u->emsize);
 				if((flags & ROUND_XY_TO_GRID) != 0){
-					dx = dx + 32 & -64;
-					dy = dy + 32 & -64;
+					dx = (dx + 32) & -64;
+					dy = (dy + 32) & -64;
 				}
 			}
 			p->x += dx;
@@ -291,7 +291,7 @@ compglyph(TTFont *fs, int glyph, int render)
 	}while((flags & MORE_COMPONENTS) != 0);
 	g->ptorg = malloc(sizeof(TTPoint) * g->npt);
 	memmove(g->ptorg, g->pt, sizeof(TTPoint) * g->npt);
-//	g->pt[g->npt - 1].x = g->pt[g->npt - 1].x + 32 & -64;
+//	g->pt[g->npt - 1].x = (g->pt[g->npt - 1].x + 32) & -64;
 	if(render && (flags & WE_HAVE_INSTRUCTIONS) != 0){
 		ttfunpack(f, "w", &len);
 		g->nhint = len;
@@ -346,9 +346,9 @@ getglyph(TTFont *fs, int glyph, int render)
 	}
 	if(render){
 		g->xminpx = g->xmin >> 6;
-		g->xmaxpx = g->xmax + 63 >> 6;
+		g->xmaxpx = (g->xmax + 63) >> 6;
 		g->yminpx = g->ymin >> 6;
-		g->ymaxpx = g->ymax + 63 >> 6;
+		g->ymaxpx = (g->ymax + 63) >> 6;
 	}
 	return g;
 }
