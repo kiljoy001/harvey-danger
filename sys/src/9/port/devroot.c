@@ -56,7 +56,8 @@ static Dirlist bootlist =
 		1,
 		Nbootfiles};
 
-#if !defined(__aarch64__)
+/* Only the arm config defines these (empty) embedded-image symbols. */
+#if defined(__arm__)
 extern u8 aspera_gefs_init_start[], aspera_gefs_init_end[];
 extern u8 aspera_gefs_server_start[], aspera_gefs_server_end[];
 extern u8 aspera_gefs_o9irc_start[], aspera_gefs_o9irc_end[];
@@ -124,7 +125,7 @@ addrootdir(char *name)
 static void
 rootreset(void)
 {
-#if !defined(__aarch64__)
+#if defined(__arm__)
 	addbootfile("gefsinit", aspera_gefs_init_start,
 		aspera_gefs_init_end - aspera_gefs_init_start);
 	addbootfile("gefs", aspera_gefs_server_start,

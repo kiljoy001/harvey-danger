@@ -290,7 +290,7 @@ flselect(Flayer *l)
 void
 flsetselect(Flayer *l, long p0, long p1)
 {
-	ulong fp0, fp1;
+	u32 fp0, fp1;
 
 	l->click = 0;
 	if(l->visible==None || !flprepare(l)){
@@ -332,7 +332,7 @@ flsetselect(Flayer *l, long p0, long p1)
 }
 
 void
-flfp0p1(Flayer *l, ulong *pp0, ulong *pp1)
+flfp0p1(Flayer *l, u32 *pp0, u32 *pp1)
 {
 	long p0 = l->p0-l->origin, p1 = l->p1-l->origin;
 
