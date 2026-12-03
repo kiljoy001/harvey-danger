@@ -15,13 +15,13 @@ static struct {
 	char	num;
 	char	sig[8];
 } form1sig[] = {
-	AuthPass,	"form1 PR",	/* password change, ticket key */
-	AuthTs,		"form1 Ts",	/* ticket, server key */
-	AuthTc,		"form1 Tc",	/* ticket, client key */
-	AuthAs,		"form1 As",	/* server authenticator */
-	AuthAc,		"form1 Ac",	/* client authenticator */
-	AuthTp,		"form1 Tp",	/* password change, client key */
-	AuthHr,		"form1 Hr",	/* http reply */
+	{AuthPass,	{"form1 PR"}},	/* password change, ticket key */
+	{AuthTs,	{"form1 Ts"}},	/* ticket, server key */
+	{AuthTc,	{"form1 Tc"}},	/* ticket, client key */
+	{AuthAs,	{"form1 As"}},	/* server authenticator */
+	{AuthAc,	{"form1 Ac"}},	/* client authenticator */
+	{AuthTp,	{"form1 Tp"}},	/* password change, client key */
+	{AuthHr,	{"form1 Hr"}},	/* http reply */
 };
 
 int

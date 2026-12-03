@@ -13,7 +13,10 @@
 			"-O0",
 			"-static",
 			"-Wall",
-			"-Werror"
+			"-Werror",
+			"-Wno-unknown-pragmas",
+			"-fplan9-extensions",
+			"-Wno-pointer-sign"
 		],
 		"Oflags": [
 			"-z",
