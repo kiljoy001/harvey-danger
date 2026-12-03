@@ -70,6 +70,7 @@
 			"tbl/build.json",
 			"troff2html/build.json",
 			"units/build.json",
+			"usb/build.json",
 			"vac/build.json",
 			"vnc/build.json"
 		]
