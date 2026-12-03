@@ -284,8 +284,6 @@ wsetselect(Window *w, uint q0, uint q1)
 {
 	int p0, p1;
 	Image *fg, *bg;
-	int i;
-	Span s;
 
 	/* w->p0 and w->p1 are always right; w->q0 and w->q1 may be off */
 	w->q0 = q0;
@@ -822,7 +820,7 @@ void
 namecomplete1(Window *w, int force)
 {
 	int nstr, npath;
-	Rune *path, *str;
+	Rune *path;
 	char *dir, *root, *s;
 	Completejob *job;
 	Window *w1;
@@ -835,7 +833,6 @@ namecomplete1(Window *w, int force)
 	if(w1->q0<w1->nr && w1->run[w1->q0]>' ')	/* must be at end of word */
 		return;
 	nstr = windfilewidth(w1, w1->q0, TRUE);
-	str = w1->run+(w1->q0-nstr);
 	/* npath = windfilewidth(w1, w1->q0-nstr, FALSE); */
 	/* path = w1->run+(w1->q0-nstr-npath); */
 	npath = windfilewidth(w1, w1->q0, FALSE);
@@ -879,15 +876,6 @@ void wclosepopup(Window *w) {
 	wdelete(w, 0, w->nr);
 	wclosewin(w);
   }
-}
-
-static Window* mkpopup(Window *w1) {
-  Window *w;
-  w = emalloc(sizeof(Window));
-  w1->popup = w;
-  w->screenr = insetrect(w1->i->r, 100);
-  w->font = w1->font;
-  return w;
 }
 
 void
@@ -973,48 +961,6 @@ showcandidates(Window *w1, Completion *c)
 	/* Highlight */
 	int q0 = w->org + frcharofpt(&w->Frame, Pt(w->Frame.r.min.x, w->Frame.r.min.y + w->font->height));
 	wsetselect(w, 0, q0);
-	free(rp);
-}
-
-static void
-showcandidates1(Window *w, Completion *c)
-{
-	int i;
-	Fmt f;
-	Rune *rp;
-	uint nr, qline;
-	char *s;
-
-	runefmtstrinit(&f);
-	if (c->nmatch == 0)
-		s = "[no matches in ";
-	else
-		s = "[";
-	if(c->nfile > 32)
-		fmtprint(&f, "%s%d files]\n", s, c->nfile);
-	else{
-		fmtprint(&f, "%s", s);
-		for(i=0; i<c->nfile; i++){
-			if(i > 0)
-				fmtprint(&f, " ");
-			fmtprint(&f, "%s", c->filename[i]);
-		}
-		fmtprint(&f, "]\n");
-	}
-	rp = runefmtstrflush(&f);
-	nr = runestrlen(rp);
-
-	/* place text at beginning of line before cursor and host point */
-	qline = min(w->qh, w->q0);
-	while(qline>0 && w->run[qline-1] != '\n')
-		qline--;
-
-	if(qline == w->qh){
-		/* advance host point to avoid readback */
-		w->qh = winsert(w, rp, nr, qline)+nr;
-	} else {
-		winsert(w, rp, nr, qline);
-	}
 	free(rp);
 }
 
@@ -1405,7 +1351,6 @@ wplumb(Window *w)
 {
 	Plumbmsg *m;
 	static int fd = -2;
-	char buf[32];
 	uint p0, p1;
 	Cursor *c;
 
@@ -1481,156 +1426,6 @@ wplumb(Window *w)
 
 void
 wkeyctl(Window *w, Rune r);
-
-static void
-wkeyctl1(Window *w, Rune r)
-{
-	uint q0 ,q1;
-	int n, nb;
-	int *notefd;
-
-	switch(r){
-	case 0:
-	case Kcaps:
-	case Knum:
-	case Kshift:
-	case Kalt:
-	case Kctl:
-	case Kaltgr:
-		return;
-	}
-
-	if(w->i==nil)
-		return;
-	/* navigation keys work only when mouse and kbd is not open */
-	if(!w->mouseopen)
-		switch(r){
-		case Kdown:
-			n = shiftdown ? 1 : w->maxlines/3;
-			goto case_Down;
-		case Kscrollonedown:
-			n = mousescrollsize(w->maxlines);
-			if(n <= 0)
-				n = 1;
-			goto case_Down;
-		case Kpgdown:
-			n = 2*w->maxlines/3;
-		case_Down:
-			q0 = w->org+frcharofpt(&w->Frame, Pt(w->Frame.r.min.x, w->Frame.r.min.y+n*w->font->height));
-			wsetorigin(w, q0, TRUE);
-			return;
-		case Kup:
-			n = shiftdown ? 1 : w->maxlines/3;
-			goto case_Up;
-		case Kscrolloneup:
-			n = mousescrollsize(w->maxlines);
-			if(n <= 0)
-				n = 1;
-			goto case_Up;
-		case Kpgup:
-			n = 2*w->maxlines/3;
-		case_Up:
-			q0 = wbacknl(w, w->org, n);
-			wsetorigin(w, q0, TRUE);
-			return;
-		case Kleft:
-			if(w->q0 > 0){
-				q0 = w->q0-1;
-				wsetselect(w, q0, q0);
-				wshow(w, q0);
-			}
-			return;
-		case Kright:
-			if(w->q1 < w->nr){
-				q1 = w->q1+1;
-				wsetselect(w, q1, q1);
-				wshow(w, q1);
-			}
-			return;
-		case Khome:
-			wshow(w, 0);
-			return;
-		case Kend:
-			wshow(w, w->nr);
-			return;
-		case Kscroll:
-			w->scrolling ^= 1;
-			wshow(w, w->nr);
-			return;
-		case Ksoh:	/* ^A: beginning of line */
-			if(w->q0==0 || w->q0==w->qh || w->run[w->q0-1]=='\n')
-				return;
-			nb = wbswidth(w, 0x15 /* ^U */);
-			wsetselect(w, w->q0-nb, w->q0-nb);
-			wshow(w, w->q0);
-			return;
-		case Kenq:	/* ^E: end of line */
-			q0 = w->q0;
-			while(q0 < w->nr && w->run[q0]!='\n')
-				q0++;
-			wsetselect(w, q0, q0);
-			wshow(w, w->q0);
-			return;
-		case Kstx:	/* ^B: output point */
-			wsetselect(w, w->qh, w->qh);
-			wshow(w, w->q0);
-			return;
-		}
-	if(w->rawing && (w->q0==w->nr || w->mouseopen)){
-		waddraw(w, &r, 1);
-		return;
-	}
-	if(r==Kesc || (w->holding && r==Kdel)){	/* toggle hold */
-		if(w->holding)
-			--w->holding;
-		else
-			w->holding++;
-		wsetcursor(w, FALSE);
-		wrepaint(w);
-		if(r == Kesc)
-			return;
-	}
-	if(r != Kdel){
-		wsnarf(w);
-		wcut(w);
-	}
-	switch(r){
-	case Kdel:	/* send interrupt */
-		w->qh = w->nr;
-		wshow(w, w->qh);
-		if(w->notefd < 0)
-			return;
-		notefd = emalloc(sizeof(int));
-		*notefd = dup(w->notefd, -1);
-		proccreate(interruptproc, notefd, 4096);
-		return;
-	case Kack:	/* ^F: file name completion */
-	case Kins:	/* Insert: file name completion */
-		namecomplete(w, 0);
-		return;
-	case Kbs:	/* ^H: erase character */
-	case Knack:	/* ^U: erase line */
-	case Ketb:	/* ^W: erase word */
-		if(w->q0==0 || w->q0==w->qh)
-			return;
-		nb = wbswidth(w, r);
-		q1 = w->q0;
-		q0 = q1-nb;
-		if(q0 < w->org){
-			q0 = w->org;
-			nb = q1-q0;
-		}
-		if(nb > 0){
-			wdelete(w, q0, q0+nb);
-			wsetselect(w, q0, q0);
-		}
-		return;
-	}
-	/* otherwise ordinary character; just insert */
-	q0 = w->q0;
-	q0 = winsert(w, &r, 1, q0);
-	wshow(w, q0+1);
-}
 
 static Window	*clickwin;
 static uint	clickmsec;
@@ -1857,7 +1652,7 @@ wselect(Window *w)
 			readmouse(&w->mc);
 			dx = abs(w->mc.xy.x-x);
 			dy = abs(w->mc.xy.y-y);
-			if(w->mc.buttons != b || dx >= 3 && dy >= 3)
+			if(w->mc.buttons != b || (dx >= 3 && dy >= 3))
 				break;
 			clickcount++;
 			clickmsec = w->mc.msec;
@@ -2162,13 +1957,13 @@ wctlmesg(Window *w, int m, Rectangle r, void *p)
 		flushimage(display, 1);
 		break;
 	case Exited:
-	  if (w1 = w->popup) {
+	  if ((w1 = w->popup)) {
 	  wclosewin(w1);
 	  frclear(&w1->Frame, TRUE);
 	  free(w1);
 	  }
 
-	  if (w1 = w->title) {
+	  if ((w1 = w->title)) {
 	  /* wclosewin(w1); */
 	  frclear(&w1->Frame, TRUE);
 	  free(w1);
@@ -2503,8 +2298,9 @@ winctl(void *arg)
 				/* free(tip.r); */
 				/* tip.r = nil; */
 			  } else {
-				for (i = tip.qh2; i < q0; i++)
+				for (i = tip.qh2; i < q0; i++) {
 				  if (w->run[i] == '\n') break;
+				}
 				  nr = (i - tip.qh2) + 1;
 				  /* fprint(2, "c%d %.*S ", nr, nr, w->run + tip.qh2); */
 				  /* Reading a hex format value */

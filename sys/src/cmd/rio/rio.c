@@ -45,7 +45,7 @@ void	winclosethread(void*);
 void	initcmd(void*);
 Channel* initkbd(void);
 
-int wtopcmp(void *a, void *b);
+int wtopcmp(const void *a, const void *b);
 
 char		*fontname;
 
@@ -140,7 +140,6 @@ void
 threadmain(int argc, char *argv[])
 {
 	char *initstr, *kbdin, *s;
-	char buf[256];
 	Image *i;
 	Rectangle r;
 
@@ -214,7 +213,8 @@ threadmain(int argc, char *argv[])
 	mousectl = initmouse(nil, screen);
 	if(mousectl == nil)
 		error("can't find mouse");
-	mouse = mousectl;
+	/* Mouse and Mousectl are layout-compatible at the front (see mouse.h). */
+	mouse = (Mouse*)mousectl;
 	kbdchan = initkbd();
 	if(kbdchan == nil)
 		error("can't find keyboard");
@@ -358,6 +358,7 @@ shutdown(void *, char *msg)
 		}
 	fprint(2, "rio %d: abort: %s\n", getpid(), msg);
 	abort();
+	return 0;
 }
 
 void
@@ -555,7 +556,6 @@ redrawwindows(void)
     int i, j;
     Window *w;
     Image *im;
-    Rectangle r;
 
 	qsort(window, nwindow, sizeof(window[0]), wtopcmp);
     for(i=0; i<nwindow; i++){
@@ -566,7 +566,6 @@ redrawwindows(void)
                 break;
         if(j < nhidden){
             im = allocimage(display, w->i->r, screen->chan, 0, DNofill);
-            r = ZR;
         } else {
             im = allocwindow(wscreen, w->i->r, Refbackup, DNofill);
         }
@@ -745,7 +744,7 @@ mousethread(void*)
 }
 
 int
-wtopcmp(void *a, void *b)
+wtopcmp(const void *a, const void *b)
 {
 	return (*(Window**)a)->topped - (*(Window**)b)->topped;
 }
@@ -1489,7 +1488,7 @@ initkbd(void)
 
 	c = chancreate(sizeof(char*), 16);
 	procrfork(kbdproc, c, STACK, RFCFDG);
-	if(e = recvp(c)){
+	if((e = recvp(c))){
 		chanfree(c);
 		c = nil;
 		werrstr("%s", e);

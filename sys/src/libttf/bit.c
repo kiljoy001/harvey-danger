@@ -38,7 +38,6 @@ void
 ttfblit(TTBitmap *dst, int dx, int dy, TTBitmap *src, int sx0, int sy0, int sx1, int sy1)
 {
 	uchar *sp, *dp;
-	u32int b;
 	int x, y, ss, ds, dx1, dy1;
 
 	if(sx0 < 0) sx0 = 0;

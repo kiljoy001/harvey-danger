@@ -83,6 +83,7 @@
 			"9syscall/mprotect.s",
 			"9syscall/munmap.s",
 			"9syscall/mount.s",
+			"9syscall/mount_.s",
 			"9syscall/noted.s",
 			"9syscall/notify.s",
 			"9syscall/nsec.s",

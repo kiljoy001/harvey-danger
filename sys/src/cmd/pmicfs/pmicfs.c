@@ -1109,7 +1109,7 @@ keywatch(void)
 }
 
 void
-main(int argc, char **argv)
+threadmain(int argc, char **argv)
 {
 	DrvHealth *health;
 	int fd, i, found, probe, watch;

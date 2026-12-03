@@ -12,7 +12,7 @@
 			"authdial.c",
 			"convA2M.c",
 			"dp9ik/authpak.c",
-			"dp9ik/passtokey.c",
+			"dp9ik/keyderive.c",
 			"dp9ik/conv.c",
 			"dp9ik/form1.c",
 			"convM2A.c",

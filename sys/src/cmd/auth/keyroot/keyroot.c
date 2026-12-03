@@ -987,7 +987,7 @@ usage(void)
 }
 
 void
-main(int argc, char **argv)
+threadmain(int argc, char **argv)
 {
 	char *mtpt = "/mnt/keyroot";
 	char *ta = "/boot/optee-keyroot.ta";
