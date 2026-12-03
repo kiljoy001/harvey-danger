@@ -29,13 +29,6 @@
 #define	INCR		25
 #define	STRSIZE		(2*BLOCKSIZE)
 
-// Plan9 types
-typedef unsigned char uchar;
-typedef unsigned short ushort;
-typedef u64 uvlong;
-typedef u32 ulong;
-typedef i64 vlong;
-
 typedef long		Posn;		/* file position or address */
 typedef	ushort		Mod;		/* modification number */
 

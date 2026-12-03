@@ -100,11 +100,9 @@ ACPI_STATUS FindIOAPICs(int *pic_mode) {
 
 	char* endOfTable = (char*)table + table->Header.Length;
 	char* p = (char*)(table + 1);
-	int n = 0;
 	while (p < endOfTable) {
 		ACPI_APIC_STRUCT* apic = (ACPI_APIC_STRUCT*)p;
 		p += apic->Length;
-		n++;
 		switch (apic->Type)
 		{
 		case ACPI_MADT_TYPE_IO_APIC:
