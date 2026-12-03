@@ -38,8 +38,8 @@ arm64clocktimeroverlap(void *base, u32 size)
 
 	for(i = 0; i < MACHMAX; i++)
 		if(arm64clocktimer[i] != nil &&
-		   (void *)arm64clocktimer[i] >= base &&
-		   (void *)arm64clocktimer[i] < (char *)base + size)
+		   (char *)arm64clocktimer[i] >= (char *)base &&
+		   (char *)arm64clocktimer[i] < (char *)base + size)
 			return 1;
 	return 0;
 }

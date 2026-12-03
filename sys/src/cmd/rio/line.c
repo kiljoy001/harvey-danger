@@ -31,6 +31,7 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 #include <frame.h>
 #include <fcall.h>
 #include "dat.h"
+#include "fns.h"
 
 /* #define max(a, b) a > b ? a : b */
 #define GAMMA 2.2
@@ -76,10 +77,10 @@ to_srgb(double v)
 ulong
 blendcolor(ulong c1, ulong c2, double t)
 {
-	double r1, g1, b1, a1;
-	double r2, g2, b2, a2;
-	double r, g, b, a;
-	int R, G, B, A;
+	double r1, g1, b1;
+	double r2, g2, b2;
+	double r, g, b;
+	int R, G, B;
 
 	if(t <= 0) return c1;
 	if(t >= 1) return c2;
@@ -88,24 +89,20 @@ blendcolor(ulong c1, ulong c2, double t)
 	r1 = to_linear((c1 >> 24) & 0xFF);
 	g1 = to_linear((c1 >> 16) & 0xFF);
 	b1 = to_linear((c1 >> 8)  & 0xFF);
-	a1 = to_linear((c1)       & 0xFF);
 
 	r2 = to_linear((c1 >> 24) & 0xFF);
 	g2 = to_linear((c2 >> 16) & 0xFF);
 	b2 = to_linear((c2 >> 8)  & 0xFF);
-	a2 = to_linear((c2)       & 0xFF);
 
 	/* interpolate in linear light */
 	r = r1 + (r2 - r1) * t;
 	g = g1 + (g2 - g1) * t;
 	b = b1 + (b2 - b1) * t;
-	a = b1 + (b2 - b1) * t;
 
 	/* convert back to sRGB */
 	R = to_srgb(r);
 	G = to_srgb(g);
 	B = to_srgb(b);
-	A = to_srgb(a);
 
 	/* repack 0x??BBGGRR */
 	return (R << 24) | (G << 16) | (B << 8) | 0xff;
@@ -214,7 +211,7 @@ void _circle(int x0, int y0, int a, Param p)
 	i = d = 0;
 	j = a;
 	while (i < j) {
-	  intery = sqrt(max(a * a - i * i, 0));
+	  intery = sqrt((a * a - i * i) > 0 ? (a * a - i * i) : 0);
 	  fpart  = ceil(intery) - intery;
 	  rfpart = 1 - fpart;
 	  if (fpart < d)

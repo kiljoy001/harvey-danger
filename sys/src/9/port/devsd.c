@@ -193,7 +193,7 @@ sdmbrmount(SDunit *unit)
 	uchar mbr[4096];
 	uchar *e;
 	u64 lba, cnt, start, end;
-	int i, type;
+	int i;
 	char *name;
 
 	if(unit->secsize == 0 || unit->secsize > sizeof mbr)

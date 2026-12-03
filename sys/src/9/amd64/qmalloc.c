@@ -754,9 +754,9 @@ free(void *ap)
 {
 	QTRACE(1, ap, 0);
 	if(ap != nil){
+#ifdef QMALLOCDEBUG
 		Header *p = (Header *)ap - 1;
 		u32 u = p->s.size;
-#ifdef QMALLOCDEBUG
 		if(u < QliveN && qlive[u] > 0)
 			qlive[u]--;
 		qtagadd(p->s.tag, -1, -(u64)u * sizeof(Header));
@@ -774,9 +774,9 @@ malloc(u32 size)
 
 	QTRACE(0, nil, size);
 	if((v = qmalloc(size)) != nil){
+#ifdef QMALLOCDEBUG
 		Header *p = (Header *)v - 1;
 		u32 u = p->s.size;
-#ifdef QMALLOCDEBUG
 		if(u < QliveN)
 			qlive[u]++;
 		p->s.tag = (u32)getcallerpc();
