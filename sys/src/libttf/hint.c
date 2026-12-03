@@ -241,7 +241,7 @@ debugprint(Hint *h, int skip)
 	else if(opcnames[op] == nil)
 		fmtprint(&f, "???");
 	else
-		fmtprint(&f, argb[op] != 0 ? "%s[%d]" : "%s[]", opcnames[op], op & (1<<argb[op]) - 1);
+		fmtprint(&f, argb[op] != 0 ? "%s[%d]" : "%s[]", opcnames[op], op & ((1<<argb[op]) - 1));
 	if(!skip){
 		fmtprint(&f, " :: ");
 		for(i = 0; i < 8 && i < h->sp; i++)
@@ -708,7 +708,7 @@ h_szp(Hint *h)
 	if(n>>1 != 0) herror(h, "SZP invalid argument %d", n);
 	t = h->ip[-1] - 0x13;
 	if(t == 3) h->f->zp = 7 * n;
-	else h->f->zp = h->f->zp & ~(1<<t) | n<<t;
+	else h->f->zp = (h->f->zp & ~(1<<t)) | (n<<t);
 }
 
 static int
@@ -873,12 +873,6 @@ h_rcvt(Hint *h)
 }
 
 static void
-h_round(Hint *h)
-{
-	push(h, ttround(h, pop(h)));
-}
-
-static void
 h_roll(Hint *h)
 {
 	u32int a, b, c;
@@ -941,13 +935,13 @@ h_mirp(Hint *h)
 	if(h->f->autoflip && (d0 ^ d) < 0)
 		d = -d;
 	if((a & 4) != 0){
-		if((h->f->zp + 1 & 3) <= 1 && abs(d - d0) > h->f->cvci)
+		if(((h->f->zp + 1) & 3) <= 1 && abs(d - d0) > h->f->cvci)
 			d = d0;
 		dprint("cutin %d (%d)\n", d, h->f->cvci);
 		d = ttround(h, d);
 	}
 	dprint("round %d\n", d);
-	if((a & 8) != 0)
+	if((a & 8) != 0){
 		if(d0 >= 0){
 			if(d < h->f->mindist)
 				d = h->f->mindist;
@@ -955,6 +949,7 @@ h_mirp(Hint *h)
 			if(d > -h->f->mindist)
 				d = -h->f->mindist;
 		}
+	}
 	dprint("mindist %d (%d)\n", d, h->f->mindist);
 	d += project(h, &p0, nil);
 	dprint("total %d\n", d);
@@ -1002,7 +997,7 @@ h_deltac(Hint *h)
 		arg = pop(h);
 		if(h->f->ppem != b + (arg >> 4)) continue;
 		arg &= 0xf;
-		arg = arg + (arg >> 3) - 8 << h->f->deltashift;
+		arg = (arg + (arg >> 3) - 8) << h->f->deltashift;
 		if((uint)c >= h->f->ncvt) herror(h, "DELTAC argument out of range");
 		h->f->cvt[c] += arg;
 	}
@@ -1021,7 +1016,7 @@ h_deltap(Hint *h)
 		arg = pop(h);
 		if(h->f->ppem != b + (arg >> 4)) continue;
 		arg &= 0xf;
-		arg = arg + (arg >> 3) - 8 << h->f->deltashift;
+		arg = (arg + (arg >> 3) - 8) << h->f->deltashift;
 		p = getpoint(h, ZP0, pi);
 		n = forceproject(h, p, project(h, &p, nil) + arg);
 		setpoint(h, ZP0, pi, n);
@@ -1164,7 +1159,7 @@ h_mdrp(Hint *h)
 		d = d >= 0 ? -h->f->singlewci : h->f->singlewci;
 	if((h->ip[-1] & 4) != 0)
 		d = ttround(h, d);
-	if((h->ip[-1] & 8) != 0)
+	if((h->ip[-1] & 8) != 0){
 		if(d0 >= 0){
 			if(d < h->f->mindist)
 				d = h->f->mindist;
@@ -1172,6 +1167,7 @@ h_mdrp(Hint *h)
 			if(d > -h->f->mindist)
 				d = -h->f->mindist;
 		}
+	}
 	n = forceproject(h, p, d + project(h, &p0, nil));
 	setpoint(h, ZP1, pi, n);
 	h->f->rp[1] = h->f->rp[0];
@@ -1392,7 +1388,7 @@ h_fliprg(Hint *h)
 		herror(h, "FLIPRG without glyph");
 	for(; i <= e; i++)
 		if((int)i < h->g->npt)
-			h->g->pt[i].flags = h->g->pt[i].flags & ~1 | h->ip[-1] & 1;
+			h->g->pt[i].flags = (h->g->pt[i].flags & ~1) | (h->ip[-1] & 1);
 }
 
 static void

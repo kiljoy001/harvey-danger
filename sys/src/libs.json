@@ -35,6 +35,7 @@
 			"/sys/src/libsec/libsec.json",
 			"/sys/src/libstdio/libstdio.json",
 			"/sys/src/libthread/libthread.json",
+			"/sys/src/libttf/libttf.json",
 			"/sys/src/libusb",
 			"/sys/src/libventi/libventi.json"
 		]
