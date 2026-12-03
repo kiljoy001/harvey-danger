@@ -282,7 +282,6 @@ int	later(ulong, ulong, char*);
 void	ilreject(Fs*, Block*);
 void	illocalclose(Conv *c);
 	int 	ilcksum = 1;
-static 	int 	initseq = 25001;
 static	ulong	scalediv, scalemul;
 static	char	*etime = "connection timed out";
 

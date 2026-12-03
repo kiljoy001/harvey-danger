@@ -80,6 +80,7 @@
 			"9syscall/fversion.s",
 			"9syscall/fwstat.s",
 			"9syscall/mount.s",
+			"9syscall/mount_.s",
 			"9syscall/noted.s",
 			"9syscall/notify.s",
 			"9syscall/nsec.s",
