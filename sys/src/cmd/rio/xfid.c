@@ -409,7 +409,6 @@ xfidwrite(Xfid *x)
 	char err[ERRMAX], *p, *e;
 	Point pt;
 	Window *w;
-	Image *img;
 	Rune *r;
 	Conswritemesg cwm;
 	Stringpair pair;
@@ -651,7 +650,7 @@ xfidwrite(Xfid *x)
 	  }
 
 	  if(wallbufn >= wallbufmax) {
-		Image *img, *tmp;
+		Image *img;
 		/* fprint(2, "Qwall: buffer full, calling loadimage\n"); */
 		img = allocimage(display, wallr, wchan, 0, DNofill);
 		if(img == nil) {

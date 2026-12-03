@@ -173,7 +173,7 @@ serve(void)
 }
 
 void
-main(int argc, char **argv)
+threadmain(int argc, char **argv)
 {
 	File *f;
 	int fd, force, i;
