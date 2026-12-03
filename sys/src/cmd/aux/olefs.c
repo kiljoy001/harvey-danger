@@ -480,7 +480,7 @@ Srv olesrv = {
 };
 
 void
-main(int argc, char **argv)
+threadmain(int argc, char **argv)
 {
 	char *mtpt;
 	Ofile *f;

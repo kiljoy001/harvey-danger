@@ -408,7 +408,7 @@ keybscanproc(void)
 }
 
 void
-main(int argc, char **argv)
+threadmain(int argc, char **argv)
 {
 	char *mtpt, *srvname;
 	srvname = nil;
