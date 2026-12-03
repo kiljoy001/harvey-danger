@@ -82,7 +82,7 @@ putline(int i, int nl)
 		ss = table[nl][c].col;
 		if (ss == 0)
 			continue;
-		if(font[c][stynum[nl]])
+		if(font[c][stynum[nl]][0])
 			chfont = 1;
 		if (point(ss) )
 			continue;

@@ -60,12 +60,6 @@ install(Biobufhdr *bp)
 }
 
 static int
-biodummy(Biobufhdr*, void*, long)
-{
-	return 0;
-}
-
-static int
 bioread(Biobufhdr *bp, void *v, long n)
 {
 	return read(bp->fid, v, n);

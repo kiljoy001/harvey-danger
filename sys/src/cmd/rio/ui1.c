@@ -243,9 +243,6 @@ void linedown(Window *w, int n) {
 
 void prompt(Window *w, Rune *prompt, int mode, void (*fn)(Window *w, Rune *s)) {
   Window *w1;
-  Rune name[128];
-  jmp_buf savedjb;
-  int ret;
 
   w1 = w->title;
   if (!w1) return;
@@ -688,8 +685,6 @@ char* dirname(char *s) {
 void fopen(Window *w) {
   /* Open file or directory */
   Window *w1;
-  char *s;
-  int n;
 
   w1 = w->title;
   if (!w1) return;
@@ -956,7 +951,7 @@ complete1(char **all, int n, char *s, int fuzzy, int dedup, int fold)
 	nfile = nbytes = 0;
 	minlen = 1000000;
 	for(i=0; i<n; i++)
-	  if(fuzzy && fuzzymatch(all[i], s) ||
+	  if((fuzzy && fuzzymatch(all[i], s)) ||
 		 (fold && cistrncmp(s, all[i], len) == 0) ||
 		 (strncmp(s, all[i], len) == 0)) {
 		/* fprint(2, "%s %s %d %d, ", s, all[i], minlen, strlen(all[i])); */
@@ -978,9 +973,10 @@ complete1(char **all, int n, char *s, int fuzzy, int dedup, int fold)
 		/* report interesting results */
 		/* trim length back to longest common initial string */
 	  if (fuzzy) minlen = len;
-	  else
+	  else {
 		for(i=1; i<nfile; i++)
 			minlen = longestprefixlength(name[0], name[i], minlen);
+	  }
 
 		/* fprint(2, "%d %d %d, ", nfile, minlen, len); */
 		/* build the answer */
@@ -1182,7 +1178,7 @@ dictcomplete(Completion *c, char *s)
 		/* while((n = read(pfd[0], buf, sizeof(buf))) > 0 && nfile < 10) { */
 		  p = data = buf;
 		  while (n > p - buf) {
-			if (p = strchr(data, '\n')) {
+			if ((p = strchr(data, '\n'))) {
 			  *p = 0;
 			  if (nfile > sizeof(name))
 				name = realloc(name, (nfile + 50) * sizeof(char*));
@@ -1261,7 +1257,7 @@ REGSWITCHFN(3)
 void toggleterm(Window *w) {
   static Keydef key_map[] = {
 	{"0", "switch_mode0"}, {"1", "switch_mode1"}, {"2", "switch_mode2"}, {"3", "switch_mode3"},
-	nil
+	{nil}
   };
   if (!mode_map) {
 	mode_map = keymap_load(key_map);
@@ -1332,7 +1328,6 @@ void
 cmdhistcomplete(Window *w, int force) {
   /* Read from title window */
   int npath;
-  Rune *path;
   char *str;
   Window *w1;
 
@@ -1693,7 +1688,6 @@ void wordatpt(Window *w) {
 
 void multiedit(Window *w) {
   uint q0, q1, qi, offset, n;
-  Point p1;
 
   /* fprint(2, "a%d %d-%d ", q0, w->q0, w->q1); */
   if (w->nr == 0 || w->mode == M_MULTI_EDIT) {
@@ -1912,8 +1906,8 @@ int frcharhit(Frame *fr, Point p) {
 
 extern Channel *kbdchan;
 void showvar(Window *w) {
-  int q0, q1, qh, qh1, n;
-  Rune *k, *v;
+  int q0, q1, qh, n;
+  Rune *k;
   Fmt f;
   char *cmd;
 
@@ -1988,7 +1982,7 @@ int mountmediasrv(void) {
 }
 
 void oaction(Window *w) {
-	int i, fd, n;
+	int i, fd;
 	Rune *s;
 	char cmd[64];
 	char *mtpt = "/mnt/mplayer/ctl";
@@ -2031,7 +2025,6 @@ void oaction(Window *w) {
 }
 
 Image *fetchart(int px) {
-	int fd;
 	Image *art;
 	int pipe1[2];
 
@@ -2192,7 +2185,6 @@ idlewatch1(void*)
 {
     Window *w;
     int i, j, drawing;
-    Rectangle r;
 	char cmd[64];
 	int fd, n;
 
@@ -2232,7 +2224,6 @@ idlewatch1(void*)
 		}
 
 		/* Activate hover */
-		r  = insetrect(w->i->r, 150);
         if (!drawing && !w->hovering && (w->mode == M_MEDIA || w->mode == M_DEBUG)) {
 		  /* fprint(2, "h %x %d, ", w, ptinrect(mp, r)); */
 		  drawing = 1;
@@ -2294,7 +2285,7 @@ void self_insert(Window *w, Rune s, int n) {
   if (s != -1) {
   if (s == '\t' && w->popup && w->popup->i) {
 	Window *p = w->popup;
-	int i1, i2, n, nr;
+	int i1, n, nr;
 	Fmt f;
 	Rune *rp;
 	if (w->c && p->q0 < p->nr) {
@@ -2426,7 +2417,7 @@ Keydef key_map[] = {
   { "C-9", "gotoreg9" }, { "C-S-9", "savereg9" },
   {"C-q", "bufferclose"}, {"C-;", "multiedit"},
   {"C-[", "narrow"}, {"C-]", "widen"},
-  nil
+  {nil}
 };
 
 int keymap_find(Keymap* cur_map, Rune k) {
@@ -2617,8 +2608,9 @@ Keymap* keymap_new(int n) {
 }
 
 void keymap_free(Keymap* map) {
-  for(int i = 0; i < map->n; i++)
+  for(int i = 0; i < map->n; i++) {
 	keymap_free(map->val[i]);
+  }
 	free(map->k);
 	free(map);
 }
@@ -2674,8 +2666,9 @@ void keymap_dump_recursive(Keymap *map, Rune *prefix, int depth) {
 	/* if this node itself has a command, print it */
 	if(child && child->iscmd){
 	  print("Sequence: ");
-	  for(int j = 0; j <= depth; j++)
+	  for(int j = 0; j <= depth; j++) {
 		print_rune(prefix[j]);
+	  }
 		fprint(2, "%20s\n", child->cmd->s);
 	}
 
