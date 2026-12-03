@@ -291,7 +291,7 @@ fswrite(Req *r)
 }
 
 void
-main(int argc, char **argv)
+threadmain(int argc, char **argv)
 {
 	File *f;
 	char name[16];

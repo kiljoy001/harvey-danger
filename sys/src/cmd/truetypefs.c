@@ -174,13 +174,6 @@ qidgen(void)
 	return ++x;
 }
 
-/* fixed-width decimal field, as image(6)/subfont(6) write them: %11d + sep */
-static long
-getfield(char *p)
-{
-	return strtol(p, nil, 10);
-}
-
 static void
 fsattach(Req *r)
 {
@@ -223,7 +216,7 @@ addpage(TFont *f, Fmt *fmt, Rune k, int *got0)
 void
 mksubfonts(TFont *f)
 {
-	int i, k;
+	int k;
 	TTChMap *c;
 	TTFontU *u;
 	Fmt fmt;
@@ -267,7 +260,7 @@ blit(uchar *t, int x, int y, int tstride, uchar *s, int w, int h)
 		tp = t + ty * tstride + (tx >> 3);
 		b = 0;
 		for(sx = 0; sx < w; sx += 8){
-			b |= *sp++ << 8 - (tx & 7);
+			b |= *sp++ << (8 - (tx & 7));
 			*tp++ |= b >> 8;
 			b <<= 8;
 		}
@@ -505,37 +498,6 @@ blitmono(TTGlyph *src, u8int *dst, int dstride, int dwidth, int dheight, int ori
 			bitorset(dst, dstride, dx, dy);
 		}
 	}
-}
-
-static int
-hasvirama(Rune *s, int n)
-{
-	int i;
-
-	for(i = 0; i < n; i++)
-		if(s[i] == 0x094D)
-			return 1;
-	return 0;
-}
-
-static int
-syllablebase(TTFontU *u, u16int *gidbuf, int ng)
-{
-	int k;
-	for(k = ng - 1; k >= 0; k--)
-		if(ttfgdefclass(u, gidbuf[k]) != 3)
-			return k;
-	return -1;
-}
-
-static int
-isindicbase(Rune r)
-{
-	/*
-	 * Devanagari consonants.  This is intentionally character based:
-	 * GDEF class 3 is not sufficient to identify Reph.
-	 */
-	return (r >= 0x0915 && r <= 0x0939);
 }
 
 /*
@@ -895,42 +857,6 @@ compileglyph(TFont *f, TGlyph *g)
  * add at most one more raw glyph) -- treated as "not ok" defensively
  * rather than assumed impossible.
  */
-static int
-isindicextend(Rune r)
-{
-	return (r >= 0x093A && r <= 0x094D);
-}
-
-static int
-extendsok(TTFont *t, Rune *rp, int n, TTShapeInfo *gi, int ng, int ngprev)
-{
-	if(ng <= ngprev)
-		return 1;
-	if(ng == ngprev+1){
-	  /* Pre-base reordering vowel signs (short I-matra, etc.) get
-	   * moved before their base's glyph, so the newly added glyph
-	   * is NOT guaranteed to be last -- check the newly consumed
-	   * RUNE directly instead of inferring it from output position. */
-		if(isindicextend(rp[n-1]))
-			return 1;
-
-		/* newly added glyph is itself a mark: matra-follows-base */
-		if(ttfgdefclass(t->u, gi[ng-1].gid) == 3)
-			return 1;
-
-		/* Previous glyph is a pending rphf/reph output. */
-		if(ngprev > 0 && gi[ngprev-1].ligprio == 0)
-			return 1;
-
-		/* An ordinary consonant following virama remains in the syllable. */
-		if(n >= 2 && rp[n-2] == 0x094D)
-			return 1;
-
-		return 0;
-	}
-	return 0;
-}
-
 #define IS_VIRAMA(r)  ((r) == 0x094D)
 #define IS_JOINER(r)  ((r) == 0x200C || (r) == 0x200D)
 /*
@@ -1010,30 +936,6 @@ findclusterlen(TTFont *font, Rune *rp, int nseq)
 		}
 	}
 	return cand;
-}
-
-/*
- * Find the last glyph belonging to the base complex beginning at i.
- * The base itself is followed by all marks attached to it.
- */
-static int
-baseclusterend(TTFontU *u, TTShapeInfo *gi, TTGlyph **seq, int ng, int i)
-{
-	int j, base;
-
-	base = followingbase(u, gi, seq, ng, i);
-	if(base < 0)
-		return -1;
-
-	j = base + 1;
-	while(j < ng){
-		if(seq[j] == nil)
-			break;
-		if(ttfgdefclass(u, gi[j].gid) != 3)
-			break;
-		j++;
-	}
-	return j - 1;
 }
 
 void
@@ -1117,15 +1019,15 @@ compilesub(TFont *f, TSubfont *s)
 		}
 	   w += gs[i]->width;
 	}
-	sz = 5 * 12 + (w+7>>3) * h + 3 * 12 + (n + 1) * 6;
+	sz = 5 * 12 + ((w+7)>>3) * h + 3 * 12 + (n + 1) * 6;
 	d = emalloc(sz);
 	p = d + sprint(d, "%11s %11d %11d %11d %11d ", "k1", 0, 0, w, h);
 	x = 0;
 	for(i = 0; i < n; i++){
-		blit((uchar*)p, x, t->ascentpx - gs[i]->ymaxpx, w+7>>3, gs[i]->bit, gs[i]->width, gs[i]->height);
+		blit((uchar*)p, x, t->ascentpx - gs[i]->ymaxpx, ((w+7)>>3), gs[i]->bit, gs[i]->width, gs[i]->height);
 		x += gs[i]->width;
 	}
-	p += (w+7>>3) * h;
+	p += ((w+7)>>3) * h;
 	p += sprint(p, "%11d %11d %11d ", n, h, t->ascentpx);
 	x = 0;
 	for(i = 0; i < n; i++){

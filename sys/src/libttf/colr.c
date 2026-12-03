@@ -744,15 +744,6 @@ colrglyph(TTColrState *s, u16int gid)
 	return 0;
 }
 
-static TTColrState
-colrchild(TTColrState *s)
-{
-	TTColrState c;
-
-	c = *s;
-	return c;
-}
-
 static int
 colrpaint(TTColrState *s, vlong off)
 {

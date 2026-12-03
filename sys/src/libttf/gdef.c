@@ -12,11 +12,7 @@ readclassdef(TTFontU *f, vlong base, u16int off, TTGDEFClass *c)
 	u16int fmt, start, count, i;
 	u16int *classes;
 	u16int nrange;
-	struct {
-		u16int start;
-		u16int end;
-		u16int class;
-	} *range;
+	TTGDEFRange *range;
 
 	memset(c, 0, sizeof *c);
 	if(off == 0)

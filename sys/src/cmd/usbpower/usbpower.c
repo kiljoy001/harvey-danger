@@ -321,7 +321,7 @@ static Srv fs = {
 };
 
 void
-main(int argc, char **argv)
+threadmain(int argc, char **argv)
 {
 	DrvHealth *health;
 
