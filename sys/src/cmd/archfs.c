@@ -196,7 +196,7 @@ usage(void)
 }
 
 void
-main(int argc, char **argv)
+threadmain(int argc, char **argv)
 {
 	Ahdr *a;
 	u32 flag;

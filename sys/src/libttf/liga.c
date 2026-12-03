@@ -7,9 +7,9 @@
 #define LIGPRIO_NONE	0xFF
 
 static int
-ligcmp(void *va, void *vb)
+ligcmp(const void *va, const void *vb)
 {
-	TTLigature *a, *b;
+	const TTLigature *a, *b;
 
 	a = va;
 	b = vb;
