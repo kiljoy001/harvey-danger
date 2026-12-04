@@ -130,7 +130,7 @@ ecreatefile(File *a, char *b, char *c, u32 d, void *e)
 }
 
 void
-threadmain(int argc, char **argv)
+main(int argc, char **argv)
 {
 	Biobuf *b;
 	Data *d;

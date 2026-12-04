@@ -699,7 +699,7 @@ usage(void)
 }
 
 void
-threadmain(int argc, char **argv)
+main(int argc, char **argv)
 {
 	Scsi *s;
 	int fd;

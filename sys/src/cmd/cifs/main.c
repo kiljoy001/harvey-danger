@@ -1146,7 +1146,7 @@ dmpkey(char *s, void *v, int n)
 }
 
 void
-threadmain(int argc, char **argv)
+main(int argc, char **argv)
 {
 	int i, n;
 	i32 svrtime;

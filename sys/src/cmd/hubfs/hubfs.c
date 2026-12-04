@@ -225,7 +225,7 @@ Srv fs = {
 };
 
 void
-threadmain(int argc, char **argv)
+main(int argc, char **argv)
 {
 	USED(argc);
 	USED(argv);

@@ -16,7 +16,7 @@ int		doprivate = 1;
 int		gflag;
 char		*owner;
 int		kflag;
-char		*mtpt = "/mnt";
+char		*mtpt = "/mnt/factotum";
 Keyring	*ring;
 char		*service;
 int		sflag;
@@ -64,7 +64,7 @@ usage(void)
 }
 
 void
-threadmain(int argc, char **argv)
+main(int argc, char **argv)
 {
 	int i, trysecstore;
 	char err[ERRMAX], *s;

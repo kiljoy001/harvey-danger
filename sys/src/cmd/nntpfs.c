@@ -1030,7 +1030,7 @@ dumpgroups(Group *g, int ind)
 }
 
 void
-threadmain(int argc, char **argv)
+main(int argc, char **argv)
 {
 	int auth, x;
 	char *mtpt, *service, *where, *user;

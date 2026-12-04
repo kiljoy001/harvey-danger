@@ -12,6 +12,9 @@
 #include <thread.h>
 #include "threadimpl.h"
 
+/* The program provides threadmain when it uses this entry point. */
+#pragma weak threadmain
+
 typedef struct Mainarg Mainarg;
 struct Mainarg
 {
@@ -32,7 +35,13 @@ extern int _threaddial(char*, char*, char*, int*);
 
 static Proc **mainp;
 
-void
+/*
+ * Weak: a program that defines its own main (each of the non-threaded
+ * 9P servers, for instance) keeps it, even though linking libthread
+ * pulls this object in for the scheduler globals.  A program that
+ * defines threadmain() instead gets this entry point.
+ */
+__attribute__((weak)) void
 main(int argc, char **argv)
 {
 	Mainarg *a;

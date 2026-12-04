@@ -227,7 +227,7 @@ Srv fs=
 };
 
 void
-threadmain(int argc, char **argv)
+main(int argc, char **argv)
 {
 	char *service;
 
