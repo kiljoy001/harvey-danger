@@ -71,7 +71,7 @@ LIBO9_SOURCES = [
     )
 ] + [
     # Harvey side: /dev/urandom for tweetnacl_p9.c's randombytes().
-    ROOT / "sys/src/cmd/o9random.c",
+    ROOT / "sys/src/cmd/o9lib/randombytes.c",
 ] + [
     O9_ROOT / "libtab" / name for name in (
         "tab_error.c", "tab_create.c", "tab_row.c", "tab_rowmap.c",
